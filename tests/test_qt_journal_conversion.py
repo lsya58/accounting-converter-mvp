@@ -130,6 +130,7 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.click(d.convert_button)
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
+        self.assertIn("手で入力せずに済んだ仕訳", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
     def test_ready_only_save_then_the_rest(self) -> None:

@@ -5,6 +5,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+from accounting_converter.application.work_saved import FILE_NAME as WORK_LOG_FILE_NAME
+from accounting_converter.application.work_saved import WorkLog, record_and_message
 from accounting_converter.application.first_release_workflow import (
     FirstReleaseConversionWorkflow,
     FirstReleasePreparedConversion,
@@ -180,6 +182,8 @@ class AccountingConverterController:
         self.profile_store = profile_store or ConversionProfileStore(
             default_profile_store_dir()
         )
+        # 手作業が減った件数の記録は、会社設定（profiles）と同じアプリのフォルダに置く
+        self.work_log = WorkLog(Path(self.profile_store.root_dir).parent / WORK_LOG_FILE_NAME)
         self.preflight_service = preflight_service or ConversionPreflightService()
         self.formal_conversion_adapter_registered = formal_conversion_adapter_registered
         self.jdl_analyzer = jdl_analyzer or JdlCsvStructuralAnalyzer()
@@ -2062,11 +2066,20 @@ class AccountingConverterController:
                 output_path=result.output_path,
             ),
             verification_report=result.verification_report,
-            user_message=conversion_result_message(result),
+            user_message=conversion_result_message(result) + self._work_saved_message(result),
             messages=tuple(item.message for item in result.validation_results),
             developer_error=None,
         )
         return self.state
+
+    def _work_saved_message(self, result) -> str:
+        """保存できた変換の「手で入力せずに済んだ仕訳」を記録し、1〜3行で返す（記録できなくても変換には影響しない）."""
+        if getattr(result.status, "value", result.status) != "SUCCESS" or not result.output_journal_count:
+            return ""
+        recognition = self.state.file_recognition
+        source = getattr(getattr(recognition, "format", None), "value", "") or "入力"
+        text = record_and_message(f"{source}→JDL", result.output_journal_count, log=self.work_log)
+        return "\n" + text if text else ""
 
     def _resolved_selected_company_for_conversion(self):
         company_id = self.state.selected_company_setting_id
