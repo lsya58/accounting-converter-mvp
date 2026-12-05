@@ -133,6 +133,7 @@ class SampleResult:
     output_journals: int
     guide: Path                        # B（JDL に追加）の手順書
     blocking_reasons: tuple[str, ...]
+    tax_lines: tuple[str, ...] = ()     # 「MF の税区分 → JDL の課区・税区」（変えていないことを見せる）
 
     @property
     def ok(self) -> bool:
@@ -144,6 +145,8 @@ class SampleResult:
         return (
             f"A. まとめた場合: {CUSTOM_ACCOUNT} を {MERGE_INTO} にまとめて、{self.output_journals} 件すべてを"
             f" JDL 取込用CSV にしました（{self.output.name}）。\n"
+            "   税区分は元のまま、JDL の同じ区分にしました（科目をまとめても税区分は変わりません）: "
+            + "、".join(self.tax_lines) + "\n"
             f"B. 追加する場合: JDL での追加手順を {self.guide.name} に書きました。\n"
             "\n"
             "実際の顧問先では: MF の仕訳帳CSV と、事務所の JDL の科目一覧（PDF）を読み込むと、同じチェックが出ます。\n"
@@ -226,9 +229,13 @@ def finish_sample(session: SampleSession) -> SampleResult:
             journals = prepared.summary.simple_journal_count + prepared.summary.compound_journal_count
         else:
             reasons = ("JDL 取込用CSV を保存できませんでした。",)
+    tax_lines = tuple(
+        f"{item.source_value} → {item.target_display}"
+        for item in analysis.tax_items if item.human_confirmable and item.source_value != "対象外"
+    )
     return SampleResult(
         session.folder, session.source, session.check, output if output.exists() else None, journals,
-        session.guide, reasons,
+        session.guide, reasons, tax_lines,
     )
 
 

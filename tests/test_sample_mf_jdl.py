@@ -38,6 +38,8 @@ class SampleMfJdlTest(unittest.TestCase):
             self.assertIn("1111,,20261102,1311,普通預金", rows[1])
             self.assertIn("売　上,10%,外税,110000,10000", rows[1])
             self.assertIn("A. まとめた場合", result.render())
+            self.assertIn("課税仕入 10% → 仕入 / 10%（税抜）", result.render())
+            self.assertIn("税区分は元のまま", result.render())
             self.assertIn("実際の JDL には取り込まないでください", result.render())
             # すべてサンプルのフォルダの中だけ
             self.assertTrue(all(folder in p.parents for p in folder.rglob("*")))
