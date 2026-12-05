@@ -11,7 +11,7 @@
 | 弥生（仕訳日記帳 汎用形式）→ freee | 試行版。書き出し器の実機往復 一致 | `tests/evidence/freee_target_writer_t2/` |
 | **JDL（IBEX 出納帳 30列）→ freee** | 試行版。**このツールの出力を freee に取り込んで一致**（4仕訳・5行） | `tests/evidence/jdl_to_freee_t3/` |
 | **JDL → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（4仕訳5行） | `tests/evidence/mf_target_writer_t2/` |
-| **弥生 → MF** | 試行版。書き出し器は JDL→MF と同じ（弥生の税区分は canonical_tax で同じ MF の名前になる）。弥生のファイルからの実機取込は未実施 | `tests/evidence/mf_target_writer_t2/`、`mf_target_import_t1/` |
+| **弥生 → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（3仕訳） | `tests/evidence/yayoi_to_mf_t3/` |
 | MF → freee | 止まる。MF のエクスポートに税額の列がなく、freee は税額空欄を 0 円で登録するため | `freee_target_import_t1` O5 |
 | freee → 各ソフト | 止まる。freee の読み取りは診断のみ（正式な対応前） | current_evidence_status.md |
 
