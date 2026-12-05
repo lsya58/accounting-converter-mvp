@@ -168,6 +168,20 @@ class MainWindowTest(unittest.TestCase):
             self.assertEqual([True], opened)
             self.assertIn("サンプル", window.home_page.first_run_card.body.text())
 
+    def test_home_mf_jdl_sample_is_the_first_button(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _env, window = self._window(directory)
+            opened = []
+            window.open_sample_mf_jdl = lambda: opened.append(True)
+            window.home_page.sample_mf_jdl_requested.disconnect()
+            window.home_page.sample_mf_jdl_requested.connect(window.open_sample_mf_jdl)
+            first, second = window.home_page.sample_mf_jdl_button, window.home_page.sample_button
+            self.assertTrue(first.isVisible())
+            self.assertLess(first.x(), second.x())
+            self.assertIn("MF→JDL", first.text())
+            self._click(first)
+            self.assertEqual([True], opened)
+
     def test_home_with_a_ready_only_run_still_says_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
             _env, window = self._window(directory, write=True)
