@@ -226,6 +226,11 @@ class FreeeObservation:
     # with a tax row is NOT an observed layout for an ordinary journal. See application.freee_tax_lines.
     tax_line_layouts: frozenset[RowLayout] = frozenset()
     tax_line_accounts: frozenset[tuple[str, str, str]] = frozenset()
+    # (内税・外税 of the base lines, 内税・外税 of their tax row) as exported. Any pair not listed keeps the
+    # journal UNIDENTIFIED (外税 / 外税 and 内税 base / 外税 tax row were never seen).
+    tax_line_inclusion_pairs: frozenset[tuple[str, str]] = frozenset()
+    # 税抜経理 journals with NO taxable line and NO tax row were observed (E5C-05 輸出売上 only).
+    untaxed_journals_without_tax_line: bool = False
 
 
 _BOTH, _DEBIT_ONLY, _CREDIT_ONLY = (True, True), (True, False), (False, True)
@@ -326,6 +331,7 @@ _NEW_COLUMNS_TAX_EXCLUSIVE = (
     "仕訳番号", "期末日取引フラグ", "取引支払日", "仕訳行番号", "仕訳行数", "レコード番号", "登録した方法",
 )
 _TAX_LINE_ACCOUNTS = frozenset({("DEBIT", "仮払消費税", "181"), ("CREDIT", "仮受消費税", "361")})
+_SAME_INCLUSIVE = frozenset({("内税", "内税")})
 E5B2A_OBSERVATION = FreeeObservation(
     evidence_id=E5B2A_EVIDENCE_ID,
     exported="同じテスト事業所を税抜経理に変更後、E5B-01〜08を新CSVのみ再出力（18行、2026-11-22）。"
@@ -353,6 +359,7 @@ E5B2A_OBSERVATION = FreeeObservation(
         (_BOTH, _DEBIT_ONLY), (_BOTH, _CREDIT_ONLY), (_BOTH, _DEBIT_ONLY, _DEBIT_ONLY), (_BOTH, _BOTH, _CREDIT_ONLY),
     }),
     tax_line_accounts=_TAX_LINE_ACCOUNTS,
+    tax_line_inclusion_pairs=_SAME_INCLUSIVE,
 )
 
 # E5B-2B: E5B-09 (売上) / E5B-10 (仕入) newly registered as 振替伝票 while the office was 税抜経理; all four
@@ -387,10 +394,82 @@ E5B2B_OBSERVATION = FreeeObservation(
     registration_sources=frozenset({("振替伝票", True, False)}),
     tax_line_layouts=frozenset({(_BOTH, _DEBIT_ONLY), (_BOTH, _CREDIT_ONLY)}),
     tax_line_accounts=_TAX_LINE_ACCOUNTS,
+    tax_line_inclusion_pairs=_SAME_INCLUSIVE,
+)
+
+# E5C (2026-12-05): the same test office, still 税抜経理. Fictitious journals entered by Claude in the user's
+# browser and exported from 仕訳帳「CSV・PDFエクスポート」. C1 = E5C-01〜06 and 07b (一括比例配分方式),
+# C2 = E5C-09〜11 after the office was switched to 個別対応方式. See docs/research/freee_journal_csv_public_spec.md §12.
+# Registered on the SAFE side: only the layouts of journals whose tax row the classifier identifies are tax-line
+# layouts. Not registered (stay FREEE_TAX_LINE_UNIDENTIFIED / FREEE_JOURNAL_SHAPE_UNOBSERVED): one tax row per
+# 税区分 (E5C-02: two tax rows) and a 取引 with a 控除・マイナス行 (E5C-07b: tax rows on rows 2 and 3).
+E5C1_EVIDENCE_ID = "EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C1-001"
+E5C1_OBSERVATION = FreeeObservation(
+    evidence_id=E5C1_EVIDENCE_ID,
+    exported="同じテスト事業所・税抜経理・一括比例配分方式で登録した7仕訳18行（2026-12-05）。"
+             "旧/新CSV（Shift_JIS・UTF-8）・JDL9・弥生25・ミロク45。期間 2026-12-01〜2026-12-07",
+    header_fingerprints=frozenset({header_fingerprint(OLD_CSV_29_HEADER), header_fingerprint(NEW_CSV_97_HEADER)}),
+    columns_with_values={
+        FreeeJournalVariant.OLD_CSV: E5B2B_OBSERVATION.columns_with_values[FreeeJournalVariant.OLD_CSV],
+        FreeeJournalVariant.NEW_CSV: frozenset({*_NEW_COLUMNS_TAX_EXCLUSIVE, "取引ID"}),
+    },
+    value_sets={
+        "決算整理仕訳": frozenset({"0"}),
+        "期末日取引フラグ": frozenset({"0"}),
+        "内税・外税": frozenset({"内税", "外税"}),
+        "税率": frozenset({"0", "8", "10"}),
+        "軽減税率有無": frozenset({"0", "1"}),
+        "消費税経理処理方法": frozenset({"税抜経理"}),
+        "登録した方法": frozenset({"振替伝票", "手動"}),
+        "承認状況": frozenset({"なし"}),
+        "承認状況(仕訳承認)": frozenset({"なし"}),
+        "税区分": frozenset({"対象外", "課対仕入10%", "課対仕入8%（軽）", "課税売上10%", "輸出売上"}),
+    },
+    row_layouts=frozenset({(_BOTH,)}),  # E5C-05 輸出売上: one row, no tax row
+    registration_sources=frozenset({("振替伝票", True, False), ("手動", False, True)}),
+    # E5C-01: 3 rows (row 3 debit only) + one debit tax row for the three lines (aggregated);
+    # E5C-03: 1D1C + debit tax row; E5C-04 / 06: 1D1C + credit tax row.
+    tax_line_layouts=frozenset({(_BOTH, _BOTH, _DEBIT_ONLY, _DEBIT_ONLY), (_BOTH, _DEBIT_ONLY), (_BOTH, _CREDIT_ONLY)}),
+    tax_line_accounts=_TAX_LINE_ACCOUNTS,
+    # E5C-06: 売上高 外税 with its 仮受消費税 row 内税; the others 内税 / 内税.
+    tax_line_inclusion_pairs=frozenset({("内税", "内税"), ("外税", "内税")}),
+    untaxed_journals_without_tax_line=True,  # E5C-05
+)
+
+E5C2_EVIDENCE_ID = "EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C2-001"
+E5C2_OBSERVATION = FreeeObservation(
+    evidence_id=E5C2_EVIDENCE_ID,
+    exported="同じテスト事業所を個別対応方式に変更後に登録した3仕訳6行（2026-12-05）。"
+             "旧/新CSV（UTF-8）・JDL9・弥生25・ミロク45。期間 2026-12-08〜2026-12-10",
+    header_fingerprints=frozenset({header_fingerprint(OLD_CSV_29_HEADER), header_fingerprint(NEW_CSV_97_HEADER)}),
+    columns_with_values={
+        # The credit side (対象外 現金 etc.) carried no freee code in any C2 row.
+        FreeeJournalVariant.OLD_CSV: E5B2B_OBSERVATION.columns_with_values[FreeeJournalVariant.OLD_CSV]
+        - {"貸方勘定科目コード"},
+        FreeeJournalVariant.NEW_CSV: frozenset(_NEW_COLUMNS_TAX_EXCLUSIVE) - {"貸方勘定科目ショートカット２（勘定科目コード）"},
+    },
+    value_sets={
+        "決算整理仕訳": frozenset({"0"}),
+        "期末日取引フラグ": frozenset({"0"}),
+        "内税・外税": frozenset({"内税"}),
+        "税率": frozenset({"0", "10"}),
+        "軽減税率有無": frozenset({"0"}),
+        "消費税経理処理方法": frozenset({"税抜経理"}),
+        "登録した方法": frozenset({"振替伝票"}),
+        "承認状況": frozenset({"なし"}),
+        "承認状況(仕訳承認)": frozenset({"なし"}),
+        # 個別対応: 課税売上対応 keeps the name 課対仕入10%; 共通対応 / 非課税売上対応 are new names.
+        "税区分": frozenset({"対象外", "課対仕入10%", "共対仕入10%", "非対仕入10%"}),
+    },
+    row_layouts=frozenset(),
+    registration_sources=frozenset({("振替伝票", True, False)}),
+    tax_line_layouts=frozenset({(_BOTH, _DEBIT_ONLY)}),
+    tax_line_accounts=_TAX_LINE_ACCOUNTS,
+    tax_line_inclusion_pairs=_SAME_INCLUSIVE,
 )
 
 OBSERVATIONS: tuple[FreeeObservation, ...] = (
-    E4_OBSERVATION, E5B1_OBSERVATION, E5B2A_OBSERVATION, E5B2B_OBSERVATION,
+    E4_OBSERVATION, E5B1_OBSERVATION, E5B2A_OBSERVATION, E5B2B_OBSERVATION, E5C1_OBSERVATION, E5C2_OBSERVATION,
 )
 OBSERVATION_EVIDENCE_IDS: tuple[str, ...] = tuple(o.evidence_id for o in OBSERVATIONS)
 # Kept for existing readers: the Evidence of the observed HEADERS (E5B1 showed the same headers).
@@ -404,7 +483,7 @@ def _union(sets) -> frozenset:
 _OLD_VALUES_OBSERVED = _union(o.columns_with_values.get(FreeeJournalVariant.OLD_CSV, frozenset()) for o in OBSERVATIONS)
 _NEW_VALUES_OBSERVED = _union(o.columns_with_values.get(FreeeJournalVariant.NEW_CSV, frozenset()) for o in OBSERVATIONS)
 # Enumerated columns (keyed without the 借方/貸方 prefix): only these values were seen. Anything else is
-# read but reported as unobserved (外税, 控50, 輸出, 半角括弧の「8%(軽)」…). 税抜経理 (E5B-2A/2B) is observed, but
+# read but reported as unobserved (控50, 輸入, 半角括弧の「8%(軽)」…; 外税・輸出売上・共対・非対は E5C で観測). 税抜経理 (E5B-2A/2B) is observed, but
 # a 税抜経理 journal is only accepted with its tax row identified by application.freee_tax_lines.
 OBSERVED_VALUE_SETS: dict[str, frozenset[str]] = {
     key: _union(o.value_sets.get(key, frozenset()) for o in OBSERVATIONS)
@@ -414,6 +493,8 @@ OBSERVED_ROW_LAYOUTS: frozenset[RowLayout] = _union(o.row_layouts for o in OBSER
 OBSERVED_REGISTRATION_SOURCES: frozenset[RegistrationSource] = _union(o.registration_sources for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_LAYOUTS: frozenset[RowLayout] = _union(o.tax_line_layouts for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_ACCOUNTS: frozenset[tuple[str, str, str]] = _union(o.tax_line_accounts for o in OBSERVATIONS)
+OBSERVED_TAX_LINE_INCLUSION_PAIRS: frozenset[tuple[str, str]] = _union(o.tax_line_inclusion_pairs for o in OBSERVATIONS)
+UNTAXED_TAX_EXCLUSIVE_JOURNAL_OBSERVED: bool = any(o.untaxed_journals_without_tax_line for o in OBSERVATIONS)
 
 
 def _layout_shape(layout: RowLayout) -> tuple[int, int, int]:
@@ -442,6 +523,10 @@ def evidence_for_layout(layout: RowLayout) -> tuple[str, ...]:
 
 def evidence_for_tax_line_layout(layout: RowLayout) -> tuple[str, ...]:
     return tuple(o.evidence_id for o in OBSERVATIONS if layout in o.tax_line_layouts)
+
+
+def evidence_for_tax_line_inclusion_pair(pair: tuple[str, str]) -> tuple[str, ...]:
+    return tuple(o.evidence_id for o in OBSERVATIONS if pair in o.tax_line_inclusion_pairs)
 
 
 def evidence_for_registration_source(source: RegistrationSource) -> tuple[str, ...]:

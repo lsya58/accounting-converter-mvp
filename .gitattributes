@@ -1,1 +1,2 @@
 tests/evidence/**/*.csv binary
+tests/evidence/** -text

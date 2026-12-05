@@ -293,13 +293,13 @@ class ReviewScreenTest(unittest.TestCase):
 
 class ApprovalToolTest(unittest.TestCase):
     def _run(self, *args):
-        env = {**os.environ, "PYTHONPATH": "src"}
+        env = {**os.environ, "PYTHONPATH": "src", "PYTHONIOENCODING": "utf-8"}
         code = ("import sys; from unittest.mock import patch; from dataclasses import replace;"
                 "from accounting_converter.application import noncredit_approval as nc;"
                 "from accounting_converter.tools import yayoi_noncredit_approval as tool;"
                 "p = patch.object(nc, 'TECHNICAL_EVIDENCE', replace(nc.TECHNICAL_EVIDENCE, company_setting_ids=frozenset({'company-yayoi'})));"
                 "p.start(); sys.argv = ['tool', *sys.argv[1:]]; raise SystemExit(tool.main())")
-        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env=env)
+        return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, encoding="utf-8", env=env)
 
     def test_approval_needs_the_judged_signoff(self):
         with tempfile.TemporaryDirectory() as directory:

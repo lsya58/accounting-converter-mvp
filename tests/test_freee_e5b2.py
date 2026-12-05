@@ -256,7 +256,14 @@ class NotIdentifiedBlocksTest(unittest.TestCase):
         untaxed = journal("1", "8800000209", [
             {**side("借方", "合成預金", "100", memo="合成"), **side("貸方", "合成現金", "100", memo="合成")},
         ])
-        self.assert_unidentified(untaxed, "NO_TAXED_LINE_UNOBSERVED")
+        # E5C-05 (輸出売上): a 税抜経理 journal with no taxable line has no tax row -> NOT_APPLICABLE.
+        result, _diagnosis = diagnose(untaxed)
+        self.assertIs(classify_tax_lines(result.entries[0]).status, TaxLineStatus.NOT_APPLICABLE)
+        # ... but not when a tax-row account is on it: never seen without a taxable line.
+        stray = journal("1", "8800000210", [
+            {**side("借方", "仮払消費税", "100", code="181", memo="合成"), **side("貸方", "合成現金", "100", memo="合成")},
+        ])
+        self.assert_unidentified(stray, "NO_TAXED_LINE_UNOBSERVED")
 
     def test_unknown_values_and_columns_still_stop(self):
         rows = list(purchase())
@@ -276,7 +283,8 @@ class LayoutBindingTest(unittest.TestCase):
     def test_tax_row_layouts_are_bound_to_e5b2_only(self):
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, DEBIT_ONLY, DEBIT_ONLY)), (E5B2A_EVIDENCE_ID,))
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, BOTH, CREDIT_ONLY)), (E5B2A_EVIDENCE_ID,))
-        self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, CREDIT_ONLY)), (E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID))
+        self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, CREDIT_ONLY)),
+                         (E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID, jc.E5C1_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH,)), ())
         # Seen only WITH a tax row: not an observed layout for an ordinary journal.
         for layout in ((BOTH, DEBIT_ONLY, DEBIT_ONLY), (BOTH, BOTH, CREDIT_ONLY)):
