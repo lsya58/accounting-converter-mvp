@@ -22,6 +22,8 @@ Evidence取得フェーズは終了しています。新しいprobeは作りま�
 
 FY2027-05 の real round-trip。formal CSV は `data/private/mf_482_formal_output/mf_formal_jdl_FY2027-05.csv`（private、生成済み）。
 
+実機作業の手順・チェックリスト・判定コマンド（`tools/mf_fy2027_roundtrip_pack.py`）: [FY2027-05 JDL翌期 往復パック](fy2027_jdl_roundtrip_pack.md)。
+
 1. JDL の翌期環境（令和9年5月期）を用意する。2026-06-01〜2026-10-30 に他の仕訳がない状態にする
 2. 翌期の科目・補助masterが現CompanySettingと同じことを確認する（翌期の科目一覧を読み込み、master diffで差分0。差分があれば影響項目だけHuman再確認）
 3. 104件をImport
