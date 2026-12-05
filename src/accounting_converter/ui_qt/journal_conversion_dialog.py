@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
+from accounting_converter.application import sample_data as sd
 from accounting_converter.application import journal_conversion as jc
 
 from . import components as ui
@@ -374,3 +375,42 @@ class JournalConversionDialog(QDialog):
             f"{result.total:,}件のうち、科目を決めれば{result.ready_if_accounts_decided:,}件変換できる見込みです。"
             f"決める必要がある科目は{len(result.to_decide):,}件です{note}。何も保存していません。",
         )
+
+    # ------------------------------------------------------------------ sample (架空データ)
+    def sample_folder(self) -> Path:
+        """サンプルを作る空の一時フォルダ（テストは置き換える）."""
+        import tempfile
+
+        return Path(tempfile.mkdtemp(prefix="仕訳コンバーター_サンプル_"))
+
+    def run_sample(self) -> None:
+        """架空の顧問先の JDL 仕訳を、事務所の freee の取込用CSVにするまでを一度に行う（一時フォルダだけに書く）."""
+        self.message.clear_message()
+        try:
+            paths, result, output = sd.run_sample(self.sample_folder())
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"サンプルを作れませんでした。\n{error}")
+            return
+        self.select_choices(paths)
+        self.last_result = result
+        self.report.setPlainText(
+            f"【サンプル（架空データ）】{sd.SAMPLE_CLIENT} の JDL の仕訳を、事務所の freee の取込用ファイルにしました。\n"
+            "顧問先が独自に作った「社長車両費」は、事務所の「車両費」にまとめ、元の名前を摘要の先頭に残しています。\n"
+            "サンプルでは科目の対応をこちらで記入しました。お手元のデータでは、確認シートに人が記入します。\n\n"
+            + result.summary() + "\n\n" + result.report
+        )
+        self.message.show_message(
+            "success",
+            f"サンプルを最後まで変換しました（{result.summary()}）。\n"
+            f"作ったファイルは一時フォルダにあります: {paths.folder}\n"
+            f"freee 取込用: {output.name}　科目対応シート: {paths.sheet.name}",
+        )
+
+    def select_choices(self, paths: "sd.SamplePaths") -> None:
+        self.source_combo.setCurrentIndex(self.source_combo.findData(paths.request.source))
+        self.target_combo.setCurrentIndex(self.target_combo.findData(paths.request.target))
+        self.jdl_method_combo.setCurrentIndex(self.jdl_method_combo.findData(paths.request.jdl_tax_method))
+        self.source_path, self.accounts_path = paths.source, paths.accounts
+        self.source_label.setText(paths.source.name)
+        self.accounts_label.setText(paths.accounts.name)
+        self._refresh()

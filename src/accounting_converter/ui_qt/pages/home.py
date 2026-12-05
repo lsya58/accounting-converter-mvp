@@ -16,6 +16,7 @@ from . import scroll_page
 class HomePage(QWidget):
     navigate = Signal(str)
     refresh_requested = Signal()
+    sample_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -28,6 +29,26 @@ class HomePage(QWidget):
         layout.addWidget(self.mode_banner)
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
+
+        # はじめての方へ: 架空のサンプルで「読み込み → 科目の対応 → 変換」を最後まで試せる（自分のデータは使わない）
+        self.first_run_card = ui.DetailCard("はじめての方へ")
+        self.first_run_card.set_lines([
+            "使い方は3つの手順です。",
+            "① 顧問先の会計ソフトから出した仕訳のファイルを選ぶ",
+            "② 科目の対応を決める（事務所の科目にまとめられます。決めたことは顧問先ごとに次回も使えます）",
+            "③ 事務所の会計ソフトの取込用ファイルを保存する",
+            "まずは架空のサンプルで、最後まで試せます（お手元のデータは使いません）。",
+        ], bullet=False)
+        layout.addWidget(self.first_run_card)
+        sample_row = QHBoxLayout()
+        self.sample_button = ui.make_button(
+            "サンプルで最後まで試す（架空データ・JDL→freee）", "primary",
+            description="架空の顧問先の仕訳を、事務所の freee の取込用ファイルにするまでを一度に行います。"
+                        "ファイルは一時フォルダにだけ作ります")
+        self.sample_button.clicked.connect(lambda _checked=False: self.sample_requested.emit())
+        sample_row.addWidget(self.sample_button)
+        sample_row.addStretch(1)
+        layout.addLayout(sample_row)
 
         self.company_card = ui.DetailCard("会社・入力データ・JDL設定")
         layout.addWidget(self.company_card)

@@ -156,6 +156,18 @@ class MainWindowTest(unittest.TestCase):
             self._click(window.home_page.action_buttons[0])
             self.assertEqual(window.current_page(), target)
 
+    def test_home_sample_button_opens_the_conversion_with_the_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env, window = self._window(directory)
+            opened = []
+            window.open_sample_conversion = lambda: opened.append(True)
+            window.home_page.sample_requested.disconnect()
+            window.home_page.sample_requested.connect(window.open_sample_conversion)
+            self.assertTrue(window.home_page.sample_button.isVisible())
+            self._click(window.home_page.sample_button)
+            self.assertEqual([True], opened)
+            self.assertIn("サンプル", window.home_page.first_run_card.body.text())
+
     def test_home_with_a_ready_only_run_still_says_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
             _env, window = self._window(directory, write=True)

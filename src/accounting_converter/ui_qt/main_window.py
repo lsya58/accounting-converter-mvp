@@ -240,6 +240,7 @@ class AccountingConverterMainWindow(QMainWindow):
         # ホーム
         self.home_page = HomePage()
         self.home_page.navigate.connect(self.show_page)
+        self.home_page.sample_requested.connect(self.open_sample_conversion)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -677,6 +678,12 @@ class AccountingConverterMainWindow(QMainWindow):
 
     def open_journal_conversion(self) -> None:
         self.journal_conversion_dialog = JournalConversionDialog(self)
+        self.journal_conversion_dialog.exec()
+
+    def open_sample_conversion(self) -> None:
+        """架空のサンプルで、変換を最後まで見せる（お手元のデータ・会社設定には触れない）."""
+        self.journal_conversion_dialog = JournalConversionDialog(self)
+        self.journal_conversion_dialog.run_sample()
         self.journal_conversion_dialog.exec()
 
     def open_jdl_account_registration(self) -> None:
