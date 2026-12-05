@@ -12,7 +12,7 @@ freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests
 - 消費税は明示する。JDL の端数（切捨て）で計算し直した値と同じときだけ通す（違う値を JDL が保つかは未確認）
 - 摘要: 長さは確認済みの規則（profiles.jdl_official.jdl_description_fits: 全角32文字・CP932 64バイトまで）。
   0002 の実機（tests/evidence/coverage_jdl_pc3 README §5）で髙・﨑・ⅲ が「・」に、末尾の空白が削除されたため、
-  JIS 第1・第2水準（shift_jis）とそのまま残った記号だけを通し、末尾の空白も止める。
+  profiles.jdl_official.jdl_replaced_characters（CP932 の IBM 拡張）に当たる文字と末尾の空白も止める。
 
 止めるもの: 未確定の科目、補助・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
 課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
@@ -32,29 +32,23 @@ from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, jour
 from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTMENT_KEY
 from accounting_converter.profiles.jdl_official import (
     jdl_description_fits,
+    jdl_replaced_characters,
     jdl_ibex_cashbook_official_journal_import_spec,
 )
 
 COLUMN_COUNT = 30
 ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
 OBSERVED_ROUNDINGS = ("切捨て",)
-# shift_jis（JIS X 0208）外でも、0002 の実機の取込・再Exportでそのまま残った文字
-KEPT_EXTRA_CHARACTERS = frozenset("①㈱№Ⅱ～－∥")
 
 
 def description_problem(text: str) -> str | None:
-    """JDL が黙って変える摘要なら、その理由コード."""
-    for character in text:
-        if character in KEPT_EXTRA_CHARACTERS:
-            continue
-        try:
-            character.encode("shift_jis")
-        except UnicodeEncodeError:
-            try:
-                character.encode("cp932")
-            except UnicodeEncodeError:
-                return "HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS"
-            return "HUMAN:JDL_DESCRIPTION_CHARACTER_REPLACED"
+    """JDL が黙って変える摘要なら、その理由コード（文字の規則は profiles.jdl_official と共通）."""
+    try:
+        text.encode("cp932")
+    except UnicodeEncodeError:
+        return "HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS"
+    if jdl_replaced_characters(text):
+        return "HUMAN:JDL_DESCRIPTION_CHARACTER_REPLACED"
     if not jdl_description_fits(text):
         return "HUMAN:JDL_DESCRIPTION_TOO_LONG"
     if text != text.rstrip():
