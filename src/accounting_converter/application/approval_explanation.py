@@ -218,7 +218,9 @@ def _trailing_explanation(item, items) -> Explanation:
         question="JDLが摘要の末尾の空白を取り除くことを許容してよいか（正式な往復照合の合格に、この判断の記録が必要です）。",
         alternatives=("許容しない場合: 往復照合は「許容判断待ち」のままです。摘要を置換するなど別の対応を検討します。",),
         needs=("この項目の記録は、既存のツール jdl_description_trailing_space_acceptance を担当者が実行して行います"
-               "（往復照合の記録ファイルとSHA-256で紐づけ）。この画面・台帳からは記録できません。",),
+               "（往復照合の記録ファイルとSHA-256で紐づけ）。この画面・台帳からは記録できません。",
+               "会社単位で一度だけ許容する場合は、税理士の判断をツール jdl_description_trailing_space_company_policy で"
+               "記録します（名前を挙げたEvidenceの空白の並びだけが対象。新しいEvidenceは別の判断が必要）。",),
         related=(), technical=_technical(item), record_only=True)
 
 
@@ -253,7 +255,9 @@ def guides_for(items) -> tuple[Guide, ...]:
             "画面上部の「摘要末尾空白の記録を選ぶ…」で記録ファイルを選ぶと、この項目が表示されます。",
             "確認資料: 04_摘要末尾空白_承認資料.md（587明細・545伝票の整理と代表例）／02_税理士確認事項.md 第7項。",
             "記録は既存のツール jdl_description_trailing_space_acceptance（担当者が実行）で行います。この画面では記録できず、"
-            "承認条件も変わりません。")))
+            "承認条件も変わりません。",
+            "会社単位で一度だけ許容する場合は jdl_description_trailing_space_company_policy（担当者が実行）で記録し、"
+            "往復照合に --company-policy で渡します。")))
     if al.KIND_POLICY not in kinds:
         guides.append(Guide("POLICY", "運用方針（例: 海外購入）（定義ファイル未選択）", (
             "運用方針は、事務所の考え方を記録するだけの項目です（変換には使われず、指定した明細以外には当てはめません）。",

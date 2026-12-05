@@ -187,8 +187,13 @@ def closing_view(entries, context, candidate: Path, reexport: Path | None) -> tu
 
 
 def check(source: Path, profile, context, candidate: Path, reexport: Path | None, *,
-          company_setting_id: str | None = None, acceptance: Path | None = None, journal_ids=None) -> dict:
-    """journal_ids: a READY-only output's journals (from its manifest); the excluded journals are not expected."""
+          company_setting_id: str | None = None, acceptance: Path | None = None, journal_ids=None,
+          company_policy: Path | None = None) -> dict:
+    """journal_ids: a READY-only output's journals (from its manifest); the excluded journals are not expected.
+
+    acceptance: the per-round acceptance (bound to this candidate / re-export). company_policy: the Human's
+    once-per-company acceptance (`tools/jdl_description_trailing_space_company_policy`). Either one, when valid,
+    accepts the Evidence-backed 摘要 loss; one given but INVALID keeps the round pending (fail-closed)."""
     entries, source_journals, source_rows, s_lines, s_desc, s_struct, physical = source_view(
         source, profile, context, journal_ids)
     c_journals, c_rows, c_lines, c_desc, c_struct = candidate_view(candidate)
@@ -261,8 +266,11 @@ def check(source: Path, profile, context, candidate: Path, reexport: Path | None
                                                                                   "ideographic_space")},
                 "source_alignment": "PASS" if aligned else "FAIL",
                 "rows_sha256": trailing.rows_sha256(rows),
-                "acceptance": trailing.check_acceptance(acceptance, candidate_sha256=candidate_sha,
-                                                        reexport_sha256=reexport_sha, rows=rows),
+                "acceptance": trailing.effective_acceptance(
+                    trailing.check_acceptance(acceptance, candidate_sha256=candidate_sha,
+                                              reexport_sha256=reexport_sha, rows=rows),
+                    trailing.check_company_policy(company_policy, company_setting_id=company_setting_id,
+                                                  context=context, rows=rows)),
                 "rows": rows,
             }
     result["description_trailing_space_scope"] = "IN_SCOPE" if not scope else list(scope)
@@ -288,7 +296,7 @@ def check(source: Path, profile, context, candidate: Path, reexport: Path | None
 
 
 def run_check(source: Path, profile, context, company_id: str, candidate: Path, reexport: Path | None, *,
-              acceptance: Path | None = None, ready_only: bool = False) -> dict:
+              acceptance: Path | None = None, ready_only: bool = False, company_policy: Path | None = None) -> dict:
     """What the command line runs once the company is resolved; the screen calls the same function.
 
     ready_only: the candidate is a READY-only output. Its files are verified first (manifest, company, source and
@@ -303,7 +311,7 @@ def run_check(source: Path, profile, context, company_id: str, candidate: Path, 
         manifest = json.loads(ro.manifest_path_for(candidate).read_text(encoding="utf-8"))
         journal_ids = ro.ready_ids_from_manifest(manifest, source, profile)
     return check(source, profile, context, candidate, reexport, journal_ids=journal_ids,
-                 company_setting_id=company_id, acceptance=acceptance)
+                 company_setting_id=company_id, acceptance=acceptance, company_policy=company_policy)
 
 
 RECORD_SCHEMA = "jdl-description-trailing-space-record-v1"
@@ -329,6 +337,8 @@ def main() -> int:
     parser.add_argument("--reexport", type=Path, help="JDL re-export of the same period from the test company")
     parser.add_argument("--acceptance", type=Path,
                         help="the user's acceptance of the 摘要 trailing-space loss (jdl_description_trailing_space_acceptance)")
+    parser.add_argument("--company-policy", type=Path,
+                        help="the tax accountant's once-per-company acceptance (jdl_description_trailing_space_company_policy)")
     parser.add_argument("--ready-only", action="store_true",
                         help="the candidate is a READY-only output: compare only its journals (from <candidate>.ready_only.json)")
     parser.add_argument("--record-out", type=Path,
@@ -337,7 +347,7 @@ def main() -> int:
     profiles = ConversionProfileStore(args.company_store / "profiles")
     resolved = CompanySettingStore(args.company_store / "companies", profiles).resolve(args.company_id)
     result = run_check(args.source, resolved.profile, resolved.context, args.company_id, args.candidate, args.reexport,
-                       acceptance=args.acceptance, ready_only=args.ready_only)
+                       acceptance=args.acceptance, ready_only=args.ready_only, company_policy=args.company_policy)
     if "ready_only_files" in result:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1

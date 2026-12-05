@@ -389,7 +389,7 @@ def tracker_state_sha256(tracker: dict) -> str:
 
 
 def ready_only_roundtrip(source: Path, output: Path, reexport: Path, profile, context, company_id: str,
-                         acceptance: Path | None = None) -> dict:
+                         acceptance: Path | None = None, company_policy: Path | None = None) -> dict:
     """The EXISTING round-trip comparison of the READY-only CSV against a JDL re-export, bound by SHA-256 to the
     source, the manifest and the company (a result about one run can never be used for another)."""
     from accounting_converter.application import yayoi_ready_only as ro
@@ -398,7 +398,7 @@ def ready_only_roundtrip(source: Path, output: Path, reexport: Path, profile, co
     manifest = json.loads(ro.manifest_path_for(output).read_text(encoding="utf-8"))
     ids = ro.ready_ids_from_manifest(manifest, source, profile)
     result = roundtrip_check(source, profile, context, output, reexport, company_setting_id=company_id,
-                             acceptance=acceptance, journal_ids=ids)
+                             acceptance=acceptance, journal_ids=ids, company_policy=company_policy)
     return {"candidate_sha256": _file_sha(output), "reexport_sha256": _file_sha(reexport),
             "source_sha256": _file_sha(source), "manifest_sha256": _file_sha(ro.manifest_path_for(output)),
             "company_id": company_id, "verdict": result["verdict"],

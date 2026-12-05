@@ -4,7 +4,7 @@
            refused unless the READY-only run still verifies for this company; never overwrites T.
   check    --source --output --company-store --company-id --tracker T
            every source journal accounted for once; tracker bound to the run; no hand-edited status.
-  final    ... --tracker T [--reexport R [--acceptance A]] [--trial-balance-json '{...}']
+  final    ... --tracker T [--reexport R [--acceptance A | --company-policy P]] [--trial-balance-json '{...}']
            the overall verdict (MIGRATION_INCOMPLETE unless every part is proven). Read-only.
   set      --tracker T --row N --status S --by NAME [--note] [--jdl-entry-json] [--reconciliation-json --reexport R]
            [--not-required-json]   one state change, with what that state needs.
@@ -46,6 +46,7 @@ def main() -> int:
     p["create"].add_argument("--created-by", required=True)
     p["final"].add_argument("--reexport", type=Path)
     p["final"].add_argument("--acceptance", type=Path)
+    p["final"].add_argument("--company-policy", type=Path)
     p["final"].add_argument("--trial-balance-json")
     for name in ("set", "update"):
         p[name].add_argument("--row", type=int, required=True)
@@ -81,7 +82,7 @@ def main() -> int:
             print(json.dumps(integrity, ensure_ascii=False, indent=1))
             return 0 if integrity["verdict"] == "PASS" else 1
         roundtrip = (mt.ready_only_roundtrip(args.source, args.output, args.reexport, resolved.profile, resolved.context,
-                                             args.company_id, args.acceptance) if args.reexport else None)
+                                             args.company_id, args.acceptance, args.company_policy) if args.reexport else None)
         result = mt.final_reconciliation(tracker, integrity, roundtrip=roundtrip,
                                          trial_balance=loads(args.trial_balance_json))
         print(json.dumps({**result, "roundtrip": roundtrip}, ensure_ascii=False, indent=1))
