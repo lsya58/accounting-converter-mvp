@@ -113,6 +113,10 @@ def _side(
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:FREEE_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
+    if not entry.tax.taxed and tax.tax_amount not in (None, Decimal("0")):
+        # A tax amount on a line whose 税区分 carries no tax would be dropped silently.
+        blockers.append("SYSTEM_EVIDENCE:TAX_AMOUNT_ON_UNTAXED_LINE")
+        return empty
     tax_text = ""
     if entry.tax.taxed:
         tax_amount = _integer(tax.tax_amount)

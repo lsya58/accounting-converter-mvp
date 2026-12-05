@@ -86,3 +86,15 @@ AI が自分で解消できるもの: 3（調査・Probe 生成・出力アダ�
 | リリース・品質 | Windows ビルド、配布物の検証、回帰 | 必要（#8） |
 | マーケティング・広報 | LP、パイロット募集、価格仮説、事例 | 必要（#10）。Reo の方針が先 |
 | サポート | 問い合わせ対応手順、FAQ | パイロット開始後 |
+
+## 追記（2026-12-05 夕）: 変換の矢印を追加
+
+`tools/convert_journals.py`（入口を1つにまとめた）で、次の矢印を追加した。詳細と条件は [convert_journals.md](../operator/convert_journals.md)。
+
+| 方向 | 状態 | 根拠 |
+|---|---|---|
+| JDL → freee | 試行版。ツール出力を freee テスト事業所に取込み、4仕訳5行が一致 | `tests/evidence/jdl_to_freee_t3/` |
+| 弥生 → MF、JDL → MF | 試行版（`adapters/output/moneyforward/journal_import.py`）。MF が税額を再計算するため、元の税額と MF の計算（切り捨て）が一致する行だけ通す。JDL→MF の出力を MF テスト事業所に取込み、仕訳と MF の税額が一致 | `tests/evidence/mf_target_writer_t2/` |
+| MF → freee | 止める（MF エクスポートに税額なし） | `freee_target_import_t1` O5 |
+
+`domain/canonical_tax.py` に JDL の税表現（課区｜税区｜税入力方法、一括比例の会社で実機往復済みの4つ）を追加した。
