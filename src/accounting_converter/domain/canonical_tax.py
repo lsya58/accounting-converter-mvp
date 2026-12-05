@@ -1,0 +1,204 @@
+"""Source- and target-neutral tax codes (the conversion hub for 税区分).
+
+Design: docs/design/canonical_tax_hub.md.
+
+Each accounting software keeps a table "its own 税区分 name (+ invoice column)
+<-> CanonicalTax". A conversion goes source name -> CanonicalTax -> target
+name. A name missing from either table, or a target entry not observed on the
+real target, is a stop (fail-closed): nothing is guessed from similar names.
+
+The tables hold only names observed on real screens / files. Every entry says
+where it was observed. This module is not used by the JDL output path; the JDL
+target keeps its own Evidence (`adapters/output/jdl/tax_semantics.py`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class Direction(str, Enum):
+    SALES = "SALES"
+    PURCHASE = "PURCHASE"
+    NONE = "NONE"
+
+
+class Taxability(str, Enum):
+    TAXABLE = "TAXABLE"
+    NON_TAXABLE = "NON_TAXABLE"
+    EXPORT_EXEMPT = "EXPORT_EXEMPT"
+    OUT_OF_SCOPE = "OUT_OF_SCOPE"
+
+
+class Allocation(str, Enum):
+    """仕入の用途（個別対応方式）. TAXABLE is also what a company that does
+    not use 個別対応方式 records for an ordinary taxable purchase."""
+    TAXABLE = "TAXABLE"
+    COMMON = "COMMON"
+    NON_TAXABLE = "NON_TAXABLE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class Invoice(str, Enum):
+    QUALIFIED = "QUALIFIED"
+    DEDUCT_80 = "DEDUCT_80"
+    DEDUCT_70 = "DEDUCT_70"
+    DEDUCT_50 = "DEDUCT_50"
+    DEDUCT_30 = "DEDUCT_30"
+    NONE = "NONE"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class EvidenceLevel(int, Enum):
+    """How the name <-> code pair was confirmed. Higher is stronger."""
+    PUBLIC_DOC = 1
+    OBSERVED_EXPORT = 2  # seen in the software's own export
+    OBSERVED_IMPORT = 3  # imported into the real software and read back
+
+
+@dataclass(frozen=True)
+class CanonicalTax:
+    direction: Direction
+    taxability: Taxability
+    rate: str | None = None  # "10" / "8" ; None when not taxable
+    reduced: bool = False
+    allocation: Allocation = Allocation.NOT_APPLICABLE
+    invoice: Invoice = Invoice.NOT_APPLICABLE
+
+    @property
+    def code(self) -> str:
+        rate = (self.rate or "-") + ("R" if self.reduced else "")
+        return "/".join(
+            (self.direction.value, self.taxability.value, rate, self.allocation.value, self.invoice.value)
+        )
+
+    @property
+    def taxed(self) -> bool:
+        return self.taxability is Taxability.TAXABLE
+
+
+OUT_OF_SCOPE = CanonicalTax(Direction.NONE, Taxability.OUT_OF_SCOPE)
+
+
+def sales(rate: str, reduced: bool = False) -> CanonicalTax:
+    return CanonicalTax(Direction.SALES, Taxability.TAXABLE, rate, reduced)
+
+
+def purchase(
+    rate: str,
+    reduced: bool = False,
+    allocation: Allocation = Allocation.TAXABLE,
+    invoice: Invoice = Invoice.QUALIFIED,
+) -> CanonicalTax:
+    return CanonicalTax(Direction.PURCHASE, Taxability.TAXABLE, rate, reduced, allocation, invoice)
+
+
+@dataclass(frozen=True)
+class TaxNameEntry:
+    vendor: str
+    name: str
+    tax: CanonicalTax
+    evidence: EvidenceLevel
+    evidence_ref: str
+    # MF carries インボイス in its own column; freee and JDL do not.
+    # `invoice_column` is the literal a SOURCE row must carry to match (a blank
+    # MF invoice cell is ambiguous in an export and never matches a purchase);
+    # `output_invoice` is what a writer puts in that column (MF imported a
+    # blank as 適格, mf_target_import_t1 O3).
+    invoice_column: str | None = None
+    output_invoice: str = ""
+
+
+MF = "moneyforward"
+FREEE = "freee"
+YAYOI = "yayoi"
+JDL = "jdl"
+
+_MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
+_FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
+# 弥生 仕訳日記帳 汎用形式 (source only). The parser composes 税区分｜請求書区分｜仕入税額控除
+# into one identity (yayoi_source_tax_identity); a purchase without 適格｜100% is a
+# different treatment (経過措置・控除不可) and is not in this table.
+_YAYOI_REPORT = "docs/design/yayoi_journal_report_source.md (real 仕訳日記帳 汎用形式, 2026-11)"
+
+# JDL IBEX 出納帳 30列 (source only). The name is 課区｜税区｜税入力方法 as JDL
+# writes them (application.jdl_source.jdl_tax_name); "｜｜" is a line with all
+# three blank. Each literal was imported into and re-exported from the real JDL
+# (adapters/output/jdl/tax_semantics.py, jdl_real_evidence_log.md) in companies
+# set to 税抜・原則課税・一括比例配分. The amount column is tax-inclusive for both
+# 内税 and 外税 (e.g. 売　上/10%/外税: 3,300 with 消費税 300). Valid only for a
+# company that does not use 個別対応方式 (the caller must state it).
+_JDL_EXPORT = "adapters/output/jdl/tax_semantics.py (real JDL import + re-export, 税抜・一括比例)"
+
+TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
+    MF: (
+        TaxNameEntry(MF, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_IMPORT, _MF_IMPORT_T1),
+        TaxNameEntry(MF, "課仕 10%", purchase("10"), EvidenceLevel.OBSERVED_IMPORT, _MF_IMPORT_T1, "適格"),
+        TaxNameEntry(MF, "課仕 (軽)8%", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _MF_IMPORT_T1, "適格"),
+        TaxNameEntry(
+            MF, "共-課仕 10%", purchase("10", allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_IMPORT, _MF_IMPORT_T1, "適格",
+        ),
+        TaxNameEntry(MF, "課売 10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _MF_IMPORT_T1),
+    ),
+    FREEE: (
+        TaxNameEntry(FREEE, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        TaxNameEntry(FREEE, "課対仕入10%", purchase("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        # Full-width parentheses: the half-width spelling did not match on import.
+        TaxNameEntry(FREEE, "課対仕入8%（軽）", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        TaxNameEntry(FREEE, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+    ),
+    YAYOI: (
+        TaxNameEntry(YAYOI, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(YAYOI, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(YAYOI, "課対仕入10%｜適格｜100%", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(
+            YAYOI, "課対仕入8%（軽）｜適格｜100%", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT,
+        ),
+    ),
+    JDL: (
+        TaxNameEntry(JDL, "｜｜", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "仕　入｜10%｜内税", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "仕　入｜軽減8%｜内税", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "売　上｜10%｜外税", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+    ),
+}
+
+
+def lookup(vendor: str, name: str | None, invoice_column: str | None = None) -> TaxNameEntry | None:
+    """Exact match only (no width / spacing normalization)."""
+    if name is None:
+        return None
+    invoice = invoice_column or None
+    for entry in TAX_NAME_TABLES.get(vendor, ()):
+        if entry.name != name:
+            continue
+        if entry.invoice_column is not None and entry.invoice_column != invoice:
+            continue
+        return entry
+    return None
+
+
+def target_entry(
+    vendor: str,
+    tax: CanonicalTax,
+    minimum: EvidenceLevel = EvidenceLevel.OBSERVED_IMPORT,
+) -> TaxNameEntry | None:
+    """The target's name for `tax`, only when observed at least at `minimum`."""
+    matches = [
+        entry for entry in TAX_NAME_TABLES.get(vendor, ())
+        if entry.tax == tax and entry.evidence >= minimum
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def translate(
+    source_vendor: str,
+    source_name: str | None,
+    target_vendor: str,
+    source_invoice_column: str | None = None,
+) -> TaxNameEntry | None:
+    source = lookup(source_vendor, source_name, source_invoice_column)
+    if source is None:
+        return None
+    return target_entry(target_vendor, source.tax)

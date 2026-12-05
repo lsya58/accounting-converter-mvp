@@ -1,0 +1,119 @@
+"""会計ソフトの仕訳を、別の会計ソフトの取込用CSVにする（変換の矢印をまとめた入口）。
+
+対応している矢印（入力元 → 変換先）:
+  弥生（仕訳日記帳 汎用形式） → freee / MF
+  JDL（IBEX 出納帳 30列CSV）  → freee / MF
+
+使い方は2段階です（元ファイルは読むだけで、変更しません）。
+
+1. 科目対応の確認シートを作る
+     python -m accounting_converter.tools.convert_journals sheet --from jdl --to freee 元.csv \
+         --target-accounts 変換先の科目一覧.txt --out 科目対応シート.csv --jdl-tax-method 一括比例配分
+   シートを Excel で開き、「確定する科目」を記入して保存します。候補は提案です。確定は必ず人が書きます。
+
+2. 変換する
+     python -m accounting_converter.tools.convert_journals convert --from jdl --to freee 元.csv \
+         --target-accounts 変換先の科目一覧.txt --sheet 科目対応シート.csv --out 取込用.csv --jdl-tax-method 一括比例配分
+   1件でも止まった仕訳があれば、理由と次にやることを表示し、ファイルは作りません。
+
+変換先が MF のときは --mf-rounding（MF の事業者設定の端数処理。今は「切り捨て」だけ確認済み）が必要です。
+MF は取込時に税額を自分で計算し直すため、元の税額と MF の計算が一致する仕訳だけを通します。
+入力元が JDL のときは --jdl-tax-method（JDL の会社の仕入税額控除の方式）が必要です。
+
+科目一覧.txt は、変換先の勘定科目名を1行に1つ書いたテキストです。
+終了コード: 0 = 完了、1 = 止まった仕訳がある、2 = 入力の問題。
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from accounting_converter.application import journal_conversion as jc
+from accounting_converter.application.freee_target import AccountSheetError
+
+TARGET_LABELS = jc.TARGETS
+
+
+def _request(args: argparse.Namespace) -> jc.ConversionRequest:
+    return jc.ConversionRequest(
+        source=args.source_vendor,
+        target=args.target,
+        source_path=args.source,
+        target_accounts=jc.read_account_list(args.target_accounts),
+        jdl_tax_method=args.jdl_tax_method,
+        mf_rounding=getattr(args, "mf_rounding", None),
+        first_number=getattr(args, "first_number", 1),
+    )
+
+
+def _refuse_existing(*paths: Path | None) -> None:
+    for path in paths:
+        if path is not None and path.exists():
+            raise FileExistsError(f"同じ名前のファイルがあるため上書きしません。別の名前を指定してください: {path}")
+
+
+def _sheet(args: argparse.Namespace) -> int:
+    _refuse_existing(args.out)
+    previous = jc.read_text(args.previous) if args.previous else None
+    text = jc.build_sheet(_request(args), previous)
+    jc.write_new_file(args.out, text, bom=True)
+    print(f"科目対応の確認シートを作りました: {args.out}（{text.count(chr(13) + chr(10)) - 1} 科目）")
+    print("「確定する科目」を記入して保存してから、convert を実行してください。候補は提案で、確定ではありません。")
+    return 0
+
+
+def _convert(args: argparse.Namespace) -> int:
+    _refuse_existing(args.out, args.report)
+    if args.target == "mf" and not args.mf_rounding:
+        raise ValueError("変換先が MF のときは --mf-rounding を指定してください（MF の事業者設定の端数処理）")
+    result = jc.convert(_request(args), jc.read_text(args.sheet))
+    print(result.report, end="")
+    if args.report:
+        jc.write_new_file(args.report, result.report, bom=True)
+    if not result.complete:
+        return 1
+    jc.write_new_file(args.out, result.output_text or "")
+    label = TARGET_LABELS[args.target]
+    print(f"{label} 取込用CSVを作りました: {args.out}")
+    print(jc.IMPORT_SETTINGS[args.target])
+    return 0
+
+
+def _common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--from", dest="source_vendor", choices=sorted(jc.SOURCES), required=True, help="入力元")
+    parser.add_argument("--to", dest="target", choices=sorted(TARGET_LABELS), required=True, help="変換先")
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--target-accounts", type=Path, required=True, help="変換先の勘定科目名（1行に1つ）")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
+    parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="会計ソフトの仕訳を別の会計ソフトの取込用CSVにする")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sheet = sub.add_parser("sheet", help="科目対応の確認シートを作る")
+    _common(sheet)
+    sheet.add_argument("--previous", type=Path, help="以前に確定したシート（確定済みの行を引き継ぐ）")
+    sheet.set_defaults(func=_sheet)
+    convert = sub.add_parser("convert", help="確定済みのシートで変換する")
+    _common(convert)
+    convert.add_argument("--sheet", type=Path, required=True)
+    convert.add_argument("--first-number", type=int, default=1, help="取込用CSVの伝票番号（取引No）の始まり")
+    convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
+    convert.set_defaults(func=_convert)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except (ValueError, FileExistsError, AccountSheetError) as error:
+        print(f"エラー: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

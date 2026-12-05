@@ -1,0 +1,104 @@
+"""JDL IBEX 出納帳（30列）の仕訳を、変換先（freee・MF）向けの共通の形に整える.
+
+- 科目・補助科目: 「コード 名称」（正式名称があれば正式名称）。確認シートで人が読める形にする
+- 税区分: 「課区｜税区｜税入力方法」（domain.canonical_tax の JDL 表と同じ綴り）。3つとも空欄は「｜｜」
+- 行の並び・行ごとの摘要: domain.journal_rows の共通キー
+- 取引科目（消費税仕訳用の列）に値がある行は、意味を確認していないので読み込みを止める
+
+JDL の会社が個別対応方式の場合、「仕　入」の意味（課税売上対応か共通か）が決まらないため受け付けない。
+元ファイルは読むだけで変更しない。
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+from accounting_converter.adapters.input.jdl.observed_parser import JdlMigrationParseError, JdlMigrationParser
+from accounting_converter.domain.journal import JournalEntry, JournalLine, TaxInfo
+from accounting_converter.domain.journal_rows import LINE_ROW_DESCRIPTION_KEY, LINE_ROW_KEY, ROW_ORDER_KEY
+
+ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
+
+# 1-based positions in the 30-column row (profiles.jdl_official).
+_TRANSACTION_ACCOUNT_POSITIONS = (25, 26)
+
+
+class JdlSourceError(ValueError):
+    pass
+
+
+def jdl_tax_name(scope: str, category: str, input_method: str) -> str:
+    return f"{scope}｜{category}｜{input_method}"
+
+
+def _display(code: str, name: str) -> str:
+    return f"{code} {name}".strip()
+
+
+def _normalize_line(line: JournalLine, row_number: int, description: str) -> JournalLine:
+    meta = line.metadata
+    account = _display(meta.get("jdl_source_account_code", ""),
+                       meta.get("jdl_source_account_formal_name") or meta.get("jdl_source_account_name", ""))
+    sub_name = meta.get("jdl_source_subaccount_name", "")
+    sub = _display(meta.get("jdl_source_subaccount_code", ""), sub_name) if sub_name else None
+    tax = line.tax_info
+    if tax is None:
+        tax = TaxInfo(category=jdl_tax_name("", "", ""), tax_amount=None)
+    else:
+        tm = tax.metadata
+        tax = replace(
+            tax,
+            category=jdl_tax_name(tm.get("jdl_tax_scope", ""), tm.get("jdl_tax_category", ""),
+                                  tm.get("jdl_tax_input_method", "")),
+        )
+    return replace(
+        line,
+        account=account,
+        sub_account=sub,
+        tax_info=tax,
+        metadata={**meta, LINE_ROW_KEY: row_number, LINE_ROW_DESCRIPTION_KEY: description},
+    )
+
+
+def normalize_entry(entry: JournalEntry) -> JournalEntry:
+    rows = entry.metadata.get("physical_rows") or ()
+    lines: list[JournalLine | None] = [None] * len(entry.lines)
+    for physical in rows:
+        columns = physical.get("source_columns") or ()
+        for position in _TRANSACTION_ACCOUNT_POSITIONS:
+            value = columns[position - 1] if len(columns) >= position else ""
+            if value not in ("", "0"):
+                raise JdlSourceError(
+                    f"{physical.get('source_row_number')}行目: 取引科目の列に値があります（{value}）。"
+                    "消費税仕訳の取引科目にはまだ対応していません。"
+                )
+        number = int(physical["physical_row_index"]) + 1
+        description = physical.get("description") or ""
+        for key in ("debit_line_index", "credit_line_index"):
+            index = physical.get(key)
+            if index is not None:
+                lines[index] = _normalize_line(entry.lines[index], number, description)
+    if any(line is None for line in lines):
+        raise JdlSourceError(f"{entry.id}: 行の並びを読み取れませんでした")
+    return replace(
+        entry,
+        lines=list(lines),
+        metadata={**entry.metadata, ROW_ORDER_KEY: tuple(range(1, len(rows) + 1))},
+    )
+
+
+def load_jdl_entries(path: Path, *, tax_method: str) -> list[JournalEntry]:
+    if tax_method not in ACCEPTED_TAX_METHODS:
+        raise JdlSourceError(
+            f"JDL の会社の仕入税額控除の方式「{tax_method}」には対応していません"
+            f"（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）。個別対応方式は、仕入の用途が税区分から決まらないため未対応です。"
+        )
+    try:
+        parsed = JdlMigrationParser().parse_path(path)
+    except JdlMigrationParseError as error:
+        raise JdlSourceError(
+            f"JDL ファイルを最後まで読めませんでした（{error}）。一部だけの変換はしません。"
+            "JDL の仕訳データを30列のCSV（Shift_JIS）で出力し直してください。"
+            "決算整理（13月）の仕訳を含むファイルにはまだ対応していません。"
+        ) from error
+    return [normalize_entry(entry) for entry in parsed.entries]
