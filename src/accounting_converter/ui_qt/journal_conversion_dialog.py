@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from accounting_converter.application import client_memory as cm
 from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import sample_data as sd
@@ -45,6 +46,8 @@ class JournalConversionDialog(QDialog):
         self.already_paths: list[Path] = []
         self.last_result: jc.ConversionResult | None = None
         self.last_check: cc.CheckResult | None = None
+        self.memory = cm.ClientMemory()
+        self.last_sheet_text: str | None = None  # 変換に使った（人が確定した）シート。保存できたら顧問先ごとに覚える
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -61,6 +64,18 @@ class JournalConversionDialog(QDialog):
         layout.addWidget(note)
 
         form = QFormLayout()
+        # 顧問先名: 入れておくと、確定した科目対応をこのPCに覚え、翌月は自動で引き継ぐ
+        self.client_combo = QComboBox()
+        self.client_combo.setEditable(True)
+        self.client_combo.setAccessibleName("顧問先名")
+        self.client_combo.setToolTip(
+            "顧問先名を入れておくと、確定した科目対応をこのPCの中に覚えます。"
+            "翌月は自動で引き継ぎ、新しく出た科目だけを確認すればよくなります（任意）")
+        self.client_combo.addItem("")
+        for name in self.memory.clients():
+            self.client_combo.addItem(name)
+        self.client_combo.lineEdit().setPlaceholderText("例: 架空商事（任意・覚えておくときだけ）")
+        form.addRow("顧問先名（任意）", self.client_combo)
         self.source_combo = QComboBox()
         self.source_combo.setAccessibleName("入力元")
         for key, (_, label) in jc.SOURCES.items():
@@ -276,7 +291,7 @@ class JournalConversionDialog(QDialog):
         self.message.clear_message()
         try:
             request = self.request()
-            previous = jc.read_text(self.previous_path) if self.previous_path is not None else None
+            previous, remembered = self._previous_sheet()
             text = jc.build_sheet(request, previous)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"確認シートを作れませんでした。ファイルは作っていません。\n{error}")
@@ -290,10 +305,14 @@ class JournalConversionDialog(QDialog):
             self.message.show_message("error", f"保存できませんでした: {error}")
             return
         summary = jc.summarize_sheet(text)
-        carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if self.previous_path is not None else ""
+        carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if previous is not None else ""
+        new = ""
+        if remembered:
+            new = f"\n顧問先「{self.client_name}」の前回の対応を使いました。" + cm.undecided_accounts(text).render()
+            self.report.setPlainText(new.strip())
         self.message.show_message(
             "success",
-            f"確認シートを保存しました: {path.name}（{summary.accounts} 科目{carried}、確認が要る {summary.to_confirm} 科目）\n"
+            f"確認シートを保存しました: {path.name}（{summary.accounts} 科目{carried}、確認が要る {summary.to_confirm} 科目）{new}\n"
             "Excel で開き「確定する科目」を記入して保存してから、② で変換してください。候補は提案で、確定ではありません。",
         )
 
@@ -307,11 +326,13 @@ class JournalConversionDialog(QDialog):
             already: frozenset[str] = frozenset()
             for record in self.already_paths:
                 already |= jc.read_output_ids(record)
-            result = jc.convert(self.request(), jc.read_text(sheet), already_output=already)
+            sheet_text = jc.read_text(sheet)
+            result = jc.convert(self.request(), sheet_text, already_output=already)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
             return
         self.last_result = result
+        self.last_sheet_text = sheet_text
         self.report.setPlainText(result.summary() + "\n\n" + result.report)
         if not result.complete:
             self.partial_button.setEnabled(result.partial_text is not None)
@@ -335,6 +356,7 @@ class JournalConversionDialog(QDialog):
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
+            + self._remember()
         )
 
     def _save_partial(self) -> None:
@@ -356,8 +378,34 @@ class JournalConversionDialog(QDialog):
             f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
             f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
             f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
-            f"{jc.IMPORT_SETTINGS[self.target]}",
+            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember(),
         )
+
+    # ------------------------------------------------------------------ 顧問先ごとの記憶
+    @property
+    def client_name(self) -> str:
+        return self.client_combo.currentText().strip()
+
+    def _previous_sheet(self) -> tuple[str | None, bool]:
+        """前回の確定シート: 選んだファイルがあればそれ、なければ顧問先名で覚えているもの（ある場合）."""
+        if self.previous_path is not None:
+            return jc.read_text(self.previous_path), False
+        if not self.client_name:
+            return None, False
+        remembered = self.memory.load(self.client_name, self.source, self.target)
+        return remembered, remembered is not None
+
+    def _remember(self) -> str:
+        """保存できた変換に使った確定シートを、顧問先ごとに覚える（顧問先名があるときだけ）."""
+        if not self.client_name or self.last_sheet_text is None:
+            return ""
+        try:
+            self.memory.save(self.client_name, self.source, self.target, self.last_sheet_text)
+        except (ValueError, OSError) as error:
+            return f"\n科目対応を覚えられませんでした（変換結果には影響しません）: {error}"
+        if self.client_combo.findText(self.client_name) < 0:
+            self.client_combo.addItem(self.client_name)
+        return f"\n顧問先「{self.client_name}」の科目対応を覚えました。次回は自動で引き継ぎ、新しく出た科目だけ確認すれば済みます。"
 
     def _check(self) -> None:
         """読むだけ。ファイルは作らない."""
