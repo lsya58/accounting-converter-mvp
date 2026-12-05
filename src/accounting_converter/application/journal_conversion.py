@@ -274,6 +274,11 @@ def summarize_sheet(sheet_text: str) -> SheetSummary:
     return SheetSummary(len(rows), done, len(rows) - done)
 
 
+def _short(text: str, width: int = 24) -> str:
+    flat = text.replace("\r", " ").replace("\n", "⏎")
+    return flat if len(flat) <= width else flat[:width] + "…"
+
+
 def new_account_lines(new_accounts: Sequence[str], target: str) -> str:
     if not new_accounts:
         return ""
@@ -359,8 +364,15 @@ def convert(
         report = report.rstrip("\n") + "\n\n" + extra
     if format_changes:
         kinds = "、".join(sorted({change.kind for change in format_changes}))
-        report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を {len(format_changes)} 行直しました（{kinds}）。"
-                  "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n")
+        journals = len({change.entry_id for change in format_changes})
+        listed = [
+            f"  ・仕訳 {change.entry_id}: {_short(change.before)} → {_short(change.after)}"
+            for change in format_changes[:20]
+        ]
+        more = [f"  ほか {len(format_changes) - 20} 行"] if len(format_changes) > 20 else []
+        report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を直した仕訳 {journals} 件（{len(format_changes)} 行・{kinds}）。"
+                  "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n"
+                  + "\n".join(listed + more) + "\n")
     return ConversionResult(
         len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target],
         partial_text=partial,

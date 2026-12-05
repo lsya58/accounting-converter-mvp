@@ -424,7 +424,7 @@ class JournalConversionDialog(QDialog):
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
-            + self._remember() + self._work_saved(result.total)
+            + self._fixed_note(result) + self._remember() + self._work_saved(result.total)
         )
 
     def _save_partial(self) -> None:
@@ -446,7 +446,8 @@ class JournalConversionDialog(QDialog):
             f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
             f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
             f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
-            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember() + self._work_saved(result.ready),
+            f"{jc.IMPORT_SETTINGS[self.target]}" + self._fixed_note(result) + self._remember()
+            + self._work_saved(result.ready),
         )
 
     # ------------------------------------------------------------------ 顧問先ごとの記憶
@@ -584,6 +585,14 @@ class JournalConversionDialog(QDialog):
             f"{labels}。金額・税・科目は変えません。元の摘要は出力と一緒に「_摘要を直した行.csv」に残します")
         self.fix_retry_button.setVisible(True)
         return f"\nこのうち {gained} 件は、摘要の形式（{labels}）を直せば変換できます。下のボタンで直して変換し直せます。"
+
+    @staticmethod
+    def _fixed_note(result) -> str:
+        if not result.format_changes:
+            return ""
+        journals = len({change.entry_id for change in result.format_changes})
+        return (f"\n摘要を直した仕訳 {journals} 件（元の摘要は「{jc.CHANGES_SUFFIX.lstrip('_')}」に残しています。"
+                "一覧は下の結果にあります）")
 
     def _retry_with_fixes(self) -> None:
         for fix in self.suggested_fixes:

@@ -320,6 +320,8 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertTrue(d.fix_boxes["truncate"].isChecked())
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertTrue(jc.changes_path(out).exists())               # 元の摘要は横に残る
+        self.assertIn("摘要を直した仕訳 1 件", d.message.text())
+        self.assertIn("・仕訳 ", d.report.toPlainText())
         self.assertFalse(d.fix_retry_button.isVisible())
 
     def test_quick_check_needs_no_account_list_and_writes_nothing(self) -> None:
