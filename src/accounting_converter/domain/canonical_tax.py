@@ -113,6 +113,8 @@ MF = "moneyforward"
 FREEE = "freee"
 YAYOI = "yayoi"
 JDL = "jdl"
+# 弥生インポート形式（25列）as a TARGET, for a company set to 税抜経理 (内税 names).
+YAYOI_IMPORT = "yayoi_import_zeinuki"
 
 _MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
 _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
@@ -129,6 +131,12 @@ _YAYOI_REPORT = "docs/design/yayoi_journal_report_source.md (real 仕訳日記�
 # 内税 and 外税 (e.g. 売　上/10%/外税: 3,300 with 消費税 300). Valid only for a
 # company that does not use 個別対応方式 (the caller must state it).
 _JDL_EXPORT = "adapters/output/jdl/tax_semantics.py (real JDL import + re-export, 税抜・一括比例)"
+
+# 弥生 support page_id=18111 / 18545 (retrieved 2026-12-05): 税抜経理 writes 内税 as
+# 課税売上内10% / 課対仕入内10%, 軽減 as 課…内軽減8%, the invoice as a suffix (適格).
+# Only the public page so far (PUBLIC_DOC): a writer using these is a probe until a
+# real import into 弥生 is read back.
+_YAYOI_IMPORT_DOC = "support.yayoi-kk.co.jp page_id=18111, 18545 (2026-12-05, not imported yet)"
 
 TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
     MF: (
@@ -154,6 +162,15 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(YAYOI, "課対仕入10%｜適格｜100%", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
         TaxNameEntry(
             YAYOI, "課対仕入8%（軽）｜適格｜100%", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT,
+        ),
+    ),
+    YAYOI_IMPORT: (
+        TaxNameEntry(YAYOI_IMPORT, "対象外", OUT_OF_SCOPE, EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC),
+        TaxNameEntry(YAYOI_IMPORT, "課税売上内10%", sales("10"), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC),
+        TaxNameEntry(YAYOI_IMPORT, "課税売上内軽減8%", sales("8", True), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC),
+        TaxNameEntry(YAYOI_IMPORT, "課対仕入内10%適格", purchase("10"), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC),
+        TaxNameEntry(
+            YAYOI_IMPORT, "課対仕入内軽減8%適格", purchase("8", True), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC,
         ),
     ),
     JDL: (
