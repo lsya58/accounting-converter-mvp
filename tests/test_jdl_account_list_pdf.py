@@ -538,3 +538,26 @@ class JdlAccountListPdfTextParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JdlScreenAddedSubaccountRowTest(unittest.TestCase):
+    """画面の「補助追加」で作った補助の行（0002 の科目印刷、架空データ）。"""
+
+    def test_parses_single_space_and_tax_column(self) -> None:
+        header = JdlAccountListPdfTextParserTests._page_header(1)
+        text = (
+            header
+            + "8621- 消耗品費  借消耗品 ○ 仕 入 内税 固定\n"
+            + "-0001 テスト補助01 借 仕 入 内税 固定\n"
+            + "-0002 テスト補助02 借 仕 入 内税 固定\n"
+            + "  8622  テスト追加科目０１  借テスト追 ○ 仕 入 内税 固定\n"
+        )
+        result = JdlAccountListPdfTextParser().parse_pages(
+            (JdlAccountListTextPage(1, text),), source_sha256="0" * 64,
+            acquisition_method="test", human_observed=True,
+        )
+        self.assertEqual(
+            [("8621", "0001", "テスト補助01"), ("8621", "0002", "テスト補助02")],
+            [(s.parent_account_code, s.code, s.name) for s in result.subaccounts],
+        )
+        self.assertIn("8622", [a.code for a in result.printed_accounts])

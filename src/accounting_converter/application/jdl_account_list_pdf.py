@@ -44,9 +44,11 @@ class JdlAccountListPdfTextParser:
     )
     _SUBACCOUNT_ROW = re.compile(
         r"^\s*-(?P<code>\d{4})\s+"
-        r"(?P<name>\S(?:.*?\S)?)\s{2,}"
+        r"(?P<name>\S(?:.*?\S)?)\s+"
         r"(?P<balance>[借貸])"
-        r"(?P<tail>\s+(?:仕\s+入|売\s+上)\s+(?:固定|無))?\s*$"
+        # 画面の「補助追加」で作った補助は、課区のあとに税区（例: 内税）が入り、
+        # 名前と借貸の間の空白が1つになる（2026-12-05、エビデンス用の会社 0002 の科目印刷）。
+        r"(?P<tail>\s+(?:仕\s+入|売\s+上)(?:\s+\S*税)?\s+(?:固定|変動|無))?\s*$"
     )
     _SUBACCOUNT_LIKE_ROW = re.compile(r"^\s*-\d")
     _UNCODED_ROW = re.compile(

@@ -26,7 +26,7 @@ class JdlAccountRegistrationTest(unittest.TestCase):
         self.assertEqual("テスト追加科目０１", REQUEST.saved_name)
         self.assertEqual("テスト追", REQUEST.saved_short_name)
         self.assertEqual("0001", SUB.saved_code)
-        self.assertEqual("テスト補助０１", SUB.saved_name)
+        self.assertEqual("テスト補助01", SUB.saved_name)  # 補助は半角のまま（実機で確認）
 
     def test_check_requests_catches_problems_before_entry(self) -> None:
         self.assertEqual([], reg.check_requests([REQUEST], [SUB], BEFORE))
@@ -50,7 +50,7 @@ class JdlAccountRegistrationTest(unittest.TestCase):
     def test_verify_pass_only_when_exactly_the_plan_was_added(self) -> None:
         after = master(
             [("8621", "消耗品費", True), ("8622", "テスト追加科目０１", True), ("8461", "外注費", True)],
-            [("8621", "消耗品費", "0001", "テスト補助０１")],
+            [("8621", "消耗品費", "0001", "テスト補助01")],
         )
         result = reg.verify_registration(BEFORE, after, [REQUEST], [SUB])
         self.assertTrue(result.passed, result.problems)
@@ -70,6 +70,26 @@ class JdlAccountRegistrationTest(unittest.TestCase):
             result = reg.verify_registration(BEFORE, after, [REQUEST], [])
             self.assertFalse(result.passed, label)
             self.assertIn("FAIL", result.summary())
+
+
+class JdlDefaultDuplicateNamesTest(unittest.TestCase):
+    """JDL の初期の科目一覧には、同じ名前で別コードの科目がある（貸倒引当金 1621/2081/2841 など）。"""
+
+    def _with_dupes(self, extra=()):
+        return master([("8621", "消耗品費", True), ("1621", "貸倒引当金", True), ("2081", "貸倒引当金", True), *extra])
+
+    def test_unchanged_duplicates_do_not_block(self) -> None:
+        result = reg.verify_registration(
+            self._with_dupes(), self._with_dupes([("8622", "テスト追加科目０１", True)]), [REQUEST], []
+        )
+        self.assertTrue(result.passed, result.problems)
+
+    def test_new_duplicate_blocks(self) -> None:
+        result = reg.verify_registration(
+            self._with_dupes(), self._with_dupes([("8622", "貸倒引当金", True)]),
+            [reg.AccountRequest("8621", "消耗品費", "貸倒引当金")], []
+        )
+        self.assertFalse(result.passed)
 
 
 if __name__ == "__main__":

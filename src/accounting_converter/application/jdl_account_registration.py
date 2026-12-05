@@ -57,7 +57,8 @@ class SubaccountRequest:
 
     @property
     def saved_name(self) -> str:
-        return jdl_saved_name(self.name)
+        # 補助の名称は半角数字のまま保存される（科目の正式名称とは違う。実機で確認）
+        return self.name.strip()
 
     @property
     def saved_code(self) -> str:
@@ -148,6 +149,33 @@ class RegistrationCheck:
         return "照合 FAIL: " + "／".join(self.problems)
 
 
+def _duplicates(master: JdlMasterObservation) -> tuple:
+    """同じ名前で別コードの科目（JDL の初期の科目一覧にもある。例: 貸倒引当金）と、コードの重複。"""
+    names: dict[str, set[str]] = {}
+    codes: dict[str, int] = {}
+    for item in master.printed_accounts:
+        names.setdefault(item.name, set()).add(item.code)
+        codes[item.code] = codes.get(item.code, 0) + 1
+    subs: dict[tuple[str, str], int] = {}
+    sub_names: dict[tuple[str, str], set[str]] = {}
+    for item in master.subaccounts:
+        subs[(item.parent_account_code, item.code)] = subs.get((item.parent_account_code, item.code), 0) + 1
+        sub_names.setdefault((item.parent_account_code, item.name), set()).add(item.code)
+    return (
+        {name: frozenset(values) for name, values in names.items() if len(values) > 1},
+        {code for code, count in codes.items() if count > 1},
+        {key for key, count in subs.items() if count > 1},
+        {key: frozenset(values) for key, values in sub_names.items() if len(values) > 1},
+    )
+
+
+def _same_duplicates(before: JdlMasterObservation, after: JdlMasterObservation) -> bool:
+    """重なりが追加の前後で全く同じで、コードの重複がないなら、照合の妨げにしない。
+    （重なっている名前は照合に使わない。新しく追加した名前が重なっていれば、照合で見つからず FAIL になる）"""
+    old, new = _duplicates(before), _duplicates(after)
+    return old == new and not new[1] and not new[2]
+
+
 def verify_registration(
     before: JdlMasterObservation,
     after: JdlMasterObservation,
@@ -166,10 +194,12 @@ def verify_registration(
         elif change.kind is JdlMasterChangeKind.SUBACCOUNT_ADDED:
             added_subs.add((change.account_code, change.subaccount_code))
         elif change.kind is JdlMasterChangeKind.AMBIGUOUS_IDENTITY:
-            problems.append("科目一覧に同じコード・同じ名前が重なっていて、照合できません")
+            continue  # 下で、重なりが前後で同じかを確かめる
         else:
             label = change.account_code + (f"-{change.subaccount_code}" if change.subaccount_code else "")
             problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
+    if not _same_duplicates(before, after):
+        problems.append("追加の前後で、同じ名前・同じコードの重なりが変わりました。照合できません")
     names_added = {name: code for code, name in added.items()}
     matched: list[tuple[str, str]] = []
     for request in accounts:
