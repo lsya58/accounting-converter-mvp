@@ -202,3 +202,125 @@ def _is_iso_date(value) -> bool:
     except (TypeError, ValueError):
         return False
     return True
+
+
+# ---------------------------------------------------------------- company-level acceptance (once per company)
+# The per-round acceptance above is bound to one candidate / re-export pair, so every new round trip (Pilot-1,
+# Pilot-2, the full READY-only run with ~600 rows) waits for a new record. A Human (the tax accountant) may instead
+# decide ONCE for a company: "in this company, losing the trailing spaces that these Evidence entries describe is
+# acceptable". That decision is written only by the company-policy tool on explicit input; nothing here creates it.
+#
+# What the company policy is bound to (any change makes it INVALID, never wider):
+#   - the company setting id and the Evidence scope id (JDL product / version / tax context / row limit),
+#   - the exact Evidence entries the Human named, and the exact trailing runs each entry recorded at decision time
+#     (a later Evidence entry is NOT covered: it needs a new decision),
+#   - the decision, the Human's name, the tax accountant's name, a reference and a date.
+# At check time every row must rest on a named entry whose own scope still applies to the company and context.
+# Rows themselves are still listed one by one in the round trip's record (`--record-out`); the policy only replaces
+# the per-round acceptance file, not the row-level audit.
+
+COMPANY_POLICY_SCHEMA = "jdl-description-trailing-space-company-policy-v1"
+COMPANY_POLICY_BASIS = "COMPANY_POLICY"
+ROUND_ACCEPTANCE_BASIS = "ROUND_ACCEPTANCE"
+COMPANY_POLICY_STATEMENT = (
+    "この会社では、JDLが取込時に摘要末尾の空白（下記Evidenceで観測した並びだけ）を削除することを許容する。"
+    "削除された空白は往復照合の記録（行単位）にのみ残る。")
+_COMPANY_POLICY_TEXT_FIELDS = ("accepted_by", "tax_accountant", "reference")
+
+
+def _suffix_key(suffix: str) -> str:
+    """A readable, exact name of a trailing run: e.g. 'H2' (two half-width), 'I1' (one ideographic)."""
+    counts = suffix_counts(suffix)
+    if counts["half_width_space"] and counts["ideographic_space"] or len(suffix) != sum(counts.values()):
+        raise ValueError("not a pure run of one space kind")
+    return f"H{counts['half_width_space']}" if counts["half_width_space"] else f"I{counts['ideographic_space']}"
+
+
+def evidence_runs(evidence: DescriptionTrailingSpaceEvidence) -> list[str]:
+    return sorted(_suffix_key(suffix) for suffix in evidence.observed_suffixes)
+
+
+def _evidence_by_id(evidence_id: str, evidences=EVIDENCES) -> DescriptionTrailingSpaceEvidence | None:
+    return next((item for item in evidences if item.evidence_id == evidence_id), None)
+
+
+def company_policy_payload(*, company_setting_id: str, context, evidence_ids, accepted_by: str, tax_accountant: str,
+                           reference: str, accepted_on: date, evidences=EVIDENCES) -> dict:
+    """The Human's once-per-company acceptance. Raises unless every named entry applies to this company and context.
+
+    Written only by `tools/jdl_description_trailing_space_company_policy` on explicit Human input."""
+    ids = sorted(set(evidence_ids))
+    if not ids:
+        raise ValueError("name at least one Evidence entry (--evidence-id)")
+    named = [_evidence_by_id(evidence_id, evidences) for evidence_id in ids]
+    unknown = [evidence_id for evidence_id, item in zip(ids, named) if item is None]
+    if unknown:
+        raise ValueError(f"unknown Evidence: {', '.join(unknown)}")
+    out_of_scope = {item.evidence_id: list(problems) for item in named
+                    if (problems := scope_problems(company_setting_id, context, item))}
+    if out_of_scope:
+        raise ValueError(f"Evidence does not apply to this company / JDL setting: {out_of_scope}")
+    if not all(isinstance(value, str) and value.strip() for value in (accepted_by, tax_accountant, reference)):
+        raise ValueError("accepted_by, tax_accountant and reference are required")
+    return {
+        "schema": COMPANY_POLICY_SCHEMA, "decision": ACCEPTED, "statement": COMPANY_POLICY_STATEMENT,
+        "company_setting_id": company_setting_id, "scope_id": named[0].scope_id,
+        "evidence_ids": ids, "evidence_runs": {item.evidence_id: evidence_runs(item) for item in named},
+        "accepted_by": accepted_by.strip(), "tax_accountant": tax_accountant.strip(), "reference": reference.strip(),
+        "accepted_on": accepted_on.isoformat(),
+    }
+
+
+def check_company_policy(path: Path | None, *, company_setting_id: str | None, context, rows: list[dict],
+                         evidences=EVIDENCES) -> dict:
+    """NOT_RECORDED without a file; ACCEPTED only when the policy is this company's, names the Evidence every row rests
+    on (with the same trailing runs as now) and each of those entries still applies to the company and context."""
+    if path is None:
+        return {"state": NOT_RECORDED}
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"state": INVALID, "problems": ["UNREADABLE"], "basis": COMPANY_POLICY_BASIS}
+    if not isinstance(payload, dict):
+        return {"state": INVALID, "problems": ["UNREADABLE"], "basis": COMPANY_POLICY_BASIS}
+    named_ids = payload.get("evidence_ids")
+    named_ids = named_ids if isinstance(named_ids, list) else []
+    named = {evidence_id: _evidence_by_id(evidence_id, evidences) for evidence_id in named_ids
+             if isinstance(evidence_id, str)}
+    runs = payload.get("evidence_runs") if isinstance(payload.get("evidence_runs"), dict) else {}
+    checks = {
+        "schema": payload.get("schema") == COMPANY_POLICY_SCHEMA,
+        "decision": payload.get("decision") == ACCEPTED and payload.get("statement") == COMPANY_POLICY_STATEMENT,
+        "company": bool(company_setting_id) and payload.get("company_setting_id") == company_setting_id,
+        "evidence_known": bool(named) and len(named) == len(named_ids) == len(set(named_ids))
+        and named_ids == sorted(named_ids) and all(item is not None for item in named.values()),
+        "evidence_runs_unchanged": set(runs) == set(named)
+        and all(item is not None and runs.get(evidence_id) == evidence_runs(item)
+                for evidence_id, item in named.items()),
+        "scope": all(item is not None and item.scope_id == payload.get("scope_id")
+                     and not scope_problems(company_setting_id, context, item) for item in named.values())
+        and bool(named),
+        "rows_covered": bool(rows) and set(evidence_ids_of(rows)) <= set(named),
+        "who_and_reference": all(isinstance(payload.get(k), str) and payload[k].strip()
+                                 for k in _COMPANY_POLICY_TEXT_FIELDS),
+        "date": _is_iso_date(payload.get("accepted_on")),
+    }
+    problems = sorted(name for name, ok in checks.items() if not ok)
+    if problems:
+        return {"state": INVALID, "problems": problems, "basis": COMPANY_POLICY_BASIS}
+    return {"state": ACCEPTED, "basis": COMPANY_POLICY_BASIS, "accepted_by": payload["accepted_by"],
+            "tax_accountant": payload["tax_accountant"], "accepted_on": payload["accepted_on"],
+            "reference": payload["reference"], "evidence_ids": named_ids}
+
+
+def effective_acceptance(round_result: dict, company_result: dict) -> dict:
+    """Fail-closed merge: a given-but-INVALID record never lets the other one pass the round."""
+    given = [item for item in (round_result, company_result) if item.get("state") != NOT_RECORDED]
+    invalid = [item for item in given if item.get("state") != ACCEPTED]
+    if invalid:
+        return {"state": INVALID, "problems": sorted(
+            f"{item.get('basis', ROUND_ACCEPTANCE_BASIS)}:{problem}"
+            for item in invalid for problem in item.get("problems") or ("NOT_ACCEPTED",))}
+    if given:
+        return {**given[0], "basis": given[0].get("basis", ROUND_ACCEPTANCE_BASIS)}
+    return {"state": NOT_RECORDED}
