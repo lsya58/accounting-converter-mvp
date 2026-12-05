@@ -36,9 +36,9 @@ from . import components as ui
 from .file_dialogs import choose_new_file
 
 TITLE = "承認・未移行の管理（閲覧・試算のみ）"
-TRACKER_COLUMNS = ("元の行", "伝票No.", "日付", "BLOCK理由", "税理士の判断", "技術的な問題", "対応状態", "次の作業")
+TRACKER_COLUMNS = ("元の行", "伝票No.", "日付", "止まっている理由", "税理士の判断", "技術的な問題", "対応状態", "次の作業")
 RELEASED_COLUMNS = ("元の行", "伝票No.", "日付")
-REMAINING_COLUMNS = ("元の行", "伝票No.", "日付", "残るBLOCK条件", "解消に必要なこと")
+REMAINING_COLUMNS = ("元の行", "伝票No.", "日付", "残る止まる理由", "解消に必要なこと")
 ALL = "（すべて）"
 STATUS_COLUMN = 6
 
@@ -224,7 +224,7 @@ class MigrationStatusDialog(QDialog):
         self.item_badge = ui.StatusBadge("UNDECIDED")
         bar.addWidget(self.item_title, 1)
         bar.addWidget(self.item_badge)
-        self.preview_button = ui.make_button("試算する", description="選択した項目を承認した場合のREADY/BLOCKを計算します（保存しません）",
+        self.preview_button = ui.make_button("試算する", description="選択した項目を承認した場合の変換できる／止まるを計算します（保存しません）",
                                              shortcut="Ctrl+T")
         self.preview_button.clicked.connect(self._on_preview_clicked)
         bar.addWidget(self.preview_button)
@@ -252,22 +252,22 @@ class MigrationStatusDialog(QDialog):
         metrics = QHBoxLayout()
         self.metric_now = ui.MetricCard("現在", "—", "READY ／ BLOCK")
         self.metric_after = ui.MetricCard("承認した場合の予測", "—", "READY ／ BLOCK")
-        self.metric_released = ui.MetricCard("READYになる仕訳", "—", "", "ready")
-        self.metric_remaining = ui.MetricCard("BLOCKが残る仕訳", "—", "", "block")
+        self.metric_released = ui.MetricCard("変換できるようになる仕訳", "—", "", "ready")
+        self.metric_remaining = ui.MetricCard("止まったままの仕訳", "—", "", "block")
         for card in (self.metric_now, self.metric_after, self.metric_released, self.metric_remaining):
             metrics.addWidget(card)
         body_layout.addLayout(metrics)
         self.preview_text = _label(rich=True)
         body_layout.addWidget(self.preview_text)
-        body_layout.addWidget(_label("<b>READYになる仕訳</b>", rich=True))
-        self.released_table = ui.JournalTable(RELEASED_COLUMNS, name="READYになる仕訳", numeric=(0, 1), stretch=(2,))
+        body_layout.addWidget(_label("<b>変換できるようになる仕訳</b>", rich=True))
+        self.released_table = ui.JournalTable(RELEASED_COLUMNS, name="変換できるようになる仕訳", numeric=(0, 1), stretch=(2,))
         self.released_table.setMinimumHeight(120)
         body_layout.addWidget(self.released_table)
-        body_layout.addWidget(_label("<b>残るBLOCK条件</b>", rich=True))
-        self.remaining_table = ui.JournalTable(REMAINING_COLUMNS, name="承認後もBLOCKが残る仕訳", numeric=(0, 1), stretch=(3, 4))
+        body_layout.addWidget(_label("<b>残る止まる理由</b>", rich=True))
+        self.remaining_table = ui.JournalTable(REMAINING_COLUMNS, name="承認後も止まったままの仕訳", numeric=(0, 1), stretch=(3, 4))
         self.remaining_table.setMinimumHeight(120)
         body_layout.addWidget(self.remaining_table)
-        self.details_section, self.details_body = ui.collapsible_text("詳細・Evidence（承認できない場合の対応・関連項目・技術情報）")
+        self.details_section, self.details_body = ui.collapsible_text("詳細・実機確認の記録（承認できない場合の対応・関連項目・技術情報）")
         body_layout.addWidget(self.details_section)
         body_layout.addStretch(1)
         scroll.setWidget(body)
@@ -464,8 +464,8 @@ class MigrationStatusDialog(QDialog):
         self.trial_banner.setVisible(True)
         self.metric_now.set_value(f"{view.ready_before:,} ／ {view.block_before:,}", "READY ／ BLOCK", "neutral")
         self.metric_after.set_value(f"{view.ready_after:,} ／ {view.block_after:,}", "READY ／ BLOCK", "pending")
-        self.metric_released.set_value(f"{len(view.released):,}件", "承認するとREADYになる", "ready")
-        self.metric_remaining.set_value(f"{len(view.remaining):,}件", "承認してもBLOCKのまま", "block")
+        self.metric_released.set_value(f"{len(view.released):,}件", "承認すると変換できるようになる", "ready")
+        self.metric_remaining.set_value(f"{len(view.remaining):,}件", "承認しても止まったまま", "block")
         lines = ([view.expected_note] if view.expected_note else []) + list(view.prerequisites) + list(view.notes)
         self.preview_text.setText("<br>".join("・" + escape(t) for t in lines))
         if view.problems:
@@ -507,7 +507,7 @@ class MigrationStatusDialog(QDialog):
         metrics = QHBoxLayout()
         self.metric_total = ui.MetricCard("元の仕訳", "—")
         self.metric_ready = ui.MetricCard("READY", "—", "変換できる", "ready")
-        self.metric_blocked = ui.MetricCard("未移行（BLOCK）", "—", "変換できない", "block")
+        self.metric_blocked = ui.MetricCard("未移行（止まっている）", "—", "変換できない", "block")
         self.metric_accountant = ui.MetricCard("税理士の判断が必要", "—", "", "pending")
         self.metric_state = ui.MetricCard("移行全体", "—", "", "neutral")
         for card in (self.metric_total, self.metric_ready, self.metric_blocked, self.metric_accountant, self.metric_state):
@@ -523,7 +523,7 @@ class MigrationStatusDialog(QDialog):
         run_row = QHBoxLayout()
         run_row.addWidget(QLabel("出力"))
         self.run_combo = QComboBox()
-        self.run_combo.setAccessibleName("READY-only出力の選択")
+        self.run_combo.setAccessibleName("変換できる仕訳だけの出力の選択")
         self.run_combo.activated.connect(lambda _index=0: self._on_run_chosen())
         run_row.addWidget(self.run_combo, 1)
         run_row.addWidget(QLabel("管理者名"))
@@ -534,7 +534,7 @@ class MigrationStatusDialog(QDialog):
         filters = run_row
         filters.addWidget(QLabel("理由"))
         self.reason_filter = QComboBox()
-        self.reason_filter.setAccessibleName("BLOCK理由で絞り込み")
+        self.reason_filter.setAccessibleName("止まっている理由で絞り込み")
         self.reason_filter.currentIndexChanged.connect(lambda _i=0: self._fill_tracker())
         filters.addWidget(self.reason_filter, 1)
         filters.addWidget(QLabel("状態"))
@@ -557,7 +557,7 @@ class MigrationStatusDialog(QDialog):
         self.journal_detail = self.journal_card.body
         holder_layout.addWidget(self.journal_card)
         self.tracker_technical, self.tracker_technical_body = ui.collapsible_text(
-            "技術情報（会社ID・READY-only出力・管理表の場所・BLOCKコード）")
+            "技術情報（会社ID・変換できる仕訳だけの出力・管理表の場所・理由コード）")
         self.tracker_technical.toggle.toggled.connect(lambda _c=False: self._show_journal(self.tracker_table.currentRow()))
         holder_layout.addWidget(self.tracker_technical)
         self.open_issues = _label(rich=True)
@@ -649,16 +649,16 @@ class MigrationStatusDialog(QDialog):
     def _run_message(self, accepted) -> None:
         rejected = [r for r in self.runs if not r.accepted]
         if len(accepted) > 1:
-            self.d2_message.show_message("info", "READY-onlyの出力が複数あります。上の一覧から1つ選んでください（一覧の表示は読み取り専用です）。")
+            self.d2_message.show_message("info", "変換できる仕訳だけの出力が複数あります。上の一覧から1つ選んでください（一覧の表示は読み取り専用です）。")
             return
-        text = ("読み込み中の元データに対応するREADY-only出力が見つかっていません。診断結果を表示しています（閲覧のみ・状態管理は未開始）。"
-                "出力が別のフォルダにある場合は「READY-only出力のフォルダを指定」を押してください。")
+        text = ("読み込み中の元データに対応する変換できる仕訳だけの出力が見つかっていません。診断結果を表示しています（閲覧のみ・状態管理は未開始）。"
+                "出力が別のフォルダにある場合は「変換できる仕訳だけの出力のフォルダを指定」を押してください。")
         if rejected:
             text += "\n見つかったが使わなかった出力: " + "、".join(f"{r.output.name}（{r.reason}）" for r in rejected)
         self.d2_message.show_message("warning", text)
 
     def _choose_folder(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "READY-only出力が入っているフォルダ")
+        folder = QFileDialog.getExistingDirectory(self, "変換できる仕訳だけの出力が入っているフォルダ")
         if folder:
             self.add_folder(Path(folder))
 
@@ -701,7 +701,7 @@ class MigrationStatusDialog(QDialog):
         self.metric_state.set_value("完了" if complete else "未完了", "" if complete else "未移行が残っています",
                                     "ready" if complete else "block")
         self.tracker_counts.setText(
-            f"元の仕訳 {data['total']:,} ＝ READY {data['ready']:,} ＋ 未移行（BLOCK） <b>{data['blocked']:,}</b>"
+            f"元の仕訳 {data['total']:,} ＝ 変換できる {data['ready']:,} ＋ 未移行（止まっている） <b>{data['blocked']:,}</b>"
             + f"　移行全体: <b>{'完了' if complete else '未完了'}</b>")
         self.tracker_table.setAccessibleDescription(self.tracker_counts.text().replace("<b>", "").replace("</b>", ""))
         if state is not None:
@@ -771,7 +771,7 @@ class MigrationStatusDialog(QDialog):
         if r is None:
             return
         fields = [("元の仕訳", f"行{r.source_row}・伝票{r.voucher}・{r.date}・借方合計 {Decimal(r.debit_total):,}円"),
-                  ("BLOCK理由", "／".join(r.reasons)), ("対応状態", r.status),
+                  ("止まっている理由", "／".join(r.reasons)), ("対応状態", r.status),
                   ("必要な税理士判断", "／".join(r.accountant) or "（税理士の判断で解消する条件はありません）"),
                   ("技術的に残る問題", "／".join(r.technical) or "—"), ("次に必要な作業", "\n".join(r.next_steps))]
         if r.plan or r.owner:
@@ -781,12 +781,12 @@ class MigrationStatusDialog(QDialog):
             f"<tr><td valign='top'><b>{escape(k)}</b></td><td>{escape(str(v)).replace(chr(10), '<br>')}</td></tr>"
             for k, v in fields) + "</table>")
         self.journal_card.setAccessibleDescription(" ".join(f"{k}: {v}" for k, v in fields))
-        tech = [("BLOCKコード", " ".join(r.codes)), ("会社ID", self.company_id)]
+        tech = [("理由コード", " ".join(r.codes)), ("会社ID", self.company_id)]
         plan = self.overview_data["plan"] if self.overview_data else None
         if plan is not None:
             tech.append(("元データ（SHA-256）", plan.source_sha256))
         if self.run_state is not None:
-            tech += [("READY-only出力", str(self.run_state["output"])), ("管理表の場所", str(self.run_state["tracker_path"])),
+            tech += [("変換できる仕訳だけの出力", str(self.run_state["output"])), ("管理表の場所", str(self.run_state["tracker_path"])),
                      ("出力の状態", self.run_state["state"])]
         self.tracker_technical_body.setText("<table cellspacing='4'>" + "".join(
             f"<tr><td><b>{escape(k)}</b></td><td>{escape(str(v))}</td></tr>" for k, v in tech) + "</table>")
@@ -798,7 +798,7 @@ class MigrationStatusDialog(QDialog):
         answer = QMessageBox.question(
             self, "状態管理を開始する",
             f"状態管理を開始します。\n\n管理表を次の場所に1つ作成します（既存の管理表は上書きしません）:\n{target}\n\n"
-            f"未移行 {self.overview_data['blocked']}仕訳が、すべて「未対応」で登録されます。READY／BLOCKの判定と承認は変わりません。",
+            f"未移行 {self.overview_data['blocked']}仕訳が、すべて「未対応」で登録されます。変換できる／止まるの判定と承認は変わりません。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
         if answer == QMessageBox.StandardButton.Yes:
             self.start_tracking(self.creator_edit.text())

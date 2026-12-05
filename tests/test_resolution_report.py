@@ -382,8 +382,8 @@ class QtTest(unittest.TestCase):
         alt = rr.SettingAlternative(16, 2, ("2",), (), 3)
         dialog = self._own(ResolutionCenterDialog(
             FakeController(replace(base, alternative=alt)), "c", Path("s"), {}, None))
-        self.assertIn("READY 1 / 5", dialog.summary.text())
-        self.assertIn("BLOCK 4", dialog.summary.text())
+        self.assertIn("変換できる 1 / 5", dialog.summary.text())
+        self.assertIn("止まっている 4", dialog.summary.text())
         self.assertIn("64行", dialog.summary.text())
         self.assertIn("16行", dialog.next_action.text())
         self.assertIn("条件付き試算", dialog.alternative.text())
@@ -543,7 +543,7 @@ class QtTest(unittest.TestCase):
         dialog = self._own(ResolutionCenterDialog(FakeController(report), "c", Path("s"), {}, None))
         self._select(dialog, rr.NONCREDIT_KEY)
         text = dialog.detail_text.text()
-        self.assertIn("残る実機Evidence不足: 1件（JDL実機で未確認の形があります）", text)
+        self.assertIn("残る実機確認の不足: 1件（JDL実機で未確認の形があります）", text)
         dialog.show_details.setChecked(True)
         self.assertIn("SYSTEM_EVIDENCE:SHAPE_UNVERIFIED_IN_TAX_CONTEXT", dialog.details.toPlainText())  # raw codes kept
         self.assertNotIn("他のBLOCKは残りません", text)

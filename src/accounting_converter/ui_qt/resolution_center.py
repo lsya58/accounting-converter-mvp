@@ -42,7 +42,7 @@ def need_tags(item) -> list[str]:
     if item.tax_accountant:
         tags.append("税理士の判断・承認が必要")
     if item.technical_evidence:
-        tags.append("追加の実機確認（技術Evidence）が必要")
+        tags.append("追加の実機確認が必要")
     return tags
 
 
@@ -87,8 +87,8 @@ def _technical_text(outlook) -> str:
         parts.append(f"税区分が未確定のため評価できない税・形の確認 {len(outlook.derived)}件"
                      "（承認記録があると仮定した試算では解消）")
     remaining = outlook.technical_remaining
-    parts.append(f"残る実機Evidence不足: {len(remaining)}件（{_code_names(remaining)}）" if remaining
-                 else "残る実機Evidence不足: なし（試算）")
+    parts.append(f"残る実機確認の不足: {len(remaining)}件（{_code_names(remaining)}）" if remaining
+                 else "残る実機確認の不足: なし（試算）")
     return "。".join(parts)
 
 
@@ -129,7 +129,7 @@ def tax_review_summary_html(report, item) -> str:
         return ""
     limit = scoped_evidence.SCOPE_VOUCHER_ROW_LIMIT
     return ("<p><b>仕訳ごとの要点</b>（元データは変更しません。承認ボタンはありません）</p>" + "".join(blocks)
-            + "<p>BLOCKコードの一覧は「詳細（BLOCKコード・仕訳別）を表示」にあります。<br>"
+            + "<p>理由コードの一覧は「詳細（理由コード・仕訳別）を表示」にあります。<br>"
             f"控除不可の実機確認は振替伝票入力行数 {limit}行の設定だけです。別の行数ではこの見通しは成り立ちません。</p>")
 
 
@@ -230,7 +230,7 @@ class VoucherSplitApprovalDialog(QDialog):
         self.scope_more = QLabel(
             f"分割規則: {rr_rule()}。承認の範囲は、この画面で確認した仕訳だけです（今後の仕訳には適用しません）。"
             "行数を変更すると承認は無効になり、記録し直しが必要です。"
-            "16行と64行では承認を共有しません。ほかのBLOCKが残る仕訳は承認後も変換できず、正式診断で再確認します。")
+            "16行と64行では承認を共有しません。ほかの理由で止まっている仕訳は承認後も変換できず、正式診断で再確認します。")
         self.scope_more.setWordWrap(True)
         self.scope_more.setVisible(False)
         layout.addWidget(self.scope_more)
@@ -453,7 +453,7 @@ class ResolutionPanel(QWidget):
         split = QSplitter(Qt.Orientation.Horizontal)
         self.splitter = split
         self.item_list = QListWidget()
-        self.item_list.setAccessibleName("BLOCKの理由（項目ごと）")
+        self.item_list.setAccessibleName("止まっている理由（項目ごと）")
         self.item_list.setMinimumWidth(220)
         self.item_list.setWordWrap(True)
         self.item_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -496,7 +496,7 @@ class ResolutionPanel(QWidget):
         self.why_no_button.setObjectName("muted")
         self.why_no_button.setWordWrap(True)
         self.detail_layout.addWidget(self.why_no_button)
-        self.show_details = QCheckBox("詳細（BLOCKコード・仕訳別）を表示")
+        self.show_details = QCheckBox("詳細（理由コード・仕訳別）を表示")
         self.show_details.toggled.connect(self._toggle_details)
         self.detail_layout.addWidget(self.show_details)
         self.details = QPlainTextEdit()
@@ -558,8 +558,8 @@ class ResolutionPanel(QWidget):
         self.summary.setText(
             f"{escape(source_label)} → JDL IBEX 出納帳35.5　|　会社設定: {escape(company_name)} "
             f"（{report.saved_limit or '未確認'}行）<br>"
-            f"<span style='font-size:18px; font-weight:700'>正式診断: READY {report.ready:,} / {report.total:,}件</span>　"
-            f"BLOCK {report.blocked:,}件　|　この入力全体: {'変換できます' if report.blocked == 0 else '変換できません'}<br>"
+            f"<span style='font-size:18px; font-weight:700'>正式診断: 変換できる {report.ready:,} / {report.total:,}件</span>　"
+            f"止まっている {report.blocked:,}件　|　この入力全体: {'変換できます' if report.blocked == 0 else '変換できません'}<br>"
             f"<small>件数はすべて仕訳の数です（CSVの行数・借貸の明細行数ではありません）。"
             f"確認する理由: {len(report.items)}項目</small>")
         self.next_action.setText(next_priority(report))
@@ -572,7 +572,7 @@ class ResolutionPanel(QWidget):
             self.alternative.setVisible(True)
             self.alternative.setText(
                 f"<b>{alt.limit}行の条件付き試算: READY {alt.ready:,} / {report.total:,}件</b>　"
-                f"新たにREADY {len(alt.released)}件 / 逆にBLOCK {len(alt.lost)}件 / 残るBLOCK {alt.still_blocked}件。"
+                f"新たに変換できる {len(alt.released)}件 / 逆に止まる {len(alt.lost)}件 / 止まったまま {alt.still_blocked}件。"
                 "JDL側の設定確認とアプリ設定の保存が必要です。")
         self.compare_button.setVisible(alt is not None)
         self.item_list.blockSignals(True)
@@ -679,7 +679,7 @@ class ResolutionPanel(QWidget):
             if journal.short_id in item.journals:
                 lines.append(f"仕訳 {journal.short_id}: " + " / ".join(journal.codes))
         self.details.setPlainText(
-            "BLOCKコード（この項目）:\n" + "\n".join(code_lines(item.codes)) + "\n\n仕訳別（その仕訳のすべてのBLOCKコード）:\n" + "\n".join(lines))
+            "理由コード（この項目）:\n" + "\n".join(code_lines(item.codes)) + "\n\n仕訳別（その仕訳のすべての理由コード）:\n" + "\n".join(lines))
 
     def _toggle_details(self, on: bool) -> None:
         self.details.setVisible(on)
