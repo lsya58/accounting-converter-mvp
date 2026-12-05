@@ -129,6 +129,8 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 
 同日夜: freee の2つ目のテスト事業所（税込経理・簡易課税）でも同じプローブを確認した。税込経理でも明示した税額はそのまま 1 行に入り、簡易課税の事業所でも本則の税区分名が黙って受け付けられる（事業区分は運べない）。結果は [evidence_collection_20261205_freee_taxincl_simplified.md](evidence_collection_20261205_freee_taxincl_simplified.md)。判定は変えていない。
 
+2026-12-06 未明: JDL のエビデンス用会社 0002 で共通Probe（26仕訳）と freee→JDL の検証用 3仕訳を取り込み、再出力した（[tests/evidence/coverage_jdl_pc3/README.md](../../tests/evidence/coverage_jdl_pc3/README.md)）。JDL は CP932 の IBM 拡張文字（髙・﨑・ⅲ）を黙って「・」にするので、JDL への書き出しは摘要にこれらの文字があれば止めるようにした（JDL-OUT-DESCRIPTION-CHARACTER）。実データ（MF 482件・弥生）にこれらの文字があると READY が減る可能性があり、Reo の PC の非公開テストで確認が必要。
+
 ## Evidence policy
 
 - 最高水準は、実JDL Importと同期間re-exportのstrict semantic comparison

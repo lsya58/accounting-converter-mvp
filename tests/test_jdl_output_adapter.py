@@ -330,6 +330,20 @@ class JDLOutputAdapterV0Tests(unittest.TestCase):
         errors = JDLOutputAdapter(self.exempt_context()).preflight((entry,), self.profile)
         self.assertIn("JDL-OUT-CP932", {item.rule_id for item in errors})
 
+    def test_ibm_extension_character_blocks_before_write(self) -> None:
+        # PC-3 (2026-12-06): JDL imported 髙・﨑・ⅲ silently and re-exported "・".
+        for text in ("髙橋", "山﨑", "ⅲ号"):
+            entry = self.simple(JdlEvidenceProfile.BASIC_1111)
+            entry.description = text
+            errors = JDLOutputAdapter(self.exempt_context()).preflight((entry,), self.profile)
+            self.assertIn("JDL-OUT-DESCRIPTION-CHARACTER", {item.rule_id for item in errors}, text)
+
+    def test_kept_cp932_symbols_still_pass(self) -> None:
+        entry = self.simple(JdlEvidenceProfile.BASIC_1111)
+        entry.description = "①㈱№Ⅱ～－∥高崎"
+        errors = JDLOutputAdapter(self.exempt_context()).preflight((entry,), self.profile)
+        self.assertNotIn("JDL-OUT-DESCRIPTION-CHARACTER", {item.rule_id for item in errors})
+
     def test_unknown_product_or_version_blocks(self) -> None:
         wrong = FormatProfile("JDL", "JDL IBEX 出納帳", "36.0", JDL_OUTPUT_FORMAT_ID, "cp932")
         errors = JDLOutputAdapter(self.exempt_context()).preflight((self.simple(JdlEvidenceProfile.BASIC_1111),), wrong)

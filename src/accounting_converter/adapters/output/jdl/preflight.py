@@ -18,6 +18,7 @@ from accounting_converter.profiles.jdl_official import (
     JdlTaxProcessingMode,
     jdl_description_fits,
     jdl_field_length_valid,
+    jdl_replaced_characters,
     jdl_ibex_cashbook_official_journal_import_spec,
 )
 
@@ -411,6 +412,9 @@ class JdlOutputPreflight:
         if entry.description is not None and not jdl_description_fits(entry.description):
             errors.append(self._error("JDL-OUT-DESCRIPTION-LENGTH", "摘要がJDLで保持できる長さ（32文字、または確認済みの文字でCP932 64バイト）を超えています。", "description", entry))
             return []
+        if entry.description is not None and jdl_replaced_characters(entry.description):
+            errors.append(self._replaced_character_error(entry, entry.description))
+            return []
         return self._simple_rows(entry, evidence, errors)
 
     def _within_voucher_row_limit(self, entry: JournalEntry, errors: list[ValidationResult]) -> bool:
@@ -505,6 +509,9 @@ class JdlOutputPreflight:
                 return []
             if not jdl_description_fits(description):
                 errors.append(self._error("JDL-OUT-DESCRIPTION-LENGTH", "摘要がJDLで保持できる長さ（32文字、または確認済みの文字でCP932 64バイト）を超えています。", "description", entry))
+                return []
+            if jdl_replaced_characters(description):
+                errors.append(self._replaced_character_error(entry, description))
                 return []
         if len(rows) == 1:
             flags = ("1111",)
@@ -1436,6 +1443,19 @@ class JdlOutputPreflight:
     @staticmethod
     def _optional_amount(value: Decimal | None) -> str:
         return "" if value is None else str(value.quantize(Decimal("1")))
+
+    @classmethod
+    def _replaced_character_error(cls, entry: JournalEntry, description: str) -> ValidationResult:
+        characters = "".join(jdl_replaced_characters(description))
+        return replace(
+            cls._error(
+                "JDL-OUT-DESCRIPTION-CHARACTER",
+                f"摘要に、JDLが「・」に置き換えてしまう文字（{characters}）があります。",
+                "description",
+                entry,
+            ),
+            suggested_action="摘要のその文字を別の字（例: 髙→高、﨑→崎）に書き換えてから変換してください。",
+        )
 
     @staticmethod
     def _error(

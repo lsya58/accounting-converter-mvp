@@ -1,0 +1,14 @@
+{
+  "CASH": {"code": "1111", "name": "現金"},
+  "BANK": {"code": "1311", "name": "普通預金"},
+  "AR": {"code": "1551", "name": "売掛金"},
+  "AP": {"code": "3141", "name": "買掛金"},
+  "SALES": {"code": "6121", "name": "売上高"},
+  "SUPPLIES": {"code": "8661", "name": "事務用品費"},
+  "MEETING": {"code": "8521", "name": "会議費"},
+  "FEES": {"code": "8681", "name": "支払手数料"},
+  "TAXES": {"code": "8631", "name": "租税公課"},
+  "INTEREST_INCOME": {"code": "9111", "name": "受取利息"},
+  "INTEREST_EXPENSE": {"code": "9261", "name": "支払利息"},
+  "MISC_INCOME": {"code": "9251", "name": "雑収入"}
+}

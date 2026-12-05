@@ -14,7 +14,7 @@ from accounting_converter.domain.journal import JournalEntry
 from accounting_converter.domain.journal_rows import LINE_ROW_DESCRIPTION_KEY
 from accounting_converter.domain.mapping import MappingStatus
 from accounting_converter.domain.validation import Severity, ValidationResult
-from accounting_converter.profiles.jdl_official import jdl_description_fits
+from accounting_converter.profiles.jdl_official import jdl_description_fits, jdl_replaced_characters
 
 
 MF_DESCRIPTION_REPLACEMENT_POLICY = "HUMAN_CONFIRMED_DESCRIPTION_REPLACEMENT"
@@ -24,7 +24,9 @@ MF_DESCRIPTION_REPLACEMENT_PREFIX = "mf_description_replacement|"
 # but changed it on re-export. It is therefore encodable but not round-trip safe.
 JDL_OBSERVED_NON_ROUNDTRIP_CHARACTERS = frozenset({"髙"})
 JDL_OBSERVED_DESCRIPTION_REPLACEMENTS = {"髙": "高"}
-JDL_OBSERVED_DESCRIPTION_ROUNDTRIP_OUTPUT = {"髙": "・"}
+# 2026-12-06 (PC-3, company 0002): 﨑 and ⅲ also came back as "・". Every CP932 IBM
+# extension character is treated as non-round-trip (profiles.jdl_official).
+JDL_OBSERVED_DESCRIPTION_ROUNDTRIP_OUTPUT = {"髙": "・", "﨑": "・", "ⅲ": "・"}
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,7 @@ def unsafe_description_positions(description: str) -> tuple[int, ...]:
     return tuple(
         index
         for index, character in enumerate(description)
-        if character in JDL_OBSERVED_NON_ROUNDTRIP_CHARACTERS
+        if character in JDL_OBSERVED_NON_ROUNDTRIP_CHARACTERS or jdl_replaced_characters(character)
     )
 
 
