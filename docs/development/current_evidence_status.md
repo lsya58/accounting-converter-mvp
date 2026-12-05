@@ -137,7 +137,7 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 | JDL→JDL | `VERIFIED_BY_REAL_IMPORT`, frozen | 1,158 journals / 1,271 rows。実Import PASS。会計判断reviewとbatch re-export strict comparisonは未完了 |
 | MF→JDL READY batch | `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT` | 13 journals / 14 rows、P01-P07、unexpected diff 0、silent loss 0 |
 | MF→JDL 482 dataset | 上の Canonical current state を参照 | FY2026-05 real round-trip VERIFIED、FY2027-05 PENDING |
-| freee→JDL | `DIAGNOSE_ONLY`（正式READY 0、JDL出力無効） | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
+| freee→JDL | `DIAGNOSE_ONLY`（正式READY 0、JDL出力無効） | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。2026-12-05: 消費税の行は「本体の行に戻す」と決定（Reo）、`tools/convert_journals.py --from freee --to jdl` に**検証用（probe）**の経路と `check-jdl` を追加（JDL実機未確認、正式READYは0のまま）。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
 | 弥生→JDL | 会社B（インポート形式）は `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT`。会社A（仕訳日記帳 汎用形式）のformal routeは未検証 | 会社B 80仕訳の全件往復 PASS。会社Aは合成target 3D3C/4D4Cのみ実機往復PASS、Human mappingとsource→formal E2Eは未完了。上の弥生の節を参照 |
 
 ## Key Evidence IDs

@@ -1,0 +1,192 @@
+"""JDL IBEX 出納帳 35.5「仕訳データ CSV 受入」（30列）の、変換ツール向けの軽い書き出し（PROBE_ONLY）.
+
+MF→JDL の本番経路（adapters.output.jdl.preflight / JDLOutputAdapter）は会社ごとのマスタ・承認・
+Evidence に縛られた重い経路。こちらは「科目一覧（コード 名称）＋確認シート」だけで動く、
+freee など新しい入力元のための検証用の書き出しで、実機での取込・再Exportが一致するまで probe でしか出さない。
+
+書くもの（根拠）:
+- 列・識別フラグ（1111 / 1110・1100・1101）・日付 YYYYMMDD・金額は税込: profiles.jdl_official（公式仕様）
+- 科目はコードだけを書く（取扱説明書: コード・名称・正式名称のいずれか1つで取り込める）
+- 税: canonical_tax の JDL 表（「課区｜税区｜税入力方法」。MF→JDL の実機往復で取り込んだ組み合わせ）
+- 消費税は明示する。JDL の端数（切捨て）で計算し直した値と同じときだけ通す（違う値を JDL が保つかは未確認）
+- 摘要: 64バイトまでの確認済みの規則（profiles.jdl_official.jdl_description_fits）
+
+止めるもの: 未確定の科目、補助・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
+課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
+"""
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass, field
+from decimal import ROUND_FLOOR, Decimal
+from typing import Mapping, Sequence
+
+from accounting_converter.adapters.output.freee.generic_import import AccountKey, FreeeAccount as TargetAccountChoice
+from accounting_converter.domain import canonical_tax as ct
+from accounting_converter.domain.journal import JournalEntry, JournalLine
+from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, journal_physical_rows
+from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTMENT_KEY
+from accounting_converter.profiles.jdl_official import (
+    jdl_description_fits,
+    jdl_ibex_cashbook_official_journal_import_spec,
+)
+
+COLUMN_COUNT = 30
+ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
+OBSERVED_ROUNDINGS = ("切捨て",)
+
+
+@dataclass
+class JdlEntryPlan:
+    entry_id: str
+    rows: list[list[str]] = field(default_factory=list)
+    blockers: list[str] = field(default_factory=list)
+
+    @property
+    def ready(self) -> bool:
+        return not self.blockers
+
+
+class JdlJournalImportError(RuntimeError):
+    pass
+
+
+def split_account(value: str) -> tuple[str, str]:
+    """科目一覧の1行「7311 消耗品費」→（コード, 名称）。"""
+    code, _, name = value.strip().partition(" ")
+    return code, name.strip()
+
+
+def _integer(value: Decimal | None) -> int | None:
+    if value is None or value != value.to_integral_value():
+        return None
+    return int(value)
+
+
+def floor_tax(amount: int, rate: str) -> int:
+    r = Decimal(rate)
+    return int((Decimal(amount) * r / (Decimal(100) + r)).to_integral_value(rounding=ROUND_FLOOR))
+
+
+def _side(
+    line: JournalLine | None,
+    source_vendor: str,
+    accounts: Mapping[AccountKey, TargetAccountChoice],
+    blockers: list[str],
+) -> list[str]:
+    """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
+    if line is None:
+        return ["", "", "", "", "", "", "", "", "0", ""]
+    empty = ["", "", "", "", "", "", "", "", "0", "0"]
+    target = accounts.get((line.account or "", line.sub_account or None))
+    if target is None:
+        blockers.append(f"HUMAN:ACCOUNT_MAPPING:{line.account}/{line.sub_account or ''}")
+        return empty
+    code, _ = split_account(target.account)
+    if not code.isdigit() or len(code) > 4:
+        blockers.append("HUMAN:JDL_ACCOUNT_CODE_MISSING")
+        return empty
+    if target.sub_account:
+        blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_SUBACCOUNT_UNVERIFIED")
+    if line.department:
+        blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_DEPARTMENT_UNVERIFIED")
+    if line.metadata.get(LINE_COUNTERPARTY_KEY):
+        blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_COUNTERPARTY_NO_COLUMN")
+    amount = _integer(line.amount)
+    if amount is None or amount <= 0:
+        blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_AMOUNT_NOT_POSITIVE_INTEGER")
+        return empty
+    tax = line.tax_info
+    if tax is None or not tax.category:
+        blockers.append("SYSTEM_EVIDENCE:SOURCE_TAX_BLANK")
+        return empty
+    source = ct.lookup(source_vendor, tax.category, tax.invoice_classification)
+    entry = ct.target_entry(ct.JDL, source.tax, ct.EvidenceLevel.OBSERVED_EXPORT) if source else None
+    if entry is None:
+        blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
+        return empty
+    scope, category, method = entry.name.split("｜")
+    tax_text = "0"
+    if entry.tax.taxed:
+        tax_amount = _integer(tax.tax_amount)
+        if tax_amount is None:
+            blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_TAX_AMOUNT_MISSING")
+            return empty
+        expected = floor_tax(amount, entry.tax.rate)
+        if tax_amount != expected:
+            blockers.append(f"HUMAN:JDL_TAX_WOULD_CHANGE:{tax_amount}→{expected}")
+            return empty
+        tax_text = str(tax_amount)
+    elif tax.tax_amount not in (None, Decimal("0")):
+        blockers.append("SYSTEM_EVIDENCE:TAX_AMOUNT_ON_UNTAXED_LINE")
+        return empty
+    return [code, "", "", "", "", scope, category, method, str(amount), tax_text]
+
+
+def plan_entries(
+    entries: Sequence[JournalEntry],
+    source_vendor: str,
+    accounts: Mapping[AccountKey, TargetAccountChoice],
+    *,
+    tax_method: str,
+    rounding: str,
+    probe: bool = False,
+) -> list[JdlEntryPlan]:
+    """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）."""
+    if tax_method not in ACCEPTED_TAX_METHODS:
+        raise JdlJournalImportError(
+            f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
+        )
+    if rounding not in OBSERVED_ROUNDINGS:
+        raise JdlJournalImportError(
+            f"JDL の会社の端数処理「{rounding}」はまだ確認していません（確認済み: {'、'.join(OBSERVED_ROUNDINGS)}）"
+        )
+    plans: list[JdlEntryPlan] = []
+    for entry in entries:
+        plan = JdlEntryPlan(entry.id)
+        plans.append(plan)
+        if not probe:
+            plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_WRITER_UNVERIFIED")
+        if entry.metadata.get(ENTRY_CLOSING_ADJUSTMENT_KEY):
+            plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_CLOSING_UNVERIFIED")
+        if not entry.is_balanced():
+            plan.blockers.append("SYSTEM_EVIDENCE:UNBALANCED")
+        rows = journal_physical_rows(entry)
+        if rows is None:
+            plan.blockers.append("SYSTEM_IMPLEMENTATION:PHYSICAL_ROWS_MISSING")
+            continue
+        day = entry.date.strftime("%Y%m%d")
+        for index, row in enumerate(rows):
+            try:
+                row.description.encode("cp932")
+            except UnicodeEncodeError:
+                plan.blockers.append("HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS")
+            else:
+                if not jdl_description_fits(row.description):
+                    plan.blockers.append("HUMAN:JDL_DESCRIPTION_TOO_LONG")
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers)
+            if len(rows) == 1:
+                flag = "1111"
+            else:
+                flag = "1110" if index == 0 else ("1101" if index == len(rows) - 1 else "1100")
+            plan.rows.append([flag, "", day, *debit, *credit, row.description, "", "", "", "", "", ""])
+        plan.blockers = list(dict.fromkeys(plan.blockers))
+        if plan.blockers:
+            plan.rows = []
+    return plans
+
+
+def render(plans: Sequence[JdlEntryPlan]) -> str:
+    blocked = [plan.entry_id for plan in plans if not plan.ready]
+    if blocked:
+        raise JdlJournalImportError(f"{len(blocked)} journal(s) are not READY; nothing is written")
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(jdl_ibex_cashbook_official_journal_import_spec().column_names)
+    for plan in plans:
+        for row in plan.rows:
+            assert len(row) == COLUMN_COUNT
+        writer.writerows(plan.rows)
+    return buffer.getvalue()

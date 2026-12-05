@@ -1,0 +1,150 @@
+"""freee（新CSV・税抜経理）→ JDL（30列）: 消費税の行を本体に戻す（Reo の判断 2026-12-05）。検証用の書き出し.
+
+合成データだけ（列名は実出力で観測したもの、値は架空）。
+"""
+from __future__ import annotations
+
+import csv
+import io
+import unittest
+from decimal import Decimal
+
+from accounting_converter.adapters.input.freee.journal_csv import NEW_CSV_97_HEADER
+from accounting_converter.application.freee_source import FreeeSourceError, load_freee_entries
+from tests.test_convert_journals import ToolCase
+from tests.test_freee_e5b2 import aggregated_purchase, journal, purchase, sale, side, tax_row
+from tests.test_freee_journal_csv import _csv
+
+JDL_ACCOUNTS = ("1111 現金", "6111 売上高", "7311 消耗品費")
+FREEE_TO_JDL = {"合成現金": "1111 現金", "合成売上": "6111 売上高", "合成仕入": "7311 消耗品費"}
+
+
+def odd_purchase(no="9", jid="8800000109"):  # 税込 1,099 → 本体 1,000・消費税 99（切り捨て）
+    return journal(no, jid, [
+        {**side("借方", "合成仕入", "1000", "課対仕入10%", "10", "610", "合成 端数"), **side("貸方", "合成現金", "1099", memo="合成 端数")},
+        tax_row("借方", "99", "課対仕入10%"),
+    ])
+
+
+class FreeeToJdlCase(ToolCase):
+    def source(self, *journals) -> object:
+        rows = [row for j in journals for row in j]
+        path = self.dir / "freee.csv"
+        path.write_bytes(_csv(NEW_CSV_97_HEADER, rows))
+        return path
+
+    def run_convert(self, source, *extra):
+        accounts = self.accounts(*JDL_ACCOUNTS)
+        common = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
+                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て")
+        sheet = self.dir / "sheet.csv"
+        code, out, err = self.run_tool("sheet", *common, "--out", str(sheet))
+        self.assertEqual(0, code, out + err)
+        filled = self.fill(sheet, FREEE_TO_JDL)
+        out_path = self.dir / "jdl.csv"
+        code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(out_path), *extra)
+        return code, report + err, out_path
+
+
+class FreeeSourceTest(FreeeToJdlCase):
+    def test_tax_row_is_merged_into_its_base_line(self):
+        entries = load_freee_entries(self.source(sale(), purchase()))
+        self.assertEqual(2, len(entries))
+        sale_lines = {(l.account, l.amount, l.tax_info.tax_amount) for l in entries[0].lines}
+        self.assertEqual({("合成現金", Decimal("1100"), None), ("合成売上", Decimal("1100"), Decimal("100"))}, sale_lines)
+        self.assertNotIn("仮払消費税", {l.account for l in entries[1].lines})
+        self.assertTrue(all(e.is_balanced() for e in entries))
+
+    def test_aggregated_tax_row_stops_everything(self):
+        with self.assertRaises(FreeeSourceError) as caught:
+            load_freee_entries(self.source(sale(), aggregated_purchase()))
+        self.assertIn("1 件を変換できません", str(caught.exception))
+        self.assertIn("按分しない", str(caught.exception))
+
+    def test_tax_inclusive_export_is_refused(self):
+        rows = [r for r in purchase()]
+        path = self.dir / "incl.csv"
+        text = _csv(NEW_CSV_97_HEADER, rows).decode("utf-8").replace("税抜経理", "税込経理")
+        path.write_bytes(text.encode("utf-8"))
+        with self.assertRaises(FreeeSourceError) as caught:
+            load_freee_entries(path)
+        self.assertIn("税抜経理で出力されていない", str(caught.exception))
+
+
+class FreeeToJdlTest(FreeeToJdlCase):
+    def test_not_written_without_probe(self):
+        code, report, out = self.run_convert(self.source(sale(), purchase()))
+        self.assertEqual(1, code, report)
+        self.assertFalse(out.exists())
+        self.assertIn("まだ JDL の実機で確認していません", report)
+
+    def test_probe_output_reads_back_as_jdl(self):
+        code, report, out = self.run_convert(self.source(sale(), purchase(), odd_purchase()), "--probe-unverified-target")
+        self.assertEqual(0, code, report)
+        rows = list(csv.reader(io.StringIO(out.read_bytes().decode("cp932"))))
+        self.assertEqual(30, len(rows[0]))
+        body = rows[1:]
+        self.assertEqual(["1111", "", "20261121", "1111", "", "", "", "", "", "", "", "1100", "0",
+                          "6111", "", "", "", "", "売　上", "10%", "外税", "1100", "100"], body[0][:23])
+        self.assertEqual(["7311", "", "", "", "", "仕　入", "10%", "内税", "550", "50"], body[1][3:13])
+        self.assertEqual(["1099", "99"], body[2][11:13])
+        self.assertEqual(3, len(body))
+        # 科目はコードだけ（取扱説明書: コード・名称・正式名称のいずれか1つで取り込める）。名称は JDL の再Exportで付く
+        self.assertTrue(all(row[4] == row[5] == "" for row in body))
+        self.assertEqual({"1110", "1101", "1111"} & {row[0] for row in body}, {"1111"})
+
+    def test_tax_that_jdl_would_recompute_stops(self):
+        # 1,000 + 100 = 1,100 → floor(1,100×10/110) = 100: 一致するので、違う例を作る（税込 1,101・税 101）
+        bad = journal("8", "8800000108", [
+            {**side("借方", "合成仕入", "1000", "課対仕入10%", "10", "610", "合成"), **side("貸方", "合成現金", "1101", memo="合成")},
+            tax_row("借方", "101", "課対仕入10%"),
+        ])
+        code, report, out = self.run_convert(self.source(bad), "--probe-unverified-target")
+        self.assertEqual(1, code, report)
+        self.assertFalse(out.exists())
+        self.assertIn("101→100", report)
+
+    def reexport_of(self, sent, change=None):
+        """JDL の再Exportを模す: 名称が付き、伝番が振られ、空欄の補助・消費税が 0 になる."""
+        rows = list(csv.reader(io.StringIO(sent.read_bytes().decode("cp932"))))
+        names = {"1111": ("現金", "現金"), "6111": ("売上", "売上高"), "7311": ("消耗品", "消耗品費")}
+        for number, row in enumerate(rows[1:], 1):
+            row[1] = str(number)
+            for base in (3, 13):
+                if row[base]:
+                    row[base + 1], row[base + 2] = names[row[base]]
+                    row[base + 3] = "0"
+                if row[base + 9] == "":
+                    row[base + 9] = "0"
+        if change:
+            change(rows)
+        path = self.dir / "jdl_back.csv"
+        buffer = io.StringIO()
+        csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+        path.write_bytes(buffer.getvalue().encode("cp932"))
+        return path
+
+    def test_check_jdl(self):
+        code, report, out = self.run_convert(self.source(sale(), purchase()), "--probe-unverified-target")
+        self.assertEqual(0, code, report)
+        code, text, err = self.run_tool("check-jdl", "--sent", str(out), "--reexport", str(self.reexport_of(out)))
+        self.assertEqual(0, code, text + err)
+        self.assertIn("結果: 一致", text)
+
+        def tax_changed(rows):
+            rows[2][12] = "49"
+        code, text, err = self.run_tool("check-jdl", "--sent", str(out), "--reexport", str(self.reexport_of(out, tax_changed)))
+        self.assertEqual(1, code, text + err)
+        self.assertIn("JDL に見つからない仕訳", text)
+
+    def test_rounding_must_be_confirmed(self):
+        accounts = self.accounts(*JDL_ACCOUNTS)
+        code, out, err = self.run_tool("convert", "--from", "freee", "--to", "jdl", str(self.source(sale())),
+                                       "--target-accounts", str(accounts), "--jdl-tax-method", "一括比例配分",
+                                       "--sheet", str(accounts), "--out", str(self.dir / "x.csv"))
+        self.assertEqual(2, code)
+        self.assertIn("端数処理", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

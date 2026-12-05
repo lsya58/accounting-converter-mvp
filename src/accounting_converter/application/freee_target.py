@@ -167,6 +167,66 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "検証用の弥生データに取り込んで確かめるときだけ、検証用として出力してください。",
         "開発（実機確認）",
     ),
+    "JDL_TARGET_WRITER_UNVERIFIED": BlockerText(
+        "この JDL 取込用CSVの書き出しは、まだ JDL の実機で確認していません（公式仕様と MF→JDL の実績から作っています）。",
+        "検証用の JDL 会社に取り込んで確かめるときだけ、検証用として出力してください。",
+        "開発（実機確認）",
+    ),
+    "JDL_ACCOUNT_CODE_MISSING": BlockerText(
+        "変換先の JDL 科目に科目コードがありません。",
+        "JDL の科目一覧は「7311 消耗品費」のように、コードと名称を空白で区切って1行に1つ書いてください。",
+        "利用者",
+    ),
+    "JDL_TARGET_SUBACCOUNT_UNVERIFIED": BlockerText(
+        "JDL の補助科目への書き出しは、この経路ではまだ確認していません。",
+        "補助のない科目に寄せるか、確認が済むまでお待ちください。",
+        "開発（実機確認）",
+    ),
+    "JDL_TARGET_DEPARTMENT_UNVERIFIED": BlockerText(
+        "部門のある仕訳は、この経路ではまだ JDL に書き出せません。",
+        "部門なしで取り込むかを事務所でご判断ください。自動では外しません。",
+        "開発（実機確認）",
+    ),
+    "JDL_TARGET_COUNTERPARTY_NO_COLUMN": BlockerText(
+        "JDL の仕訳データには取引先の列がありません。",
+        "取引先を摘要に残すかなど、扱いを事務所でご判断ください。自動では消しません。",
+        "利用者",
+    ),
+    "JDL_TARGET_AMOUNT_NOT_POSITIVE_INTEGER": BlockerText(
+        "金額が 0 以下、または円未満の端数があります。",
+        "元のソフトで、その仕訳の金額を確認してください（自動で貸借を入れ替えません）。",
+        "利用者",
+    ),
+    "JDL_TAX_NAME_UNVERIFIED": BlockerText(
+        "この税区分を JDL のどの課区・税区にするか、まだ確認していません。",
+        "開発側で確認するまで、この仕訳は変換しません。",
+        "開発（実機確認）",
+    ),
+    "JDL_TARGET_TAX_AMOUNT_MISSING": BlockerText(
+        "課税の行に消費税額がありません。",
+        "元のソフトで税額が出る形式（freee なら税抜経理の新CSV）で出力し直してください。税額は計算で作りません。",
+        "利用者",
+    ),
+    "JDL_TAX_WOULD_CHANGE": BlockerText(
+        "元の消費税額が、JDL の端数処理（切捨て）で計算した額と違います。JDL が元の額をそのまま保つかは未確認です。",
+        "元のソフトで税額を確認してください。違いを受け入れるかは事務所でご判断ください。自動では変えません。",
+        "利用者",
+    ),
+    "JDL_TARGET_CLOSING_UNVERIFIED": BlockerText(
+        "決算整理の仕訳は、この経路ではまだ JDL に書き出せません。",
+        "決算整理は JDL で直接入力してください。",
+        "開発（実機確認）",
+    ),
+    "JDL_DESCRIPTION_TOO_LONG": BlockerText(
+        "摘要が JDL の長さ（全角32文字・確認済みの半角文字で64バイト）を超えています。JDL は黙って切り詰めます。",
+        "元のソフトで摘要を短くしてから出力し直してください。",
+        "利用者",
+    ),
+    "JDL_DESCRIPTION_NOT_SHIFT_JIS": BlockerText(
+        "摘要に JDL（Shift_JIS）で表せない文字があります。",
+        "元のソフトでその文字を置き換えてから出力し直してください。",
+        "利用者",
+    ),
     "YAYOI_TAX_NAME_UNVERIFIED": BlockerText(
         "この税区分を弥生のどの税区分にするか、まだ決めていません。",
         "開発側で確認するまで、この仕訳は変換しません。",
