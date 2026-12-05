@@ -235,8 +235,8 @@ class MainWindowTest(unittest.TestCase):
             self.assertTrue(window.reasons_card.isVisible())
             report, _comparison = env.controller.company_resolution_report(COMPANY, env.run.source)
             self.assertEqual(panel.item_list.count(), len(report.items))
-            self.assertIn(f"READY {report.ready:,} / {report.total:,}件", panel.summary.text())
-            self.assertIn(f"BLOCK {report.blocked:,}件", panel.summary.text())
+            self.assertIn(f"変換できる {report.ready:,} / {report.total:,}件", panel.summary.text())
+            self.assertIn(f"止まっている {report.blocked:,}件", panel.summary.text())
             self.assertEqual(window.reasons_message.level, "success")
             if report.items:
                 panel.item_list.setCurrentRow(len(report.items) - 1)

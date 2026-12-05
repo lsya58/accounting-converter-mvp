@@ -289,7 +289,7 @@ class DialogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env, dialog = self._d2(directory, write=False)             # no READY-only output, no tracker at all
             self._refresh(dialog)
-            self.assertIn("READY 2", dialog.tracker_counts.text())
+            self.assertIn("変換できる 2", dialog.tracker_counts.text())
             self.assertIn("<b>1</b>", dialog.tracker_counts.text())
             self.assertEqual((dialog.metric_ready.value.text(), dialog.metric_blocked.value.text()), ("2", "1"))
             self.assertEqual(dialog.metric_state.value.text(), "未完了")
