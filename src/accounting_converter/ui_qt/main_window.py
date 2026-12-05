@@ -87,6 +87,7 @@ from .bulk_review import BulkCandidateDialog, DescriptionRulesDialog
 from .file_dialogs import choose_new_file
 from .roundtrip_card import RoundTripCard
 from .freee_trial_dialog import FreeeTrialDiagnosisDialog
+from .journal_conversion_dialog import JournalConversionDialog
 from .navigation import NavigationRail
 from .pages import scroll_page
 from .pages.home import HomePage
@@ -288,6 +289,20 @@ class AccountingConverterMainWindow(QMainWindow):
         self.freee_trial_message = ui.MessageBar()
         freee_layout.addWidget(self.freee_trial_message)
         layout.addWidget(freee_card)
+        # 他の会計ソフト向け（弥生・JDL → freee・MF、試行版）: an independent dialog; the main flow is untouched.
+        convert_card, convert_layout = self._card("他の会計ソフト向けに変換（試行版）")
+        self.journal_conversion_card = convert_card
+        convert_note = ui.WrappingLabel("弥生・JDL の仕訳を、freee・MF の取込用CSVにします。会社設定・承認は変更しません。")
+        convert_note.setObjectName("muted")
+        convert_layout.addWidget(convert_note)
+        convert_row = QHBoxLayout()
+        self.journal_conversion_button = ui.make_button(
+            "freee・MF 向けに変換する…", description="弥生・JDL の仕訳を freee・MF の取込用CSVにする画面を開きます")
+        self.journal_conversion_button.clicked.connect(self.open_journal_conversion)
+        convert_row.addWidget(self.journal_conversion_button)
+        convert_row.addStretch(1)
+        convert_layout.addLayout(convert_row)
+        layout.addWidget(convert_card)
         next_row = QHBoxLayout()
         next_row.addStretch(1)
         self.import_next_button = ui.make_button(
@@ -644,6 +659,10 @@ class AccountingConverterMainWindow(QMainWindow):
         )
         if filename:
             self.open_freee_trial(Path(filename))
+
+    def open_journal_conversion(self) -> None:
+        self.journal_conversion_dialog = JournalConversionDialog(self)
+        self.journal_conversion_dialog.exec()
 
     def freee_trial_view(self, path: Path) -> fv.FreeeTrialView:
         """Reads the file only (application.freee_diagnosis). No controller state, no company setting."""

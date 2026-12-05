@@ -29,48 +29,35 @@ import argparse
 import sys
 from pathlib import Path
 
-from accounting_converter.adapters.output.freee import generic_import as fg
-from accounting_converter.adapters.output.moneyforward import journal_import as mfi
-from accounting_converter.application import freee_target as ft
-from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, JdlSourceError, load_jdl_entries
-from accounting_converter.domain import canonical_tax as ct
-from accounting_converter.tools.yayoi_to_freee import _load_source as load_yayoi_entries
-from accounting_converter.tools.yayoi_to_freee import _read_text, _refuse_existing, read_freee_accounts
+from accounting_converter.application import journal_conversion as jc
+from accounting_converter.application.freee_target import AccountSheetError
 
-SOURCES = {"yayoi": ct.YAYOI, "jdl": ct.JDL}
-TARGET_LABELS = {"freee": "freee", "mf": "MF"}
-IMPORT_SETTINGS = {
-    "freee": "freee での取込: 振替伝票 → インポート → 他社会計ソフト仕訳のインポート。税額の扱いは「全ての金額が内税(税込) ※税額自動計算なし」を選びます。",
-    "mf": "MF での取込: 仕訳帳 → インポート → 仕訳帳（CSV、UTF-8）。取込後、消費税の集計で税額を確かめてください。",
-}
+TARGET_LABELS = jc.TARGETS
 
 
-def _load(args: argparse.Namespace):
-    if args.source_vendor == "yayoi":
-        return load_yayoi_entries(args.source)
-    if not args.jdl_tax_method:
-        raise ValueError(
-            "入力元が JDL のときは --jdl-tax-method を指定してください"
-            f"（JDL の会社の仕入税額控除の方式: {'、'.join(ACCEPTED_TAX_METHODS)}）"
-        )
-    return load_jdl_entries(args.source, tax_method=args.jdl_tax_method)
+def _request(args: argparse.Namespace) -> jc.ConversionRequest:
+    return jc.ConversionRequest(
+        source=args.source_vendor,
+        target=args.target,
+        source_path=args.source,
+        target_accounts=jc.read_account_list(args.target_accounts),
+        jdl_tax_method=args.jdl_tax_method,
+        mf_rounding=getattr(args, "mf_rounding", None),
+        first_number=getattr(args, "first_number", 1),
+    )
 
 
-def _label(args: argparse.Namespace) -> str:
-    return TARGET_LABELS[args.target]
+def _refuse_existing(*paths: Path | None) -> None:
+    for path in paths:
+        if path is not None and path.exists():
+            raise FileExistsError(f"同じ名前のファイルがあるため上書きしません。別の名前を指定してください: {path}")
 
 
 def _sheet(args: argparse.Namespace) -> int:
     _refuse_existing(args.out)
-    entries = _load(args)
-    accounts = read_freee_accounts(args.target_accounts)
-    confirmed = None
-    if args.previous:
-        confirmed = ft.load_account_sheet(
-            _read_text(args.previous), accounts, target=_label(args), allow_new_accounts=args.target == "freee"
-        )
-    text = ft.build_account_sheet(entries, accounts, confirmed=confirmed, target=_label(args))
-    ft.write_text_file(args.out, text, bom=True)
+    previous = jc.read_text(args.previous) if args.previous else None
+    text = jc.build_sheet(_request(args), previous)
+    jc.write_new_file(args.out, text, bom=True)
     print(f"科目対応の確認シートを作りました: {args.out}（{text.count(chr(13) + chr(10)) - 1} 科目）")
     print("「確定する科目」を記入して保存してから、convert を実行してください。候補は提案で、確定ではありません。")
     return 0
@@ -80,41 +67,27 @@ def _convert(args: argparse.Namespace) -> int:
     _refuse_existing(args.out, args.report)
     if args.target == "mf" and not args.mf_rounding:
         raise ValueError("変換先が MF のときは --mf-rounding を指定してください（MF の事業者設定の端数処理）")
-    entries = _load(args)
-    accounts = read_freee_accounts(args.target_accounts)
-    label = _label(args)
-    mapping = ft.load_account_sheet(
-        _read_text(args.sheet), accounts, target=label, allow_new_accounts=args.target == "freee"
-    )
-    vendor = SOURCES[args.source_vendor]
-    if args.target == "freee":
-        plans = fg.plan_entries(
-            entries, vendor, mapping, amounts_include_tax=True, first_voucher_number=args.first_number
-        )
-    else:
-        plans = mfi.plan_entries(
-            entries, vendor, mapping, rounding=args.mf_rounding, first_transaction_number=args.first_number
-        )
-    report = ft.render_report(plans, label)
-    print(report, end="")
+    result = jc.convert(_request(args), jc.read_text(args.sheet))
+    print(result.report, end="")
     if args.report:
-        ft.write_text_file(args.report, report, bom=True)
-    if not all(plan.ready for plan in plans):
+        jc.write_new_file(args.report, result.report, bom=True)
+    if not result.complete:
         return 1
-    (fg.write if args.target == "freee" else mfi.write)(plans, args.out)
+    jc.write_new_file(args.out, result.output_text or "")
+    label = TARGET_LABELS[args.target]
     print(f"{label} 取込用CSVを作りました: {args.out}")
-    print(IMPORT_SETTINGS[args.target])
+    print(jc.IMPORT_SETTINGS[args.target])
     return 0
 
 
 def _common(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--from", dest="source_vendor", choices=sorted(SOURCES), required=True, help="入力元")
+    parser.add_argument("--from", dest="source_vendor", choices=sorted(jc.SOURCES), required=True, help="入力元")
     parser.add_argument("--to", dest="target", choices=sorted(TARGET_LABELS), required=True, help="変換先")
     parser.add_argument("source", type=Path)
     parser.add_argument("--target-accounts", type=Path, required=True, help="変換先の勘定科目名（1行に1つ）")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--jdl-tax-method", choices=ACCEPTED_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
-    parser.add_argument("--mf-rounding", choices=mfi.OBSERVED_ROUNDINGS, help="MF の事業者設定の端数処理")
+    parser.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
+    parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -137,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (ValueError, FileExistsError, fg.FreeeGenericImportError, mfi.MfJournalImportError) as error:
+    except (ValueError, FileExistsError, AccountSheetError) as error:
         print(f"エラー: {error}", file=sys.stderr)
         return 2
 

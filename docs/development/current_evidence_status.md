@@ -160,6 +160,7 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C2-001` | freee E5C C2: 課税方式を個別対応方式に変更後、3仕訳（課対仕入10%・共対仕入10%・非対仕入10%）を登録し5形式を出力（2026-12-08〜12-10）。解析器へ登録済み（spec §13）。freee側の観測のみ、JDL実機なし |
 | `EVID-JDL-FREEE-TARGET-ROUNDTRIP-20261205-T3-001` | JDL→freee（`tools/convert_journals.py`）の出力を freee テスト事業所に取込み・読み戻し、4仕訳5行が一致（[README](../../tests/evidence/jdl_to_freee_t3/README.md)）。JDL側は30列仕様どおりの合成CSV（JDL実機なし）。変換先 freee の Evidence で、JDL target の Evidence ではない |
 | `EVID-MF-TARGET-WRITER-IMPORT-20261205-T2-001` | JDL→MF（`tools/convert_journals.py`、端数 切り捨て）の出力を MF テスト事業所に取込み、仕訳4件5行と、消費税集計の増分（MF が計算した税額）が元の税額と一致（[README](../../tests/evidence/mf_target_writer_t2/README.md)）。JDL側は合成CSV（JDL実機なし）。変換先 MF の Evidence |
+| `EVID-YAYOI-MF-TARGET-IMPORT-20261205-T3-001` | 弥生→MF（`tools/convert_journals.py`、端数 切り捨て）の出力を MF テスト事業所に取込み、取込直前・直後の消費税集計の差分で、MF の税額が弥生の税額と一致（3仕訳、[README](../../tests/evidence/yayoi_to_mf_t3/README.md)）。弥生側は合成ファイル |
 | `EVID-MF-JDL-35-5-REAL-482-FY2026-05-FULL-ROUNDTRIP-001` | 実データFY2026-05の378件 full real round-trip（0878） |
 
 ## 482-journal dataset（判定の根拠）

@@ -210,6 +210,22 @@ class JdlToMfEvidenceTest(ToolCase):
         self.assertEqual((MF_EVIDENCE / "mf_output_utf8.csv").read_bytes(), out.read_bytes())
 
 
+YAYOI_MF_EVIDENCE = Path(__file__).resolve().parent / "evidence" / "yayoi_to_mf_t3"
+
+
+class YayoiToMfEvidenceTest(ToolCase):
+    def test_evidence_output_is_reproduced_byte_for_byte(self) -> None:
+        out = self.dir / "out.csv"
+        code, report, err = self.run_tool(
+            "convert", "--from", "yayoi", "--to", "mf", str(YAYOI_MF_EVIDENCE / "yayoi_source.txt"),
+            "--target-accounts", str(YAYOI_MF_EVIDENCE / "mf_accounts.txt"),
+            "--sheet", str(YAYOI_MF_EVIDENCE / "account_sheet_filled.csv"), "--out", str(out),
+            "--first-number", "9501", "--mf-rounding", "切り捨て",
+        )
+        self.assertEqual(0, code, report + err)
+        self.assertEqual((YAYOI_MF_EVIDENCE / "mf_output_utf8.csv").read_bytes(), out.read_bytes())
+
+
 class MfTargetTest(ToolCase):
     def test_mf_tax_gate(self) -> None:
         self.assertEqual(99, mfi.mf_computed_tax(1099, "10", "切り捨て"))
