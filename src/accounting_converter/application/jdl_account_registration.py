@@ -1,0 +1,197 @@
+"""JDL に科目・補助科目を追加する「事前準備」と、追加後の照合.
+
+JDL IBEX 出納帳には、科目を別の会社からコピーする機能も、ファイルで登録する機能もない
+（docs/research/jdl_ibex_csv_manual_evidence.md）。追加は画面の「科目追加」「補助追加」だけ。
+ここでは変換エンジンに手を入れずに、次の3つを用意する:
+
+1. 追加の予定表（人が OK するもの）: JDL が保存する形に合わせた名前で作る
+   - 半角数字は全角になる（実機で確認）。略名称は全角4文字まで（実機で確認）
+2. 入力の手順書（担当者が JDL で入力する、または将来の自動入力が使う）
+3. 照合: 追加の前と後の科目一覧PDF（「科目印刷」で出す）を比べ、予定どおりのものだけが増えたことを確かめる。
+   予定にない変化（削除・名前の変更・予定外の追加）が1つでもあれば FAIL。
+
+変換は今までどおり、変換先の科目・補助が完全に一致して見つかったときだけ行う。
+この照合が PASS しなくても変換の結果は変わらない（科目がなければ変換は止まる）。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Sequence
+
+from accounting_converter.application.jdl_master_diff import JdlMasterChangeKind, compare_jdl_masters
+from accounting_converter.application.jdl_master_observation import JdlMasterObservation
+
+SHORT_NAME_LIMIT = 4  # 略名称は全角4文字まで（実機: 「テスト追加01」→「テスト追」）
+_HALF_DIGITS = str.maketrans("0123456789", "０１２３４５６７８９")
+
+
+def jdl_saved_name(name: str) -> str:
+    """JDL が保存する形。半角数字は全角になる（実機で確認）。"""
+    return name.strip().translate(_HALF_DIGITS)
+
+
+@dataclass(frozen=True)
+class AccountRequest:
+    """親科目のすぐ下に、新しい科目を追加する（JDL がコードを自動で振る）。"""
+    parent_code: str
+    parent_name: str
+    name: str
+    short_name: str = ""
+
+    @property
+    def saved_name(self) -> str:
+        return jdl_saved_name(self.name)
+
+    @property
+    def saved_short_name(self) -> str:
+        return jdl_saved_name(self.short_name) if self.short_name else self.saved_name[:SHORT_NAME_LIMIT]
+
+
+@dataclass(frozen=True)
+class SubaccountRequest:
+    """既存の科目の下に補助を追加する（コードは4桁。1 と入れると 0001）。"""
+    parent_code: str
+    parent_name: str
+    code: str
+    name: str
+
+    @property
+    def saved_name(self) -> str:
+        return jdl_saved_name(self.name)
+
+    @property
+    def saved_code(self) -> str:
+        return self.code.zfill(4)
+
+
+def check_requests(
+    accounts: Sequence[AccountRequest],
+    subaccounts: Sequence[SubaccountRequest],
+    before: JdlMasterObservation | None = None,
+) -> list[str]:
+    """予定表の問題（人が直すもの）。空なら予定表として出せる。"""
+    problems: list[str] = []
+    existing_names = {item.name for item in before.printed_accounts} if before else set()
+    existing_codes = {item.code for item in before.printed_accounts} if before else set()
+    existing_subs = {(item.parent_account_code, item.code) for item in before.subaccounts} if before else set()
+    seen: set[str] = set()
+    for request in accounts:
+        label = f"科目「{request.name}」"
+        if not request.saved_name:
+            problems.append(f"{label}: 名前が空です")
+        if len(request.saved_short_name) > SHORT_NAME_LIMIT:
+            problems.append(f"{label}: 略名称は{SHORT_NAME_LIMIT}文字までです（JDL が切り詰めます）")
+        if request.saved_name in existing_names:
+            problems.append(f"{label}: 同じ名前の科目が JDL にもうあります（追加しないで、その科目を対応先にしてください）")
+        if request.saved_name in seen:
+            problems.append(f"{label}: 予定表に2回出てきます")
+        seen.add(request.saved_name)
+        if before and request.parent_code not in existing_codes:
+            problems.append(f"{label}: 親科目 {request.parent_code} が JDL の科目一覧にありません")
+        try:
+            request.saved_name.encode("cp932")
+        except UnicodeEncodeError:
+            problems.append(f"{label}: Shift_JIS にない文字が含まれています")
+    seen_subs: set[tuple[str, str]] = set()
+    for request in subaccounts:
+        label = f"補助「{request.parent_name}／{request.name}」"
+        if not request.code.isdigit() or len(request.code) > 4 or int(request.code) == 0:
+            problems.append(f"{label}: 補助コードは 1〜9999 にしてください")
+            continue
+        key = (request.parent_code, request.saved_code)
+        if key in existing_subs:
+            problems.append(f"{label}: 補助コード {request.saved_code} はもう使われています")
+        if key in seen_subs:
+            problems.append(f"{label}: 補助コード {request.saved_code} が予定表に2回出てきます")
+        seen_subs.add(key)
+        if not request.saved_name:
+            problems.append(f"{label}: 名前が空です")
+    return problems
+
+
+def render_entry_guide(accounts: Sequence[AccountRequest], subaccounts: Sequence[SubaccountRequest]) -> str:
+    """JDL で入力する手順（担当者向け）。"""
+    lines = [
+        "JDL への科目・補助の追加手順（変換の前に行う準備）",
+        "",
+        "はじめに: 「科目印刷」で科目一覧を PDF に保存してください（追加前の一覧）。",
+        "注意: 項目の移動は Tab キーです。Enter を押すとその場で確定・保存されます。",
+        "",
+    ]
+    for number, request in enumerate(accounts, start=1):
+        lines += [
+            f"科目 {number}. 基礎情報 → 科目設定・残高入力 で「{request.parent_code} {request.parent_name}」の行を選び、「科目追加」",
+            f"    正式名称: {request.saved_name}",
+            f"    略名称:   {request.saved_short_name}",
+            "    そのほか（課区・税入力方法など）は親科目と同じ初期値のまま。違う場合は税理士に確認してから変更",
+            "",
+        ]
+    for number, request in enumerate(subaccounts, start=1):
+        lines += [
+            f"補助 {number}. 「{request.parent_code} {request.parent_name}」の行を選び、「補助追加」",
+            f"    コード: {int(request.code)}（{request.saved_code} になります）  補助名称: {request.saved_name}",
+            "",
+        ]
+    lines.append("おわりに: もう一度「科目印刷」で PDF を保存し、照合にかけてください（追加後の一覧）。")
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class RegistrationCheck:
+    passed: bool
+    problems: tuple[str, ...]
+    added_accounts: tuple[tuple[str, str], ...]  # (コード, 名前)
+
+    def summary(self) -> str:
+        if self.passed:
+            return f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件）。ほかの変化はありません。"
+        return "照合 FAIL: " + "／".join(self.problems)
+
+
+def verify_registration(
+    before: JdlMasterObservation,
+    after: JdlMasterObservation,
+    accounts: Sequence[AccountRequest],
+    subaccounts: Sequence[SubaccountRequest],
+) -> RegistrationCheck:
+    diff = compare_jdl_masters(before, after)
+    after_accounts = {item.code: item for item in after.printed_accounts}
+    after_subs = {(item.parent_account_code, item.code): item for item in after.subaccounts}
+    problems: list[str] = []
+    added: dict[str, str] = {}
+    added_subs: set[tuple[str, str]] = set()
+    for change in diff.changes:
+        if change.kind is JdlMasterChangeKind.ACCOUNT_ADDED:
+            added[change.account_code] = after_accounts[change.account_code].name
+        elif change.kind is JdlMasterChangeKind.SUBACCOUNT_ADDED:
+            added_subs.add((change.account_code, change.subaccount_code))
+        elif change.kind is JdlMasterChangeKind.AMBIGUOUS_IDENTITY:
+            problems.append("科目一覧に同じコード・同じ名前が重なっていて、照合できません")
+        else:
+            label = change.account_code + (f"-{change.subaccount_code}" if change.subaccount_code else "")
+            problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
+    names_added = {name: code for code, name in added.items()}
+    matched: list[tuple[str, str]] = []
+    for request in accounts:
+        code = names_added.pop(request.saved_name, None)
+        if code is None:
+            problems.append(f"科目「{request.saved_name}」が追加されていません（または名前が違います）")
+            continue
+        if not after_accounts[code].enabled:
+            problems.append(f"科目「{request.saved_name}」（{code}）が「使用しない」になっています")
+        matched.append((code, request.saved_name))
+    for name, code in names_added.items():
+        problems.append(f"予定にない科目「{name}」（{code}）が追加されています")
+    for request in subaccounts:
+        key = (request.parent_code, request.saved_code)
+        if key not in added_subs:
+            problems.append(f"補助「{request.parent_name}／{request.saved_name}」（{request.saved_code}）が追加されていません")
+            continue
+        added_subs.discard(key)
+        if after_subs[key].name != request.saved_name:
+            problems.append(
+                f"補助 {request.parent_code}-{request.saved_code} の名前が「{after_subs[key].name}」です（予定は「{request.saved_name}」）"
+            )
+    for parent, code in sorted(added_subs):
+        problems.append(f"予定にない補助 {parent}-{code} が追加されています")
+    return RegistrationCheck(not problems, tuple(problems), tuple(matched))
