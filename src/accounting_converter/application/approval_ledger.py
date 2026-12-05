@@ -4,7 +4,8 @@ a guarded apply step that only calls the EXISTING approval paths. Nothing here a
 What already exists (and is reused, never duplicated):
   - 伝票分割V1: ``voucher_split.approve_split_policy`` (company + row limit, now with a required scope).
   - 控除不可:   ``noncredit_approval.approve_noncredit_identity`` (named journals only, judged sign-off required).
-  - 摘要末尾空白: ``tools/jdl_description_trailing_space_acceptance`` (bound to one round trip's record). The ledger can
+  - 摘要末尾空白: ``tools/jdl_description_trailing_space_acceptance`` (bound to one round trip's record) or, once per
+                company, ``tools/jdl_description_trailing_space_company_policy`` (named Evidence entries only). The ledger can
     hold the decision as a note, but never writes the acceptance: that stays the Human's own tool run.
   - what-if profiles carry ``noncredit_approval.TRIAL_MARKER``; ``ConversionProfileStore`` refuses to save them.
 
@@ -55,7 +56,8 @@ KIND_POLICY = "OPERATING_POLICY"        # recorded only: no conversion effect, n
 APPLICABLE_KINDS = frozenset({KIND_SPLIT, KIND_NONCREDIT})
 RECORD_ONLY_MESSAGE = {
     KIND_TRAILING_SPACE: "摘要末尾空白の許容は、往復照合の記録に紐づく既存ツール jdl_description_trailing_space_acceptance を"
-                         "Human自身が実行して記録します。この台帳からは記録しません。",
+                         "Human自身が実行して記録します（会社単位で一度だけ許容する場合は "
+                         "jdl_description_trailing_space_company_policy）。この台帳からは記録しません。",
     KIND_POLICY: "運用方針は記録のみです。変換には使われず、他の明細・仕訳に自動で当てはめません。",
 }
 

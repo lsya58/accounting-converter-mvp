@@ -1,7 +1,7 @@
 # Current Evidence Status
 
 最終更新: 2026-12-05（freee E5C（C1・C2）のEvidence IDを追加。解析器へは未登録。会社A・MFの件数の変更なし）
-前回: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
+前回: 2026-12-05（摘要末尾空白の会社単位の許容経路を追加。許容判断は未記録で、件数・判定の変更なし）、その前: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録。会社A・MFの件数の変更なし）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
 
 **Evidenceの有無・判定の正本です。** 実機操作の履歴の正本は [JDL実機検証履歴](jdl_real_evidence_log.md)。**弥生 会社Aの現在値**（元仕訳・正式READY・BLOCK・税理士承認・移行全体の状態）の正本は [PROJECT_STATUS.md](PROJECT_STATUS.md) §1 だけで、この文書の会社Aの件数は記録日付きの履歴です。MF→JDL（482件）の状態はこの文書の下表が正本です。README・製品文書・AGENTS.md はここへリンクし、件数を独自に持ちません。過去の実機操作は [JDL実機検証履歴](jdl_real_evidence_log.md)、調査時点の資料は `docs/research/` と各文書の履歴節に残します。矛盾する場合はこの文書とEvidence原本を優先します。
 
@@ -114,6 +114,8 @@ PASS条件: 104/104 journals、160/160 rows、missing 0、extra 0、unexpected 0
 会社Aの正式READYは2,479/2,514（記録日 2026-11-11。現在値は [PROJECT_STATUS.md](PROJECT_STATUS.md) §1。伝票1240の税額0円を `EXPLICIT_TAX_ZERO_UNVERIFIED` でBLOCK。BLOCK 35。2026-11-10は負の金額の仕訳7519をBLOCKに訂正して2,480）。READYのみ変換で2,479仕訳・6,100行を出力できる（全件移行ではない。除外35件は未移行）。端数のある金額に書いた税額0は、FLOOR等の実機Evidence（いずれも税額>0）では許可しない（関係 `ZERO`、未登録）。
 
 Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税理士による摘要末尾空白の許容判断を、それぞれの入力・再Exportファイルと対象明細に紐づけて記録することだけ（JDLの再操作は不要）。許容後の判定名は `PASS_WITH_ACCEPTED_NORMALIZATION`。
+
+**2026-12-05 会社単位の許容（実装のみ。許容判断は未記録）**: 往復ごとの記録に加え、税理士が会社単位で一度だけ許容を記録できる経路を追加（`tools/jdl_description_trailing_space_company_policy.py` で記録し、`yayoi_roundtrip_check --company-policy` / `yayoi_migration_tracker final --company-policy` に渡す）。許容は会社ID・Evidenceのscope・**名前を挙げたEvidenceエントリとその空白の並び**に紐づき、後から追加したEvidenceは対象外（新しい判断が必要）。記録には記録者・税理士名・参照・日付・明示の確認フラグが必須で、自動では作られない。記録が無い、または内容が一致しない（他社・改ざん・範囲外）場合は従来どおり `NORMALIZATION_ACCEPTANCE_PENDING`。行単位の記録（`--record-out`）は往復ごとに従来どおり残す。Evidence・registry・正式READY・各判定は不変。
 
 ## Evidence policy
 

@@ -19,9 +19,10 @@ jobs:
 
       - name: Ensure private data is not tracked
         run: |
-          disallowed_csv="$(git ls-files '*.csv' | grep -v '^tests/fixtures/' || true)"
+          # tests/evidence/: synthetic probe / round-trip Evidence files (no customer data; see each README).
+          disallowed_csv="$(git ls-files '*.csv' | grep -v -E '^tests/(fixtures|evidence)/' || true)"
           if [ -n "$disallowed_csv" ]; then
-            echo "Tracked CSV files are allowed only under tests/fixtures/."
+            echo "Tracked CSV files are allowed only under tests/fixtures/ and tests/evidence/."
             echo "$disallowed_csv"
             exit 1
           fi
