@@ -688,6 +688,19 @@ class AccountingConverterMainWindow(QMainWindow):
         self.journal_conversion_dialog.run_sample()
         self.journal_conversion_dialog.exec()
 
+    def maybe_show_first_run_guide(self) -> bool:
+        """初回起動のときだけ案内を出す（モーダルにしない。閉じても、ホームからいつでもサンプルを開ける）."""
+        from . import first_run_guide as frg
+
+        if frg.already_shown():
+            return False
+        frg.mark_shown()
+        self.first_run_guide = frg.FirstRunGuideDialog(self)
+        self.first_run_guide.accepted.connect(
+            lambda: self.open_sample_mf_jdl() if self.first_run_guide.start_requested else None)
+        self.first_run_guide.open()
+        return True
+
     def open_sample_mf_jdl(self) -> None:
         """架空のサンプルで、MF→JDL の流れ（JDL にない科目の扱いを含む）を見せる（お手元のデータには触れない）."""
         self.sample_mf_jdl_dialog = SampleMfJdlDialog(self)

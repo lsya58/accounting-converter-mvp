@@ -311,6 +311,38 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertTrue(jc.changes_path(out).exists())
 
+    def test_stopped_by_description_form_offers_a_one_click_fix(self) -> None:
+        d = self.dialog
+        rows = jdl_rows()
+        rows[1][23] = "長" * 250
+        self.source.write_bytes(jdl_text(rows))
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "mf")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.select(d.mf_rounding_combo, "切り捨て")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        before = listing(self.dir)
+        self.opens = [self.fill(sheet, JDL_MAP)]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("摘要の形式", d.message.text())
+        self.assertTrue(d.fix_retry_button.isVisible())
+        self.assertIn("1件が変換できるようになります", d.fix_retry_button.text())
+        self.assertFalse(d.fix_boxes["truncate"].isChecked())     # まだ何も直していない
+        self.assertEqual(set(before) | {"filled.csv"}, set(listing(self.dir)))
+        out = self.dir / "mf_fixed.csv"
+        self.saves = [out]
+        self.click(d.fix_retry_button)
+        self.assertTrue(d.fix_boxes["truncate"].isChecked())
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(jc.changes_path(out).exists())               # 元の摘要は横に残る
+        self.assertIn("摘要を直した仕訳 1 件", d.message.text())
+        self.assertIn("・仕訳 ", d.report.toPlainText())
+        self.assertFalse(d.fix_retry_button.isVisible())
+
     def test_quick_check_needs_no_account_list_and_writes_nothing(self) -> None:
         d = self.dialog
         self.select(d.source_combo, "jdl")

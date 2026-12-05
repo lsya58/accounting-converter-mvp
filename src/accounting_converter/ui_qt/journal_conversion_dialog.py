@@ -219,6 +219,12 @@ class JournalConversionDialog(QDialog):
         self.choice_widgets: list[tuple[QComboBox, QCheckBox]] = []
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
+        self.suggested_fixes: tuple[str, ...] = ()
+        self.retry_sheet_text = ""
+        self.fix_retry_button = ui.make_button("摘要の形式だけ直して、もう一度変換する", "primary")
+        self.fix_retry_button.clicked.connect(lambda _checked=False: self._retry_with_fixes())
+        self.fix_retry_button.setVisible(False)
+        layout.addWidget(self.fix_retry_button)
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         self.report.setAccessibleName("変換結果")
@@ -401,11 +407,14 @@ class JournalConversionDialog(QDialog):
     def _run_conversion(self, sheet_text: str) -> None:
         """確定したシート（ファイルでも画面で決めたものでも同じ）で変換し、保存まで進める."""
         self.partial_button.setEnabled(False)
+        self.fix_retry_button.setVisible(False)
+        self.suggested_fixes = ()
         try:
             already: frozenset[str] = frozenset()
             for record in self.already_paths:
                 already |= jc.read_output_ids(record)
-            result = jc.convert(self.request(), sheet_text, already_output=already)
+            request = self.request()
+            result = jc.convert(request, sheet_text, already_output=already)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
             return
@@ -416,10 +425,11 @@ class JournalConversionDialog(QDialog):
             self.partial_button.setEnabled(result.partial_text is not None)
             more = ("「③ 変換できる分だけ保存…」で、変換できる仕訳だけを先に保存できます（止まった仕訳の一覧も一緒に保存します）。"
                     if result.partial_text is not None else "")
+            fix_note = self._offer_fixes(request, sheet_text, already)
             self.message.show_message(
                 "warning",
                 f"{result.summary()}。すべてを1つのファイルにはしていません。{more}\n"
-                "止まった仕訳は、下の「次にやること」を確認してください。",
+                "止まった仕訳は、下の「次にやること」を確認してください。" + fix_note,
             )
             return
         label = jc.TARGETS[self.target]
@@ -434,7 +444,7 @@ class JournalConversionDialog(QDialog):
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
-            + self._remember() + self._work_saved(result.total)
+            + self._fixed_note(result) + self._remember() + self._work_saved(result.total)
         )
 
     def _save_partial(self) -> None:
@@ -456,7 +466,8 @@ class JournalConversionDialog(QDialog):
             f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
             f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
             f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
-            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember() + self._work_saved(result.ready),
+            f"{jc.IMPORT_SETTINGS[self.target]}" + self._fixed_note(result) + self._remember()
+            + self._work_saved(result.ready),
         )
 
     # ------------------------------------------------------------------ 顧問先ごとの記憶
@@ -576,6 +587,37 @@ class JournalConversionDialog(QDialog):
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
             return
         self._run_conversion(text)
+
+    # ------------------------------------------------------------------ 止まった仕訳をこの画面で直す
+    def _offer_fixes(self, request, sheet_text: str, already: frozenset) -> str:
+        """摘要の形式だけで止まった仕訳があれば、直して変換し直すボタンを出す（読むだけ。まだ何も直さない）."""
+        try:
+            fixes, gained = ff.suggest_fixes(request, sheet_text, already_output=already)
+        except (ValueError, OSError):
+            return ""
+        if not fixes:
+            return ""
+        self.suggested_fixes = fixes
+        self.retry_sheet_text = sheet_text
+        labels = "・".join(ff.FIX_LABELS[fix] for fix in fixes)
+        self.fix_retry_button.setText(f"摘要の形式だけ直して、もう一度変換する（{gained}件が変換できるようになります）")
+        self.fix_retry_button.setToolTip(
+            f"{labels}。金額・税・科目は変えません。元の摘要は出力と一緒に「_摘要を直した行.csv」に残します")
+        self.fix_retry_button.setVisible(True)
+        return f"\nこのうち {gained} 件は、摘要の形式（{labels}）を直せば変換できます。下のボタンで直して変換し直せます。"
+
+    @staticmethod
+    def _fixed_note(result) -> str:
+        if not result.format_changes:
+            return ""
+        journals = len({change.entry_id for change in result.format_changes})
+        return (f"\n摘要を直した仕訳 {journals} 件（元の摘要は「{jc.CHANGES_SUFFIX.lstrip('_')}」に残しています。"
+                "一覧は下の結果にあります）")
+
+    def _retry_with_fixes(self) -> None:
+        for fix in self.suggested_fixes:
+            self.fix_boxes[fix].setChecked(True)
+        self._run_conversion(self.retry_sheet_text)
 
     def _merged_accounts(self) -> int:
         """今回のシートで、変換先の科目一覧にある「名前が違う科目」にまとめた科目の数（新しく作る科目は数えない）."""

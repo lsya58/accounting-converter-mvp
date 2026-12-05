@@ -182,6 +182,24 @@ class MainWindowTest(unittest.TestCase):
             self._click(first)
             self.assertEqual([True], opened)
 
+    def test_first_run_guide_shows_once_and_leads_to_the_sample(self):
+        from accounting_converter.ui_qt import first_run_guide as frg
+        from accounting_converter.ui_qt.review_layout import app_settings
+
+        app_settings().remove(frg.SHOWN_KEY)
+        with tempfile.TemporaryDirectory() as directory:
+            _env, window = self._window(directory)
+            opened = []
+            window.open_sample_mf_jdl = lambda: opened.append(True)
+            self.assertTrue(window.maybe_show_first_run_guide())
+            guide = window.first_run_guide
+            self.assertTrue(guide.isVisible())
+            self.assertIn("JDL にない科目", frg.TEXT)
+            self.assertIn("ホームの「はじめての方へ」から、いつでも", frg.TEXT)
+            self._click(guide.start_button)
+            self.assertEqual([True], opened)
+            self.assertFalse(window.maybe_show_first_run_guide())   # 2回目は出さない
+
     def test_home_with_a_ready_only_run_still_says_incomplete(self):
         with tempfile.TemporaryDirectory() as directory:
             _env, window = self._window(directory, write=True)

@@ -121,3 +121,28 @@ def changes_csv(changes: Sequence[FormatChange]) -> str:
     for change in changes:
         writer.writerow((change.entry_id, "" if change.row is None else change.row, change.kind, change.before, change.after))
     return buffer.getvalue()
+
+
+def suggest_fixes(request, sheet_text: str, *, already_output: frozenset = frozenset(), convert=None) -> tuple[tuple[str, ...], int]:
+    """止まった仕訳のうち、摘要の形式を直せば変換できるようになるものがあるか（読むだけ・何も保存しない）.
+
+    まだ選ばれていない直し方を1つずつ試し、変換できる仕訳が増えるものだけを返す:
+    (増える直し方, 合わせて選んだときに増える仕訳数)。金額・税・科目は変えない（摘要だけ）。
+    """
+    from dataclasses import replace
+
+    if convert is None:
+        from accounting_converter.application.journal_conversion import convert
+    current = frozenset(getattr(request, "format_fixes", frozenset()) or frozenset())
+    base = convert(request, sheet_text, already_output=already_output).ready
+    helpful = []
+    for fix in FIX_LABELS:
+        if fix in current:
+            continue
+        trial = convert(replace(request, format_fixes=current | {fix}), sheet_text, already_output=already_output)
+        if trial.ready > base:
+            helpful.append(fix)
+    if not helpful:
+        return (), 0
+    both = convert(replace(request, format_fixes=current | set(helpful)), sheet_text, already_output=already_output)
+    return tuple(helpful), both.ready - base
