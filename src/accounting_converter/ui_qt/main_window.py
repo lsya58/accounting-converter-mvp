@@ -87,6 +87,7 @@ from .bulk_review import BulkCandidateDialog, DescriptionRulesDialog
 from .file_dialogs import choose_new_file
 from .roundtrip_card import RoundTripCard
 from .freee_trial_dialog import FreeeTrialDiagnosisDialog
+from .jdl_account_registration_dialog import JdlAccountRegistrationDialog
 from .journal_conversion_dialog import JournalConversionDialog
 from .navigation import NavigationRail
 from .pages import scroll_page
@@ -303,6 +304,20 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_row.addStretch(1)
         convert_layout.addLayout(convert_row)
         layout.addWidget(convert_card)
+        # JDL に科目・補助を追加する準備と照合: an independent dialog; JDL and the conversion are untouched.
+        registration_card, registration_layout = self._card("JDL に科目・補助を追加する（準備と照合）")
+        registration_note = ui.WrappingLabel(
+            "顧問先の科目が JDL に無いとき、追加の予定表と入力手順書を作り、追加後に科目一覧PDFで照合します。")
+        registration_note.setObjectName("muted")
+        registration_layout.addWidget(registration_note)
+        registration_row = QHBoxLayout()
+        self.jdl_account_registration_button = ui.make_button(
+            "JDL への科目追加を準備する…", description="追加の予定表・入力手順書を作り、追加後に照合する画面を開きます")
+        self.jdl_account_registration_button.clicked.connect(self.open_jdl_account_registration)
+        registration_row.addWidget(self.jdl_account_registration_button)
+        registration_row.addStretch(1)
+        registration_layout.addLayout(registration_row)
+        layout.addWidget(registration_card)
         next_row = QHBoxLayout()
         next_row.addStretch(1)
         self.import_next_button = ui.make_button(
@@ -663,6 +678,10 @@ class AccountingConverterMainWindow(QMainWindow):
     def open_journal_conversion(self) -> None:
         self.journal_conversion_dialog = JournalConversionDialog(self)
         self.journal_conversion_dialog.exec()
+
+    def open_jdl_account_registration(self) -> None:
+        self.jdl_account_registration_dialog = JdlAccountRegistrationDialog(self)
+        self.jdl_account_registration_dialog.exec()
 
     def freee_trial_view(self, path: Path) -> fv.FreeeTrialView:
         """Reads the file only (application.freee_diagnosis). No controller state, no company setting."""

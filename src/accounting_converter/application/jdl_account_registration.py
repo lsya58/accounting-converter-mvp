@@ -240,12 +240,42 @@ class DraftPlan:
     problems: tuple[str, ...]  # 人が予定表を直す必要があるもの（親科目が決まらない など）
 
     def render(self) -> str:
-        rows = [",".join(PLAN_HEADER)]
+        import csv
+        import io
+
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, lineterminator="\r\n")  # 名前に「,」や「"」があっても列がずれない
+        writer.writerow(PLAN_HEADER)
         for item in self.accounts:
-            rows.append(",".join(("科目", item.parent_code, item.parent_name, item.name, item.short_name, "")))
+            writer.writerow(("科目", item.parent_code, item.parent_name, item.name, item.short_name, ""))
         for item in self.subaccounts:
-            rows.append(",".join(("補助", item.parent_code, item.parent_name, item.name, "", str(int(item.code)))))
-        return "\r\n".join(rows) + "\r\n"
+            writer.writerow(("補助", item.parent_code, item.parent_name, item.name, "", str(int(item.code))))
+        return buffer.getvalue()
+
+
+def parse_plan(text: str) -> tuple[list[AccountRequest], list[SubaccountRequest]]:
+    """予定表（CSV の文字列）を読む。形が違えば ValueError（何も推測しない）。"""
+    import csv
+    import io
+
+    rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    if not rows or tuple(cell.strip() for cell in rows[0]) != PLAN_HEADER:
+        raise ValueError("予定表の1行目は「" + ",".join(PLAN_HEADER) + "」にしてください")
+    accounts: list[AccountRequest] = []
+    subs: list[SubaccountRequest] = []
+    for number, row in enumerate(rows[1:], start=2):
+        if not any(cell.strip() for cell in row):
+            continue
+        if len(row) != len(PLAN_HEADER):
+            raise ValueError(f"予定表の{number}行目: 列の数が違います")
+        kind, parent_code, parent_name, name, short, sub_code = (cell.strip() for cell in row)
+        if kind == "科目":
+            accounts.append(AccountRequest(parent_code, parent_name, name, short))
+        elif kind == "補助":
+            subs.append(SubaccountRequest(parent_code, parent_name, sub_code, name))
+        else:
+            raise ValueError(f"予定表の{number}行目: 種類は「科目」か「補助」にしてください")
+    return accounts, subs
 
 
 def draft_plan_from_sheet(sheet_text: str, before: JdlMasterObservation, *, target: str = "JDL") -> DraftPlan:
