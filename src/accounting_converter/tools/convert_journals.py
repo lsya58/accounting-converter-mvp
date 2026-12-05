@@ -6,6 +6,10 @@
 
 使い方は2段階です（元ファイルは読むだけで、変更しません）。
 
+0. （任意）変換チェック: 何も保存せずに、何件変換できそうか・決める必要がある科目・止まる理由を見る
+     python -m accounting_converter.tools.convert_journals check --from jdl --to freee 元.csv \
+         [--target-accounts 変換先の科目一覧.txt] --jdl-tax-method 一括比例配分
+
 1. 科目対応の確認シートを作る
      python -m accounting_converter.tools.convert_journals sheet --from jdl --to freee 元.csv \
          --target-accounts 変換先の科目一覧.txt --out 科目対応シート.csv --jdl-tax-method 一括比例配分
@@ -35,6 +39,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import journal_conversion as jc
 from accounting_converter.application.freee_target import AccountSheetError
@@ -103,6 +108,16 @@ def _convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _quick_check(args: argparse.Namespace) -> int:
+    request = jc.ConversionRequest(
+        source=args.source_vendor, target=args.target, source_path=args.source,
+        target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
+        jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
+    )
+    print(cc.check(request).render(), end="")
+    return 0
+
+
 def _check_yayoi(args: argparse.Namespace) -> int:
     from accounting_converter.application.yayoi_target_check import check
 
@@ -129,6 +144,15 @@ def build_parser() -> argparse.ArgumentParser:
     _common(sheet)
     sheet.add_argument("--previous", type=Path, help="以前に確定したシート（確定済みの行を引き継ぐ）")
     sheet.set_defaults(func=_sheet)
+    quick = sub.add_parser("check", help="何も保存せずに、変換の見通し（件数・決める科目・止まる理由）を出す")
+    quick.add_argument("--from", dest="source_vendor", choices=sorted(jc.SOURCES), required=True, help="入力元")
+    quick.add_argument("--to", dest="target", choices=sorted(TARGET_LABELS), required=True, help="変換先")
+    quick.add_argument("source", type=Path)
+    quick.add_argument("--target-accounts", type=Path, help="変換先の勘定科目名（1行に1つ。任意）")
+    quick.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS)
+    quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
+    quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
+    quick.set_defaults(func=_quick_check)
     convert = sub.add_parser("convert", help="確定済みのシートで変換する")
     _common(convert)
     convert.add_argument("--sheet", type=Path, required=True)
