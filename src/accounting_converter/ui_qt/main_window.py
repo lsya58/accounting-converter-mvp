@@ -301,7 +301,7 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_layout.addWidget(convert_note)
         convert_row = QHBoxLayout()
         self.journal_conversion_button = ui.make_button(
-            "freee・MF 向けに変換する…", description="弥生・JDL の仕訳を freee・MF の取込用CSVにする画面を開きます")
+            "freee・MF・JDL 向けに変換する…", description="弥生・JDL・freee の仕訳を freee・MF・JDL の取込用CSVにする画面を開きます")
         self.journal_conversion_button.clicked.connect(self.open_journal_conversion)
         convert_row.addWidget(self.journal_conversion_button)
         convert_row.addStretch(1)
