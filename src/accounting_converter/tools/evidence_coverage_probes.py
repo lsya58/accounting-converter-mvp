@@ -94,6 +94,7 @@ _MT1 = "tests/evidence/mf_target_import_t1"
 _MFX = "docs/research/moneyforward_observed_evidence.md"
 _JDL = "adapters/output/jdl/tax_semantics.py"
 _JDLY = "yayoi_buddies_evidence_campaign.md"
+_FP = "docs/development/evidence_collection_20261205_freee_mf.md"
 
 TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
     "freee": {
@@ -102,16 +103,18 @@ TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
         "SALES8R": ("課税売上8%（軽）", OBSERVED, _FE),
         "PUR10": ("課対仕入10%", OBSERVED, _FT1),
         "PUR8R": ("課対仕入8%（軽）", OBSERVED, _FT1),
-        "NONTAX_SALES": ("非課税売上", CANDIDATE, ""),
-        "NONTAX_PUR": ("非課仕入", CANDIDATE, ""),
+        # 非課税売上 did not match on import; the mapping screen offers 非課売上 (not imported by that literal yet).
+        "NONTAX_SALES": ("非課売上", CANDIDATE, _FP),
+        "NONTAX_PUR": ("非課仕入", OBSERVED, _FP),
         "EXPORT": ("輸出売上", OBSERVED, _FE),
         "PUR10_80": ("課対仕入（控80）10%", OBSERVED, _FE),
         "PUR10_70": ("課対仕入（控70）10%", OBSERVED, _FE),
         "PUR10_COMMON": ("共対仕入10%", OBSERVED, _FE),
         "PUR10_NONTAXSALES": ("非対仕入10%", OBSERVED, _FE),
-        "SALES_RETURN10": ("課税売返10%", CANDIDATE, ""),
-        "PUR_RETURN10": ("課対仕返10%", CANDIDATE, ""),
-        "BAD_DEBT10": ("課税売倒10%", CANDIDATE, ""),
+        "SALES_RETURN10": ("課税売返10%", OBSERVED, _FP),
+        "PUR_RETURN10": ("課対仕返10%", OBSERVED, _FP),
+        "BAD_DEBT10": ("課税売倒10%", OBSERVED, _FP),
+        # freee offered no 輸入消費税 name among its 69 options on the mapping screen.
         "IMPORT_NATIONAL": ("課対輸入仕入（国税）7.8%", CANDIDATE, ""),
     },
     "mf": {
@@ -131,7 +134,8 @@ TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
         "SALES_RETURN10": ("課売-返還 10%", CANDIDATE, ""),
         "PUR_RETURN10": ("課仕-返還 10%", CANDIDATE, ""),
         "BAD_DEBT10": ("課売-貸倒 10%", CANDIDATE, ""),
-        "IMPORT_NATIONAL": ("輸仕-国税 7.8%", CANDIDATE, ""),
+        # 輸仕-国税 7.8% did not match on import; MF lists 輸入仕入-消費税額 7.8%.
+        "IMPORT_NATIONAL": ("輸入仕入-消費税額 7.8%", CANDIDATE, _FP),
     },
     # JDL: (課区, 税区, 税入力方法) joined by "｜".
     "jdl": {
@@ -148,7 +152,8 @@ TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
     },
 }
 
-_MF_INVOICE = {"PUR10_80": ("80%控除", CANDIDATE), "PUR10_70": ("70%控除", CANDIDATE)}
+# 80%控除 was imported into MF (no. 9609) and summed as 消費税 80 on 1,100 (2026-12-05).
+_MF_INVOICE = {"PUR10_80": ("80%控除", OBSERVED), "PUR10_70": ("70%控除", CANDIDATE)}
 
 ACCOUNT_NAMES: dict[str, dict[str, tuple[str, str]]] = {
     "freee": {

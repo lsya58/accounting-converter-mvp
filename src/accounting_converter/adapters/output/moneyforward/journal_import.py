@@ -163,6 +163,10 @@ def plan_entries(
         for row in rows:
             if len(row.description) > DESCRIPTION_LIMIT:
                 plan.blockers.append("HUMAN:MF_DESCRIPTION_TOO_LONG")
+            if "\n" in row.description or "\r" in row.description:
+                # MF rejects the WHOLE file when a quoted 摘要 holds a line break
+                # (「【n行目前後】にて、データファイルの読み込みに失敗しました」, 2026-12-05).
+                plan.blockers.append("HUMAN:MF_DESCRIPTION_NEWLINE")
             debit = _side(row.debit, source_vendor, accounts, rounding, plan.blockers)
             credit = _side(row.credit, source_vendor, accounts, rounding, plan.blockers)
             plan.rows.append(

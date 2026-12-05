@@ -28,8 +28,17 @@ class CanonicalTaxTest(unittest.TestCase):
         self.assertIsNone(ct.lookup(ct.MF, "課仕 10%", ""))
 
     def test_unobserved_target_name_stops(self) -> None:
-        # freee 共対仕入10% has not been imported on the real target yet.
-        self.assertIsNone(ct.translate(ct.MF, "共-課仕 10%", ct.FREEE, "適格"))
+        # MF 70%控除 has only been seen in freee's MF-template export, never imported into MF.
+        self.assertIsNone(ct.translate(ct.FREEE, "課対仕入（控70）10%", ct.MF))
+        # freee 共対仕入10% was imported by the 2026-12-05 probe set.
+        self.assertEqual("共対仕入10%", ct.translate(ct.MF, "共-課仕 10%", ct.FREEE, "適格").name)
+
+    def test_freee_probe_names_are_observed(self) -> None:
+        for name in ("共対仕入10%", "非対仕入10%", "課対仕入（控80）10%", "課対仕入（控70）10%", "非課仕入"):
+            entry = ct.lookup(ct.FREEE, name)
+            self.assertIsNotNone(entry, name)
+            self.assertEqual(ct.EvidenceLevel.OBSERVED_IMPORT, entry.evidence)
+        self.assertIsNone(ct.lookup(ct.FREEE, "非課税売上"))  # freee's name is 非課売上
 
     def test_exact_match_only(self) -> None:
         self.assertIsNone(ct.lookup(ct.FREEE, "課対仕入8%(軽)"))  # half-width parentheses

@@ -125,6 +125,8 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 
 MF・freee・JDL の論点ごとの取得状況（取れている／いま取れる／取れない）と、共通Probeセットでの取得計画は [evidence_coverage_matrix_20261205.md](evidence_coverage_matrix_20261205.md)。この文書の判定は変えていない。
 
+2026-12-05 夜: 共通Probeセットを freee（37仕訳）と MF（無料枠の上限で3仕訳のみ登録、残りは読み込み可否まで）に取り込んだ。結果は [evidence_collection_20261205_freee_mf.md](evidence_collection_20261205_freee_mf.md)。変換先 freee の税区分 5 つ（共対・非対・控80・控70・非課仕入）を実機確認済みにし、freee・MF への書き出しは摘要の改行で止めるようにした。MF→JDL・弥生→JDL・JDL の判定は変えていない。
+
 ## Evidence policy
 
 - 最高水準は、実JDL Importと同期間re-exportのstrict semantic comparison
