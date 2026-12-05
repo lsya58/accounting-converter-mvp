@@ -42,7 +42,7 @@ class HomePage(QWidget):
         layout.addWidget(self.first_run_card)
         sample_row = QHBoxLayout()
         self.sample_button = ui.make_button(
-            "サンプルで最後まで試す（架空データ）", "primary",
+            "サンプルで最後まで試す（架空データ・JDL→freee）", "primary",
             description="架空の顧問先の仕訳を、事務所の freee の取込用ファイルにするまでを一度に行います。"
                         "ファイルは一時フォルダにだけ作ります")
         self.sample_button.clicked.connect(lambda _checked=False: self.sample_requested.emit())
