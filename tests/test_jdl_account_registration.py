@@ -94,3 +94,37 @@ class JdlDefaultDuplicateNamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DraftPlanFromSheetTest(unittest.TestCase):
+    def _sheet(self, rows):
+        from accounting_converter.application.freee_target import sheet_header
+        import csv as _csv, io as _io
+        buffer = _io.StringIO()
+        writer = _csv.writer(buffer, lineterminator="\r\n")
+        writer.writerow(sheet_header("JDL"))
+        for source, candidate, target, sub, allow in rows:
+            writer.writerow([source, "", "3", candidate, "", "", "", "", "", target, sub, allow, ""])
+        return buffer.getvalue()
+
+    def test_only_missing_items_become_plan_rows(self) -> None:
+        before = master(
+            [("8621", "消耗品費", True), ("8461", "外注費", True)],
+            [("8621", "消耗品費", "0001", "既存補助")],
+        )
+        sheet = self._sheet([
+            ("消耗品", "消耗品費", "消耗品費", "", ""),                 # 既存 → 何もしない
+            ("社長車両費", "外注費", "車両関係費", "", "はい"),          # 新規科目（親は候補1）
+            ("謎科目", "", "謎の新科目", "", "はい"),                    # 親が決まらない
+            ("備品", "消耗品費", "消耗品費", "パソコン周辺", ""),        # 新しい補助
+            ("備品2", "消耗品費", "消耗品費", "既存補助", ""),           # 既存の補助
+            ("勝手な科目", "外注費", "許可なし科目", "", ""),            # 許可なし → 載せない
+        ])
+        draft = reg.draft_plan_from_sheet(sheet, before)
+        self.assertEqual([("8461", "車両関係費"), ("", "謎の新科目")], [(a.parent_code, a.name) for a in draft.accounts])
+        self.assertEqual([("8621", "0002", "パソコン周辺")], [(s.parent_code, s.saved_code, s.name) for s in draft.subaccounts])
+        self.assertEqual(1, len(draft.problems))
+        self.assertIn("親にする科目が決まりません", draft.problems[0])
+        rendered = draft.render()
+        self.assertTrue(rendered.startswith("種類,親科目コード,親科目名,名前,略名称,補助コード\r\n"))
+        self.assertIn("補助,8621,消耗品費,パソコン周辺,,2", rendered)
