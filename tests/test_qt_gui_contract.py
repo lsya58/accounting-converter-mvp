@@ -91,6 +91,7 @@ class QtGuiContractTests(unittest.TestCase):
         self.assertIn("ui\\app.py", script)
         self.assertIn("--collect-all", script)
         self.assertIn('"--collect-all", "pypdf"', script)
+        self.assertNotIn('"--collect-all", "PySide6"', script)  # PyInstaller's hooks collect only what is used
         self.assertIn("from pypdf import PdfReader", script)
         self.assertIn("TkFallback", script)
 

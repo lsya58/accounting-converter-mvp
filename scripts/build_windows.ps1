@@ -32,10 +32,12 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[build]"
 python -c "from pypdf import PdfReader; import pypdf; print('pypdf dependency check:', pypdf.__version__)"
 $EntryPoint = "src\accounting_converter\ui_qt\app.py"
-$QtArguments = @("--collect-all", "PySide6", "--collect-all", "pypdf")
+# PySide6 is collected by PyInstaller's own hooks (only the Qt modules the app imports, plus the platform
+# plugins). "--collect-all PySide6" would also bundle QtWebEngine, Qt3D, QML etc. (several hundred MB), and
+# their "private" QML folders make verify_trial_package.ps1 stop. pypdf is imported lazily, so collect it.
+$QtArguments = @("--collect-all", "pypdf")
 if ($TkFallback) {
   $EntryPoint = "src\accounting_converter\ui\app.py"
-  $QtArguments = @()
 }
 
 python -m PyInstaller `
