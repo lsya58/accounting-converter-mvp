@@ -35,6 +35,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import journal_conversion as jc
 from accounting_converter.application.freee_target import AccountSheetError
 
@@ -52,6 +53,11 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         first_number=getattr(args, "first_number", 1),
         yayoi_accounting=args.yayoi_accounting,
         probe=getattr(args, "probe_unverified_target", False),
+        format_fixes=frozenset(
+            fix for fix, flag in ((ff.FIX_NEWLINES, "fix_description_newlines"),
+                                  (ff.FIX_TRUNCATE, "truncate_long_descriptions"))
+            if getattr(args, flag, False)
+        ),
     )
 
 
@@ -132,6 +138,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="実機で未確認の変換先（弥生）を、検証用データへの取込確認のために出力する",
     )
     convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
+    convert.add_argument(
+        "--fix-description-newlines", action="store_true",
+        help="摘要の改行を空白1つにする（元の摘要は「_摘要を直した行.csv」に残す）")
+    convert.add_argument(
+        "--truncate-long-descriptions", action="store_true",
+        help="変換先の上限を超える摘要を上限で切る（元の摘要は「_摘要を直した行.csv」に残す）")
     convert.add_argument(
         "--ready-only", action="store_true",
         help="止まった仕訳があっても、変換できる仕訳だけを出力する（止まった仕訳の一覧を横に作る）")

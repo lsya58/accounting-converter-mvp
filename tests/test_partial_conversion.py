@@ -90,3 +90,75 @@ class PartialConversionTest(ToolCase):
                                    "--out", str(out), "--ready-only")
         self.assertEqual(1, code)
         self.assertFalse(out.exists())
+
+
+class FormatFixTest(ToolCase):
+    """摘要の長さ・改行は、利用者が選んだときだけ直す。金額・税には触れない。"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        rows = jdl_rows()
+        rows[1][23] = "長" * 250               # 仕訳2: MF の上限 200 文字を超える
+        self.source = self.dir / "jdl.csv"
+        self.source.write_bytes(jdl_text(rows))
+        accounts = self.accounts("現金", "消耗品費", "会議費", "売上高")
+        self.common = ("--from", "jdl", "--to", "mf", str(self.source), "--target-accounts", str(accounts),
+                       "--jdl-tax-method", "一括比例配分", "--mf-rounding", "切り捨て")
+        sheet = self.dir / "sheet.csv"
+        code, _, err = self.run_tool("sheet", *self.common, "--out", str(sheet))
+        self.assertEqual(0, code, err)
+        self.filled = self.fill(sheet, JDL_MAP)
+
+    def test_default_still_stops(self) -> None:
+        out = self.dir / "mf.csv"
+        code, report, _ = self.run_tool("convert", *self.common, "--sheet", str(self.filled), "--out", str(out))
+        self.assertEqual(1, code)
+        self.assertIn("200 文字", report)
+        self.assertFalse(out.exists())
+
+    def test_chosen_fix_converts_and_is_recorded_without_touching_amounts(self) -> None:
+        out = self.dir / "mf.csv"
+        code, report, err = self.run_tool(
+            "convert", *self.common, "--sheet", str(self.filled), "--out", str(out), "--truncate-long-descriptions")
+        self.assertEqual(0, code, report + err)
+        text = out.read_text(encoding="utf-8")
+        self.assertNotIn("長" * 201, text)
+        changes = list(csv.reader(io.StringIO(jc.changes_path(out).read_text(encoding="utf-8-sig"))))
+        self.assertEqual(2, len(changes))
+        self.assertEqual("長" * 250, changes[1][3])
+        self.assertEqual(200, len(changes[1][4]))
+        # 摘要がはじめから 200 文字だった場合の出力と、1文字も違わない（金額・税は同じ）
+        rows = jdl_rows()
+        rows[1][23] = "長" * 200
+        self.source.write_bytes(jdl_text(rows))
+        plain = self.dir / "plain.csv"
+        code, _, err = self.run_tool("convert", *self.common, "--sheet", str(self.filled), "--out", str(plain))
+        self.assertEqual(0, code, err)
+        self.assertEqual(plain.read_text(encoding="utf-8"), text)
+
+    def test_newlines_become_one_space_only_when_chosen(self) -> None:
+        from dataclasses import replace
+
+        from accounting_converter.application import format_fixes as ff
+        from accounting_converter.application.jdl_source import load_jdl_entries
+        from accounting_converter.domain.journal_rows import LINE_ROW_DESCRIPTION_KEY
+
+        entry = load_jdl_entries(self.source, tax_method="一括比例配分")[0]
+        lines = [replace(line, metadata={**line.metadata, LINE_ROW_DESCRIPTION_KEY: "架空\r\n文具"})
+                 for line in entry.lines]
+        entry = replace(entry, lines=lines)
+        same, none = ff.apply_format_fixes([entry], "freee", ())
+        self.assertIs(entry, same[0])
+        self.assertEqual((), none)
+        fixed, changes = ff.apply_format_fixes([entry], "freee", {ff.FIX_NEWLINES})
+        self.assertEqual({"架空 文具"}, {line.metadata[LINE_ROW_DESCRIPTION_KEY] for line in fixed[0].lines})
+        self.assertEqual([(line.amount, line.tax_info) for line in entry.lines],
+                         [(line.amount, line.tax_info) for line in fixed[0].lines])
+        self.assertEqual(1, len(changes))
+        with self.assertRaises(ValueError):
+            ff.apply_format_fixes([entry], "freee", {"amounts"})
+
+    def test_yayoi_truncation_counts_bytes(self) -> None:
+        from accounting_converter.application.format_fixes import _truncate
+        self.assertEqual("あ" * 32, _truncate("あ" * 40, 64, True))
+        self.assertEqual("a" + "あ" * 31, _truncate("a" + "あ" * 40, 64, True))

@@ -15,6 +15,7 @@ from typing import Collection, Sequence
 from accounting_converter.adapters.output.freee import generic_import as fg
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.adapters.output.yayoi import import_format as yif
+from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import freee_target as ft
 from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
@@ -59,6 +60,7 @@ class ConversionRequest:
     first_number: int = 1
     yayoi_accounting: str | None = None
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
+    format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,7 @@ class ConversionResult:
     stopped_csv: str = ""                   # 止まった仕訳の一覧（仕訳・理由・担当・次にやること）
     output_ids: tuple[str, ...] = ()        # 出力に入る仕訳の ID（次回の重複取込を防ぐ記録に使う）
     excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
+    format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
 
     @property
     def complete(self) -> bool:
@@ -112,6 +115,19 @@ def output_ids_path(output: Path) -> Path:
 
 def stopped_list_path(output: Path) -> Path:
     return output.with_name(output.stem + STOPPED_LIST_SUFFIX)
+
+
+CHANGES_SUFFIX = "_摘要を直した行.csv"
+
+
+def changes_path(output: Path) -> Path:
+    """利用者の選択で直した摘要の記録（元の摘要 → 直した摘要）."""
+    return output.with_name(output.stem + CHANGES_SUFFIX)
+
+
+def _write_changes(path: Path, result: "ConversionResult") -> None:
+    if result.format_changes:
+        changes_path(path).write_text("\ufeff" + ff.changes_csv(result.format_changes), encoding="utf-8", newline="")
 
 
 def read_output_ids(path: Path) -> frozenset[str]:
@@ -192,9 +208,10 @@ def write_output(path: Path, result: ConversionResult) -> None:
     if result.output_text is None:
         raise JournalConversionError("止まった仕訳があるため、取込用ファイルは作りません")
     ids = output_ids_path(path)
-    _refuse_existing(path, ids)
+    _refuse_existing(path, ids, *((changes_path(path),) if result.format_changes else ()))
     path.write_bytes(result.output_text.encode(result.encoding))
     ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
+    _write_changes(path, result)
 
 
 def write_partial(path: Path, result: ConversionResult) -> tuple[Path, Path]:
@@ -207,10 +224,11 @@ def write_partial(path: Path, result: ConversionResult) -> tuple[Path, Path]:
         raise JournalConversionError(
             "変換できる仕訳だけの出力はありません（すべて変換できるか、変換できる仕訳が0件です）")
     stopped, ids = stopped_list_path(path), output_ids_path(path)
-    _refuse_existing(path, stopped, ids)
+    _refuse_existing(path, stopped, ids, *((changes_path(path),) if result.format_changes else ()))
     path.write_bytes(result.partial_text.encode(result.encoding))
     stopped.write_text("\ufeff" + result.stopped_csv, encoding="utf-8", newline="")
     ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
+    _write_changes(path, result)
     return stopped, ids
 
 
@@ -279,6 +297,8 @@ def convert(
     )
     # 独自科目を既存の科目にまとめた行は、元の科目名を摘要の先頭に残す（シートで「はい」とした科目だけ）
     entries = with_source_account_notes(entries, ft.load_keep_names(sheet_text, target=label))
+    # 形式だけの理由（摘要の改行・長さ）は、利用者が選んだときだけ直す。金額・税・科目には触れない
+    entries, format_changes = ff.apply_format_fixes(entries, request.target, request.format_fixes)
     vendor = SOURCES[request.source][0]
     plans: Sequence
     if request.target == "freee":
@@ -314,12 +334,17 @@ def convert(
     extra = new_account_lines(new_accounts, request.target)
     if extra:
         report = report.rstrip("\n") + "\n\n" + extra
+    if format_changes:
+        kinds = "、".join(sorted({change.kind for change in format_changes}))
+        report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を {len(format_changes)} 行直しました（{kinds}）。"
+                  "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n")
     return ConversionResult(
         len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target],
         partial_text=partial,
         stopped_csv=stopped_list_csv(plans, label),
         output_ids=tuple(plan.entry_id for plan in ready_plans),
         excluded_already_output=excluded,
+        format_changes=format_changes,
     )
 
 

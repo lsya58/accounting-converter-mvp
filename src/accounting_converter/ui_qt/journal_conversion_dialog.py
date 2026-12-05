@@ -10,10 +10,11 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
+from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import journal_conversion as jc
 
 from . import components as ui
@@ -104,6 +105,20 @@ class JournalConversionDialog(QDialog):
         self.already_button.clicked.connect(self._choose_already)
         form.addRow("前回の出力（残りだけ変換するとき）", self._row(self.already_label, self.already_button))
         layout.addLayout(form)
+        fixes_note = ui.WrappingLabel(
+            "形式だけの理由で止まった摘要は、選んだときだけ直します（金額・税・科目は変えません。"
+            "元の摘要は出力と一緒に「_摘要を直した行.csv」に残します）。")
+        fixes_note.setObjectName("muted")
+        layout.addWidget(fixes_note)
+        self.fix_boxes: dict[str, QCheckBox] = {}
+        fixes_row = QHBoxLayout()
+        for fix, label in ff.FIX_LABELS.items():
+            box = QCheckBox(label)
+            box.setAccessibleName(label)
+            self.fix_boxes[fix] = box
+            fixes_row.addWidget(box)
+        fixes_row.addStretch(1)
+        layout.addLayout(fixes_row)
         self.hint = ui.WrappingLabel("")
         self.hint.setObjectName("muted")
         layout.addWidget(self.hint)
@@ -204,6 +219,7 @@ class JournalConversionDialog(QDialog):
             target_accounts=jc.read_account_list(self.accounts_path),
             jdl_tax_method=self.jdl_method_combo.currentData(),
             mf_rounding=self.mf_rounding_combo.currentData(),
+            format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
         )
 
     # ------------------------------------------------------------------ file choices (tests replace these)

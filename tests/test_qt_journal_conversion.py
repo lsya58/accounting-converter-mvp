@@ -163,6 +163,30 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("前回出力済みの2件は除きました", d.report.toPlainText())
         self.assertEqual(1, d.last_result.total)
 
+    def test_long_description_fix_only_when_ticked(self) -> None:
+        d = self.dialog
+        rows = jdl_rows()
+        rows[1][23] = "長" * 250
+        self.source.write_bytes(jdl_text(rows))
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "mf")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.select(d.mf_rounding_combo, "切り捨て")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        filled = self.fill(sheet, JDL_MAP)
+        self.opens = [filled]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        d.fix_boxes["truncate"].setChecked(True)
+        out = self.dir / "mf.csv"
+        self.opens, self.saves = [filled], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(jc.changes_path(out).exists())
+
     def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
         d = self.dialog
         rows = jdl_rows()
