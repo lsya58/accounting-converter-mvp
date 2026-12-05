@@ -30,6 +30,7 @@ def main() -> int:
     apply_light_theme(app)  # light palette even when Windows is in dark mode
     window = AccountingConverterMainWindow()
     window.show()
+    window.maybe_show_first_run_guide()  # 初回だけ。架空のサンプルへ誘導
     return app.exec()
 
 
