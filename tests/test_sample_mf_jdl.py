@@ -59,6 +59,37 @@ class SampleMfJdlTest(unittest.TestCase):
             self.assertEqual("", mapping.target_value)
             self.assertTrue(mapping.metadata["jdl_evidence_id"])
 
+    def test_next_month_names_only_the_new_account(self) -> None:
+        # 2か月目: 会社設定（前回の確定）はそのまま。新しく出た科目だけを名前で言う
+        import csv
+        import io
+
+        from accounting_converter.adapters.input.moneyforward import MONEYFORWARD_OBSERVED_HEADER
+        from accounting_converter.application.moneyforward_conversion_workflow import MoneyForwardConversionWorkflow
+        from accounting_converter.infrastructure.conversion_profile_store import ConversionProfileStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            session = sm.start_sample(folder)
+            sm.finish_sample(session)
+            store_dir = folder / "_サンプルの設定（架空）" / "会社設定"
+            profile_path = next(store_dir.rglob("*.json"))
+            profile = ConversionProfileStore(profile_path.parent).get(profile_path.stem)
+            rows = list(sm.SAMPLE_ROWS) + [sm._row("6", "2026/12/03", "新聞図書費", "課税仕入 10%", "現金", "対象外", 1650, "架空 書籍")]
+            buffer = io.StringIO(newline="")
+            writer = csv.writer(buffer, lineterminator="\n", quoting=csv.QUOTE_ALL)
+            writer.writerow(MONEYFORWARD_OBSERVED_HEADER)
+            writer.writerows(rows)
+            month2 = folder / "month2.csv"
+            month2.write_bytes(buffer.getvalue().encode("cp932"))
+            prepared = MoneyForwardConversionWorkflow().prepare(
+                input_path=month2, output_path=folder / "out2.csv", profile=profile, context=session.context,
+                company_setting_validated=True,
+            )
+            reasons = prepared.summary.blocking_reasons
+            self.assertIn("今月新しく出た科目 1 件: 新聞図書費（この科目の対応を確認してください）", reasons[0])
+            self.assertIn("前回の科目対応を 6 科目引き継ぎました。", reasons[0])
+
     def test_sample_refuses_a_folder_that_is_not_empty(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
