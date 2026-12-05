@@ -124,13 +124,14 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("まだ決まっていません", d.report.toPlainText())
         self.assertFalse(d.last_result.complete)
 
-        filled = self.fill(sheet, JDL_MAP)
+        filled = self.fill(sheet, {**JDL_MAP, "7312 会議費": "消耗品費"})  # 会議費は消耗品費にまとめる
         out = self.dir / "freee.csv"
         self.opens, self.saves = [filled], [out]
         self.click(d.convert_button)
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
         self.assertIn("手で入力せずに済んだ仕訳", d.message.text())
+        self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 1件", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
     def test_ready_only_save_then_the_rest(self) -> None:

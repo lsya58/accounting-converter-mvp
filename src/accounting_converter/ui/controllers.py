@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from accounting_converter.application.work_saved import FILE_NAME as WORK_LOG_FILE_NAME
-from accounting_converter.application.work_saved import WorkLog, record_and_message
+from accounting_converter.application.work_saved import WorkLog, merged_count, record_and_message
 from accounting_converter.application.first_release_workflow import (
     FirstReleaseConversionWorkflow,
     FirstReleasePreparedConversion,
@@ -2078,7 +2078,15 @@ class AccountingConverterController:
             return ""
         recognition = self.state.file_recognition
         source = getattr(getattr(recognition, "format", None), "value", "") or "入力"
-        text = record_and_message(f"{source}→JDL", result.output_journal_count, log=self.work_log)
+        profile = getattr(getattr(self._prepared, "request", None), "conversion_profile", None)
+        mappings = getattr(profile, "account_mappings", None) or {}
+        merged = merged_count(
+            (source_value, mapping.target_value) for source_value, mapping in mappings.items()
+            if getattr(mapping.status, "value", mapping.status) == "USER_CONFIRMED"
+        )
+        text = record_and_message(
+            f"{source}→JDL", result.output_journal_count, log=self.work_log,
+            merged_accounts=merged, merged_scope="（この会社設定の合計）")
         return "\n" + text if text else ""
 
     def _resolved_selected_company_for_conversion(self):

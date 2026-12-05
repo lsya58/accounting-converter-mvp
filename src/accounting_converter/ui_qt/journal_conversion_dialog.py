@@ -6,6 +6,8 @@ application.journal_conversion を画面から使う。元ファイルは読む�
 """
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -409,8 +411,20 @@ class JournalConversionDialog(QDialog):
             self.client_combo.addItem(self.client_name)
         return f"\n顧問先「{self.client_name}」の科目対応を覚えました。次回は自動で引き継ぎ、新しく出た科目だけ確認すれば済みます。"
 
+    def _merged_accounts(self) -> int:
+        """今回のシートで、変換先の科目一覧にある「名前が違う科目」にまとめた科目の数（新しく作る科目は数えない）."""
+        if self.last_sheet_text is None or self.accounts_path is None:
+            return 0
+        try:
+            known = set(jc.read_account_list(self.accounts_path))
+        except (ValueError, OSError):
+            return 0
+        rows = list(csv.reader(io.StringIO(self.last_sheet_text.lstrip("\ufeff"))))[1:]
+        return ws.merged_count((row[0], row[9]) for row in rows if len(row) > 9 and row[9].strip() in known)
+
     def _work_saved(self, journals: int) -> str:
-        text = ws.record_and_message(f"{self.source}→{self.target}", journals, log=self.work_log)
+        text = ws.record_and_message(
+            f"{self.source}→{self.target}", journals, log=self.work_log, merged_accounts=self._merged_accounts())
         return "\n" + text if text else ""
 
     def _check(self) -> None:

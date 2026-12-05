@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -83,21 +84,40 @@ class WorkLog:
         return Totals(total, this_month, runs)
 
 
-def saved_message(journals: int, totals: Totals) -> str:
-    """変換が終わったときの1〜2行（会計の言葉だけ）."""
+def saved_message(journals: int, totals: Totals, merged_accounts: int = 0, merged_scope: str = "") -> str:
+    """変換が終わったときの数行（会計の言葉だけ）.
+
+    merged_accounts: 既存の科目にまとめ先を決めたため、変換先への科目登録をしなくて済んだ科目の数。
+    """
     if journals <= 0:
         return ""
     lines = [f"手で入力せずに済んだ仕訳: {journals:,}件（{_duration(journals)}の目安）"]
+    if merged_accounts > 0:
+        lines.append(f"まとめ先を決めて、科目の登録を省けた科目: {merged_accounts:,}件{merged_scope}")
     if totals.runs > 1:
         lines.append(
             f"今月の合計 {totals.this_month:,}件（{_duration(totals.this_month)}）・"
             f"これまでの合計 {totals.journals:,}件（{_duration(totals.journals)}）"
         )
-    lines.append(f"※ 時間は1仕訳{SECONDS_PER_JOURNAL}秒で計算した目安です。")
+    lines.append(f"※ 時間は1仕訳{SECONDS_PER_JOURNAL}秒で計算した控えめな目安です。")
     return "\n".join(lines)
 
 
-def record_and_message(route: str, journals: int, lines: int = 0, log: WorkLog | None = None) -> str:
+def merged_count(pairs) -> int:
+    """(元の科目名, まとめ先) の組のうち、名前が違う既存の科目にまとめたものの数（「7399 社長車両費」のコードは除いて比べる）."""
+    count = 0
+    for source, target in pairs:
+        source_name = re.sub(r"^\d+\s+", "", (source or "")).strip()
+        target_name = (target or "").strip()
+        if target_name and source_name and source_name != target_name:
+            count += 1
+    return count
+
+
+def record_and_message(
+    route: str, journals: int, lines: int = 0, log: WorkLog | None = None, *,
+    merged_accounts: int = 0, merged_scope: str = "",
+) -> str:
     """記録して、表示する文を返す。記録できなくても今回の件数だけは返す（変換結果には影響しない）."""
     log = log or WorkLog()
     try:
@@ -105,4 +125,4 @@ def record_and_message(route: str, journals: int, lines: int = 0, log: WorkLog |
         totals = log.totals()
     except OSError:
         totals = Totals(journals, journals, 1)
-    return saved_message(journals, totals)
+    return saved_message(journals, totals, merged_accounts, merged_scope)

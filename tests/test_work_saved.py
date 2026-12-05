@@ -29,10 +29,18 @@ class WorkSavedTest(unittest.TestCase):
         first = ws.saved_message(120, ws.Totals(120, 120, 1))
         self.assertIn("手で入力せずに済んだ仕訳: 120件（約60分の目安）", first)
         self.assertNotIn("これまでの合計", first)
-        self.assertIn("1仕訳30秒で計算した目安", first)
+        self.assertIn("1仕訳30秒で計算した控えめな目安", first)
         later = ws.saved_message(10, ws.Totals(1000, 250, 5))
         self.assertIn("これまでの合計 1,000件（約8.3時間）", later)
         self.assertEqual("", ws.saved_message(0, ws.Totals(0, 0, 0)))
+
+    def test_merged_accounts_line(self) -> None:
+        self.assertEqual(2, ws.merged_count([
+            ("7399 社長車両費", "車両費"), ("7311 消耗品費", "消耗品費"), ("社長交際費", "交際費"), ("1111 現金", ""),
+        ]))
+        text = ws.saved_message(5, ws.Totals(5, 5, 1), 2, "（この会社設定の合計）")
+        self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 2件（この会社設定の合計）", text)
+        self.assertNotIn("省けた科目", ws.saved_message(5, ws.Totals(5, 5, 1)))
 
     def test_broken_rows_are_skipped_and_a_failed_write_still_reports(self) -> None:
         self.log.record("MF→JDL", 5, today=date(2026, 12, 1))
