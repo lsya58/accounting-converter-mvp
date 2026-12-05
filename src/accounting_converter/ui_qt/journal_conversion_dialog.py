@@ -38,6 +38,7 @@ class JournalConversionDialog(QDialog):
         self.setAccessibleName(TITLE)
         self.source_path: Path | None = None
         self.accounts_path: Path | None = None
+        self.previous_path: Path | None = None
         self.last_result: jc.ConversionResult | None = None
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -88,6 +89,12 @@ class JournalConversionDialog(QDialog):
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
+        self.previous_label = QLabel("なし（初回）")
+        self.previous_button = ui.make_button(
+            "前回の確定シートを選ぶ…",
+            description="同じ顧問先で前に確定した科目対応シートを選ぶと、確定済みの科目を引き継ぎます（任意）")
+        self.previous_button.clicked.connect(self._choose_previous)
+        form.addRow("前回の確定シート（任意）", self._row(self.previous_label, self.previous_button))
         layout.addLayout(form)
         self.hint = ui.WrappingLabel("")
         self.hint.setObjectName("muted")
@@ -204,6 +211,12 @@ class JournalConversionDialog(QDialog):
             self.source_label.setText(path.name)
             self._refresh()
 
+    def _choose_previous(self) -> None:
+        path = self.ask_open("同じ顧問先の前回の確定シートを選択", "CSV (*.csv);;All files (*)")
+        if path is not None:
+            self.previous_path = path
+            self.previous_label.setText(path.name)
+
     def _choose_accounts(self) -> None:
         path = self.ask_open("変換先の科目一覧を選択", "テキスト (*.txt *.csv);;All files (*)")
         if path is not None:
@@ -216,7 +229,8 @@ class JournalConversionDialog(QDialog):
         self.message.clear_message()
         try:
             request = self.request()
-            text = jc.build_sheet(request)
+            previous = jc.read_text(self.previous_path) if self.previous_path is not None else None
+            text = jc.build_sheet(request, previous)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"確認シートを作れませんでした。ファイルは作っていません。\n{error}")
             return
@@ -228,10 +242,11 @@ class JournalConversionDialog(QDialog):
         except (OSError, FileExistsError) as error:
             self.message.show_message("error", f"保存できませんでした: {error}")
             return
-        rows = text.count("\r\n") - 1
+        summary = jc.summarize_sheet(text)
+        carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if self.previous_path is not None else ""
         self.message.show_message(
             "success",
-            f"確認シートを保存しました: {path.name}（{rows} 科目）\n"
+            f"確認シートを保存しました: {path.name}（{summary.accounts} 科目{carried}、確認が要る {summary.to_confirm} 科目）\n"
             "Excel で開き「確定する科目」を記入して保存してから、② で変換してください。候補は提案で、確定ではありません。",
         )
 
