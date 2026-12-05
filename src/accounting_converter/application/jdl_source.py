@@ -10,6 +10,8 @@ JDL の会社が個別対応方式の場合、「仕　入」の意味（課税�
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import replace
 from pathlib import Path
 
@@ -94,11 +96,60 @@ def load_jdl_entries(path: Path, *, tax_method: str) -> list[JournalEntry]:
             f"（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）。個別対応方式は、仕入の用途が税区分から決まらないため未対応です。"
         )
     try:
-        parsed = JdlMigrationParser().parse_path(path)
+        parsed = _parse(path)
     except JdlMigrationParseError as error:
         raise JdlSourceError(
             f"JDL ファイルを最後まで読めませんでした（{error}）。一部だけの変換はしません。"
             "JDL の仕訳データを30列のCSV（Shift_JIS）で出力し直してください。"
             "決算整理（13月）の仕訳を含むファイルにはまだ対応していません。"
         ) from error
+    _refuse_company_settings(parsed.entries)
     return [normalize_entry(entry) for entry in parsed.entries]
+
+
+def _parse(path: Path):
+    """JDL IBEX 出納帳 35.5 の実際の書き出しは、見出しの前に「// 会社コード 会社名…」「// 出力期間…」の
+    1列のコメント行と空行が付く（tests/evidence/coverage_jdl_pc3*、2026-12-06）。見出しより前のそうした行だけを
+    外してから、既存の読み取り（見出し・30列・フラグの検査はそのまま）に渡す."""
+    parser = JdlMigrationParser()
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("cp932", errors="strict")
+    except UnicodeDecodeError:
+        return parser.parse_path(path)  # 既存の読み取りに理由を言わせる
+    lines = text.split("\r\n")
+    header = ",".join(parser.spec.column_names)
+    if header not in lines:
+        return parser.parse_path(path)
+    head = lines[: lines.index(header)]
+    if head and all(line == "" or (line.startswith("//") and "," not in line) for line in head):
+        if b"\n" in raw.replace(b"\r\n", b""):
+            return parser.parse_path(path)  # CRLF 以外の改行: 既存の読み取りで止める
+        return parser.parse_text("\r\n".join(lines[len(head):]), file_name=path.name)
+    return parser.parse_path(path)
+
+
+_SIMPLIFIED_SALES = re.compile(r"売[一二三四五六]種")
+
+
+def _refuse_company_settings(entries) -> None:
+    """ファイルから分かる会社設定が、この変換の前提（原則課税・税抜経理）と違えば全体を止める.
+
+    JDL の実機（tests/evidence/coverage_jdl_pc3_settings、2026-12-06）: 簡易課税の会社は売上の課区が「売一種」〜「売六種」、
+    税込経理の会社は課税の行の税入力方法が空欄・消費税 0 で書き出される。申告された控除方式と矛盾するため、
+    仕入の行だけ通すこともしない。
+    """
+    for entry in entries:
+        for line in entry.lines:
+            meta = line.tax_info.metadata if line.tax_info is not None else {}
+            scope = meta.get("jdl_tax_scope", "") or ""
+            if _SIMPLIFIED_SALES.fullmatch(scope):
+                raise JdlSourceError(
+                    f"このファイルは簡易課税の会社の書き出しです（売上の課区「{scope}」）。"
+                    "簡易課税の会社からの変換にはまだ対応していません。一部だけの変換もしません。"
+                )
+            if scope in ("仕　入", "売　上") and not (meta.get("jdl_tax_input_method") or ""):
+                raise JdlSourceError(
+                    "このファイルは税込経理の会社の書き出しです（課税の行の税入力方法が空欄で、消費税額がありません）。"
+                    "税込経理の会社からの変換にはまだ対応していません（税額を計算で作らないため）。一部だけの変換もしません。"
+                )

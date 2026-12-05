@@ -121,6 +121,23 @@ class JdlSourceTest(ToolCase):
         with self.assertRaisesRegex(JdlSourceError, "取引科目"):
             load_jdl_entries(self.source(rows), tax_method="一括比例配分")
 
+    def test_real_export_preamble_is_read(self) -> None:
+        """JDL 35.5 の書き出しは見出しの前に1列のコメント行と空行が付く（coverage_jdl_pc3*、2026-12-06）."""
+        path = self.dir / "jdl_export.csv"
+        preamble = "// 0002 架空会社 令和 9年 3月31日決算\r\n// 出力期間 ： 20260401 ～ 20270331 \r\n\r\n".encode("cp932")
+        path.write_bytes(preamble + jdl_text(jdl_rows()))
+        self.assertEqual(3, len(load_jdl_entries(path, tax_method="一括比例配分")))
+
+    def test_simplified_and_tax_inclusive_company_files_stop_whole(self) -> None:
+        rows = jdl_rows()
+        rows[1][18] = "売五種"  # 簡易課税の会社の売上の課区（0004 の実機の書き出し）
+        with self.assertRaisesRegex(JdlSourceError, "簡易課税"):
+            load_jdl_entries(self.source(rows), tax_method="一括比例配分")
+        rows = jdl_rows()
+        rows[0][10], rows[0][12] = "", "0"  # 税込経理の会社: 税入力方法が空欄・消費税 0（0003）
+        with self.assertRaisesRegex(JdlSourceError, "税込経理"):
+            load_jdl_entries(self.source(rows), tax_method="一括比例配分")
+
     def test_jdl_to_freee_round(self) -> None:
         source = self.source(jdl_rows())
         accounts = self.accounts("現金", "消耗品費", "会議費", "売上高")
