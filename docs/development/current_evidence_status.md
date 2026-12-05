@@ -159,6 +159,7 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C1-001` | freee E5C C1: 同じ事業所（税抜経理・一括比例）で7仕訳を登録し、新CSV・旧CSV（各Shift_JIS/UTF-8）・JDL・弥生・ミロク形式の7本を出力（2026-12-01〜12-07）。3行以上の複合、10%と8%（軽）の混在（消費税の行が税区分ごとに2行）、端数、輸出売上、外税（取引の登録）、控除行のある取引を観測。振替伝票のマイナス・0円行は登録不可。解析器へ登録済み（spec §13。E5C-02・07b の配置は未登録のまま停止）。freee側の観測のみ、JDL実機なし |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C2-001` | freee E5C C2: 課税方式を個別対応方式に変更後、3仕訳（課対仕入10%・共対仕入10%・非対仕入10%）を登録し5形式を出力（2026-12-08〜12-10）。解析器へ登録済み（spec §13）。freee側の観測のみ、JDL実機なし |
 | `EVID-JDL-FREEE-TARGET-ROUNDTRIP-20261205-T3-001` | JDL→freee（`tools/convert_journals.py`）の出力を freee テスト事業所に取込み・読み戻し、4仕訳5行が一致（[README](../../tests/evidence/jdl_to_freee_t3/README.md)）。JDL側は30列仕様どおりの合成CSV（JDL実機なし）。変換先 freee の Evidence で、JDL target の Evidence ではない |
+| `EVID-MF-TARGET-WRITER-IMPORT-20261205-T2-001` | JDL→MF（`tools/convert_journals.py`、端数 切り捨て）の出力を MF テスト事業所に取込み、仕訳4件5行と、消費税集計の増分（MF が計算した税額）が元の税額と一致（[README](../../tests/evidence/mf_target_writer_t2/README.md)）。JDL側は合成CSV（JDL実機なし）。変換先 MF の Evidence |
 | `EVID-MF-JDL-35-5-REAL-482-FY2026-05-FULL-ROUNDTRIP-001` | 実データFY2026-05の378件 full real round-trip（0878） |
 
 ## 482-journal dataset（判定の根拠）

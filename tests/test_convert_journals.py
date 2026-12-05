@@ -194,6 +194,22 @@ class JdlToFreeeEvidenceTest(ToolCase):
         self.assertEqual((EVIDENCE / "freee_output_utf8.csv").read_bytes(), out.read_bytes())
 
 
+MF_EVIDENCE = Path(__file__).resolve().parent / "evidence" / "mf_target_writer_t2"
+
+
+class JdlToMfEvidenceTest(ToolCase):
+    def test_evidence_output_is_reproduced_byte_for_byte(self) -> None:
+        out = self.dir / "out.csv"
+        code, report, err = self.run_tool(
+            "convert", "--from", "jdl", "--to", "mf", str(MF_EVIDENCE / "jdl_source_cp932.csv"),
+            "--target-accounts", str(MF_EVIDENCE / "mf_accounts.txt"), "--jdl-tax-method", "一括比例配分",
+            "--sheet", str(MF_EVIDENCE / "account_sheet_filled.csv"), "--out", str(out),
+            "--first-number", "9401", "--mf-rounding", "切り捨て",
+        )
+        self.assertEqual(0, code, report + err)
+        self.assertEqual((MF_EVIDENCE / "mf_output_utf8.csv").read_bytes(), out.read_bytes())
+
+
 class MfTargetTest(ToolCase):
     def test_mf_tax_gate(self) -> None:
         self.assertEqual(99, mfi.mf_computed_tax(1099, "10", "切り捨て"))

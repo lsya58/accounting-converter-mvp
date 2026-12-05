@@ -94,7 +94,7 @@ AI が自分で解消できるもの: 3（調査・Probe 生成・出力アダ�
 | 方向 | 状態 | 根拠 |
 |---|---|---|
 | JDL → freee | 試行版。ツール出力を freee テスト事業所に取込み、4仕訳5行が一致 | `tests/evidence/jdl_to_freee_t3/` |
-| 弥生 → MF、JDL → MF | 試作（`adapters/output/moneyforward/journal_import.py`）。MF が税額を再計算するため、元の税額と MF の計算（切り捨て）が一致する行だけ通す | `tests/evidence/mf_target_import_t1/` |
+| 弥生 → MF、JDL → MF | 試行版（`adapters/output/moneyforward/journal_import.py`）。MF が税額を再計算するため、元の税額と MF の計算（切り捨て）が一致する行だけ通す。JDL→MF の出力を MF テスト事業所に取込み、仕訳と MF の税額が一致 | `tests/evidence/mf_target_writer_t2/` |
 | MF → freee | 止める（MF エクスポートに税額なし） | `freee_target_import_t1` O5 |
 
 `domain/canonical_tax.py` に JDL の税表現（課区｜税区｜税入力方法、一括比例の会社で実機往復済みの4つ）を追加した。
