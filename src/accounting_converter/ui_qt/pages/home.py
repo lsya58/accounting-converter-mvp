@@ -17,6 +17,7 @@ class HomePage(QWidget):
     navigate = Signal(str)
     refresh_requested = Signal()
     sample_requested = Signal()
+    sample_mf_jdl_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -41,8 +42,15 @@ class HomePage(QWidget):
         ], bullet=False)
         layout.addWidget(self.first_run_card)
         sample_row = QHBoxLayout()
+        # 1つ目: いちばん多い使い方（顧問先の MF → 事務所の JDL）。2つ目: JDL → freee
+        self.sample_mf_jdl_button = ui.make_button(
+            "サンプルで最後まで試す（架空データ・MF→JDL）", "primary",
+            description="架空の顧問先の MF の仕訳を、事務所の JDL の取込用ファイルにするまでを試します。"
+                        "JDL にない科目の扱い（まとめる／追加する）も見られます。ファイルは一時フォルダにだけ作ります")
+        self.sample_mf_jdl_button.clicked.connect(lambda _checked=False: self.sample_mf_jdl_requested.emit())
+        sample_row.addWidget(self.sample_mf_jdl_button)
         self.sample_button = ui.make_button(
-            "サンプルで最後まで試す（架空データ・JDL→freee）", "primary",
+            "サンプルで最後まで試す（架空データ・JDL→freee）", "secondary",
             description="架空の顧問先の仕訳を、事務所の freee の取込用ファイルにするまでを一度に行います。"
                         "ファイルは一時フォルダにだけ作ります")
         self.sample_button.clicked.connect(lambda _checked=False: self.sample_requested.emit())

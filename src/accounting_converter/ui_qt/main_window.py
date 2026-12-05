@@ -88,6 +88,7 @@ from .file_dialogs import choose_new_file
 from .roundtrip_card import RoundTripCard
 from .freee_trial_dialog import FreeeTrialDiagnosisDialog
 from .jdl_account_registration_dialog import JdlAccountRegistrationDialog
+from .sample_mf_jdl_dialog import SampleMfJdlDialog
 from .journal_conversion_dialog import JournalConversionDialog
 from .navigation import NavigationRail
 from .pages import scroll_page
@@ -241,6 +242,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.home_page = HomePage()
         self.home_page.navigate.connect(self.show_page)
         self.home_page.sample_requested.connect(self.open_sample_conversion)
+        self.home_page.sample_mf_jdl_requested.connect(self.open_sample_mf_jdl)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -685,6 +687,11 @@ class AccountingConverterMainWindow(QMainWindow):
         self.journal_conversion_dialog = JournalConversionDialog(self)
         self.journal_conversion_dialog.run_sample()
         self.journal_conversion_dialog.exec()
+
+    def open_sample_mf_jdl(self) -> None:
+        """架空のサンプルで、MF→JDL の流れ（JDL にない科目の扱いを含む）を見せる（お手元のデータには触れない）."""
+        self.sample_mf_jdl_dialog = SampleMfJdlDialog(self)
+        self.sample_mf_jdl_dialog.exec()
 
     def open_jdl_account_registration(self) -> None:
         self.jdl_account_registration_dialog = JdlAccountRegistrationDialog(self)
