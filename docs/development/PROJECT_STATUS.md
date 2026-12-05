@@ -160,7 +160,7 @@
 | **64行設定: 限界・数え方** | ✅ 2026-11-08 | `...-VOUCHER-ROW-LIMIT-64-001` | private `row64_probe_20261108`、campaign 第20.5章 |
 | **64行設定: 17〜64行の形25種類＋ROWS64＋INV＋REL** | ✅ 30ケース | `...-GAP-L64-*-SYNTHETIC-ROUNDTRIP-001` | 同上 |
 | **64行設定: 補助コード+名称（4件）** | ✅ | `...-64-CARRY-SUBACCOUNT-001` | 同上 |
-| MF 482件 FY2026-05 全件往復 | ✅（FY2027-05は未） | `EVID-MF-JDL-35-5-REAL-482-FY2026-05-FULL-ROUNDTRIP-001` | current_evidence_status.md |
+| MF 482件 FY2026-05 全件往復 | ✅（FY2027-05も2026-12-05 PASS: `EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`） | `EVID-MF-JDL-35-5-REAL-482-FY2026-05-FULL-ROUNDTRIP-001` | current_evidence_status.md |
 | 弥生ACT 80件全件往復 | ✅ | `EVID-YAYOI-JDL-35-5-COMPANYB-202603-FULL-ROUNDTRIP-001` | 同上 |
 
 ### 64行設定の実機結果（2026-11-08、Probe日 2026-06-14）
@@ -177,7 +177,7 @@
 | 64行設定の17〜64行で未観測の形 | BLOCK（観測した形だけ通す） | 新しい形が出たときだけ追加Probe |
 | 中間決算（仕訳3605） | JDL実機でしか確認できない | `interim_closing_probe_20261108/` の画面調査 |
 | 仕訳425の複数課税行・端数（15行超の形） | SYSTEM_EVIDENCE 4種 | 控除不可と併せて判断 |
-| FY2027-05のMF実機往復（MF 104仕訳） | 未実施 | current_evidence_status.md の手順 |
+| FY2027-05のMF実機往復（MF 104仕訳） | ✅ 2026-12-05 PASS | current_evidence_status.md の手順 |
 | Import件数（第5回） | 未記録 | 記録があれば `import_results_20260614.json` に追記 |
 
 ## 5. 未承認の条件（Human／税理士）

@@ -57,6 +57,14 @@ RECORDED_ROUNDTRIPS = (
         reexport_sha256="d8b5014194978970ee2a1d0c7172222baaaed55e43688d73a537f0a57a0c17df",
         verdict="PASS", journals=378, physical_rows=479,
         reference="docs/development/jdl_real_evidence_log.md"),
+    RecordedRoundTrip(
+        evidence_id="EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001", recorded_on="2026-12-05",
+        period_end="2027-05-31",
+        source_sha256="f056c8d7781ab6743ac8a82fd3785a5c603a4a9d8d40984c618deef3241687ea",
+        candidate_sha256="090f3633f5fa153f1ef2daf6f0fc9890588285ca0ec7543d8789b0187ec794fb",
+        reexport_sha256="2cfcc0efac90b68881dea70b4015ae9a0ddedc51882037e4c2a4725fe4d51f98",
+        verdict="PASS", journals=104, physical_rows=160,
+        reference="docs/development/jdl_real_evidence_log.md"),
 )
 
 

@@ -160,6 +160,10 @@ def checklist_text(work: Path, candidate: Path, expected: Expected) -> str:
 
 def prepare(candidate: Path, work: Path, expected: Expected = FY2027) -> dict:
     _require_private(work)
+    if not Path(candidate).is_file():
+        raise PackError(
+            f"取込用の正式CSVが見つかりません: {candidate}。既にあるファイルを --candidate で指定するか、"
+            "tools/mf_formal_output_by_period で作り直してください（手順書の「1. 準備コマンド」）")
     facts = inspect(candidate)
     problems = static_problems(facts, expected)
     if problems:
@@ -249,13 +253,15 @@ def verify(work: Path, reexport: Path, expected: Expected = FY2027, *, now: date
     _require_private(work)
     candidate = work / IMPORT_NAME
     if not candidate.is_file():
-        raise PackError("run prepare first: the import file is not in the work folder")
+        raise PackError("作業フォルダに取込用ファイルがありません。先に prepare を実行してください")
+    if not Path(reexport).is_file():
+        raise PackError(f"再Exportしたファイルが見つかりません: {reexport}")
     candidate_facts = inspect(candidate)
     problems = static_problems(candidate_facts, expected)
     reexport_facts = inspect(reexport)
     comparison = e2e.compare(candidate, reexport)
     problems += acceptance_problems(comparison, reexport_facts, expected)
-    record = json.loads((work / RECORD_NAME).read_text(encoding="utf-8"))
+    record = json.loads((work / RECORD_NAME).read_text(encoding="utf-8-sig"))
     record_problems = _record_problems(record, work)
     normalizations = comparison["classification_counts"].get("EXPECTED_JDL_CANONICAL_NORMALIZATION", 0)
     verdict = "FAIL" if problems else ("PASS_RECORD_INCOMPLETE" if record_problems else "PASS")
@@ -422,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                              "unexplained_differences": result["comparison"]["unexplained_differences"],
                              "canonical_normalizations": result["canonical_normalizations"]}
             if args.apply_docs and result["verdict"] == "PASS":
-                record = json.loads((args.work / RECORD_NAME).read_text(encoding="utf-8"))
+                record = json.loads((args.work / RECORD_NAME).read_text(encoding="utf-8-sig"))
                 out["updated"] = apply_docs(_repo_root(), result, record)
             elif args.apply_docs:
                 out["updated"] = []

@@ -8,7 +8,6 @@ from __future__ import annotations
 from tests import _appdata_guard  # noqa: F401
 
 import json
-import shutil
 import tempfile
 import unittest
 from dataclasses import replace
@@ -20,6 +19,17 @@ from tests.test_mf_roundtrip_review import Env, sha
 REPO = Path(__file__).resolve().parents[1]
 DOCS = ("tests/evidence/e2e/mf_482_full_roundtrip/README.md", "docs/development/jdl_real_evidence_log.md",
         "docs/development/current_evidence_status.md")
+
+
+def pending_docs() -> dict[str, str]:
+    """Minimal copies of the three documents in their pre-PASS shape (the real ones are recorded now)."""
+    return {
+        DOCS[0]: "# MF 482 full real round-trip\n\n## FY2026-05 (378 journals): `" + pack.FY2026_EVIDENCE_ID
+                 + "`\n\nStatus: VERIFIED.\n\n" + pack.README_FY2027_HEADING + "\n\nStatus: PENDING.\n",
+        DOCS[1]: "# JDL実機検証履歴\n\n| a | b |\n| --- | --- |\n" + pack.FY2026_LOG_ANCHOR + " | x | NO |\n| 次 | NO |\n",
+        DOCS[2]: "# Current Evidence Status\n\n最終更新: 2026-12-05（前の更新）\n前回: 2026-11-22（さらに前）\n\n"
+                 + pack.STATUS_FY2027_PENDING + "\n" + pack.STATUS_FULL_PENDING + "\n",
+    }
 
 
 class PackTest(unittest.TestCase):
@@ -40,25 +50,40 @@ class PackTest(unittest.TestCase):
         return self.work
 
     def fill_record(self, **override):
-        record = json.loads((self.work / pack.RECORD_NAME).read_text(encoding="utf-8"))
+        record = json.loads((self.work / pack.RECORD_NAME).read_text(encoding="utf-8-sig"))
         record.update({"jdl_company_code": "9999", "operation_date": "2026-12-10",
                        "reexport_file_name": "reexport.csv", "jdl_period_label": "令和9年5月期"})
         record["checkpoints"] = {key: True for key in pack.CHECKPOINTS}
         record.update(override)
-        (self.work / pack.RECORD_NAME).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        # PowerShell 5 Set-Content -Encoding UTF8 writes a BOM; the record must still be read.
+        (self.work / pack.RECORD_NAME).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8-sig")
         return record
 
     def test_constants_match_the_canonical_status(self):
         status = (REPO / "docs/development/current_evidence_status.md").read_text(encoding="utf-8")
         self.assertIn("104 journals / 160 rows、2026-06-01〜2026-10-30、借方=貸方=4,053,397", status)
-        self.assertIn(pack.STATUS_FY2027_PENDING, status)
-        self.assertIn(pack.STATUS_FULL_PENDING, status)
-        log = (REPO / "docs/development/jdl_real_evidence_log.md").read_text(encoding="utf-8")
-        self.assertEqual(sum(line.startswith(pack.FY2026_LOG_ANCHOR) for line in log.split("\n")), 1)
+        # Recorded on 2026-12-05 (real round trip PASS): the pending rows are gone, the Evidence is written once.
+        self.assertNotIn(pack.STATUS_FY2027_PENDING, status)
+        self.assertNotIn(pack.STATUS_FULL_PENDING, status)
+        self.assertEqual(status.count(f"| FY2027-05 real JDL round-trip | **VERIFIED**（`{pack.EVIDENCE_ID}`"), 1)
+        self.assertIn("| Full 482 real E2E | **FULL 482 REAL E2E COMPLETE**", status)
+        log = (REPO / "docs/development/jdl_real_evidence_log.md").read_text(encoding="utf-8").split("\n")
+        anchor = [i for i, line in enumerate(log) if line.startswith(pack.FY2026_LOG_ANCHOR)]
+        self.assertEqual(len(anchor), 1)
+        self.assertIn(pack.EVIDENCE_ID, log[anchor[0] + 1])
         readme = (REPO / DOCS[0]).read_text(encoding="utf-8")
-        self.assertIn(pack.README_FY2027_HEADING, readme)
+        self.assertIn(f"## FY2027-05 (104 journals): `{pack.EVIDENCE_ID}`", readme)
+        self.assertNotIn("PENDING", readme)
         self.assertIn(pack.FY2027.candidate_sha256, (REPO / "tests/test_mf_roundtrip_review.py").read_text(
             encoding="utf-8"))
+
+    def test_missing_files_give_a_japanese_message_not_a_traceback(self):
+        with self.assertRaisesRegex(pack.PackError, "正式CSVが見つかりません"):
+            pack.prepare(self.root / "none.csv", self.work, self.expected)
+        self.assertFalse(self.work.exists())
+        self.prepared()
+        with self.assertRaisesRegex(pack.PackError, "再Exportしたファイルが見つかりません"):
+            pack.verify(self.work, self.root / "none.csv", self.expected)
 
     def test_prepare_copies_the_exact_file_and_refuses_anything_else(self):
         self.prepared()
@@ -123,9 +148,9 @@ class PackTest(unittest.TestCase):
 
     def test_apply_docs_writes_only_after_pass_once_and_without_customer_values(self):
         repo = self.root / "repo"
-        for doc in DOCS:
+        for doc, text in pending_docs().items():                       # the documents as they were before the PASS
             (repo / doc).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(REPO / doc, repo / doc)
+            (repo / doc).write_text(text, encoding="utf-8")
         self.prepared()
         reexport = self.env.reexport(self.candidate)
         incomplete = pack.verify(self.work, reexport, self.expected)
@@ -139,7 +164,7 @@ class PackTest(unittest.TestCase):
         self.assertNotIn(pack.STATUS_FY2027_PENDING, status)
         self.assertTrue(status.split("\n")[2].startswith("最終更新: 2026-12-10（MF FY2027-05 実機往復 PASS"))
         previous = next(
-            line for line in (REPO / DOCS[2]).read_text(encoding="utf-8").split("\n") if line.startswith("最終更新: ")
+            line for line in pending_docs()[DOCS[2]].split("\n") if line.startswith("最終更新: ")
         )[len("最終更新: "):]
         self.assertTrue(status.split("\n")[3].startswith("前回: " + previous))
         log = (repo / DOCS[1]).read_text(encoding="utf-8").split("\n")
@@ -151,8 +176,6 @@ class PackTest(unittest.TestCase):
         self.assertNotIn("MF-JDL-SYNTHETIC", "".join((repo / d).read_text(encoding="utf-8") for d in DOCS))
         with self.assertRaises(pack.PackError):
             pack.apply_docs(repo, result, record, self.expected)
-        for doc in DOCS:                                              # the real documents are unchanged
-            self.assertIn("PENDING", (REPO / doc).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

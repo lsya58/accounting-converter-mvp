@@ -111,8 +111,8 @@ JDL の実機Evidenceは「JDL が受け取った literal・形・科目で何�
 
 - MF→JDL 実データの Evidence 取得フェーズは終了。新しい probe を作らない
 - 2026年5月期の Evidence と、実機操作 0873〜0878 と同じ scope を再取得・再依頼しない
-- 次の critical path は 2027年5月期の real round-trip だけ（正本の Remaining critical path）
-- それ以外の refactor・汎用化は、482件の full real acceptance の後
+- 2027年5月期の real round-trip は 2026-12-05 に PASS（`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`）。MF 482件は FULL 482 REAL E2E COMPLETE。同じ scope を再依頼しない
+- 482件の full real acceptance は完了。次の目標は正本（Current Evidence Status・PROJECT_STATUS.md §1）から引き直す
 
 作業開始時に必ず行うこと:
 
