@@ -85,7 +85,8 @@ class ClientMemory:
         path = self.path(client, source, target)
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
-        temporary.write_text("﻿" + sheet_text.lstrip("﻿"), encoding="utf-8")
+        # バイトで書く（Windows のテキストモードは \r\n を \r\r\n にしてしまう）
+        temporary.write_bytes(("\ufeff" + sheet_text.lstrip("\ufeff")).encode("utf-8"))
         if path.exists():
             os.replace(path, path.with_name(path.stem + ".前回.csv"))
         os.replace(temporary, path)

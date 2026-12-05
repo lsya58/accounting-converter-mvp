@@ -110,8 +110,12 @@ def check_requests(
     return problems
 
 
-def render_entry_guide(accounts: Sequence[AccountRequest], subaccounts: Sequence[SubaccountRequest]) -> str:
-    """JDL で入力する手順（担当者向け）。"""
+def render_entry_guide(
+    accounts: Sequence[AccountRequest], subaccounts: Sequence[SubaccountRequest], *, parent_is_suggestion: bool = False,
+) -> str:
+    """JDL で入力する手順（担当者向け）。
+
+    parent_is_suggestion: 親科目が人の決めたものではなく候補（名前の近さ）のとき。確定に見えないように書く。"""
     lines = [
         "JDL への科目・補助の追加手順（変換の前に行う準備）",
         "",
@@ -120,8 +124,15 @@ def render_entry_guide(accounts: Sequence[AccountRequest], subaccounts: Sequence
         "",
     ]
     for number, request in enumerate(accounts, start=1):
+        place = (
+            f"「{request.parent_code} {request.parent_name}」（親科目の候補。違う場合は変更してください）の行"
+            if request.parent_code and parent_is_suggestion
+            else f"「{request.parent_code} {request.parent_name}」の行"
+            if request.parent_code
+            else "追加したい場所（近い科目）の行（候補がないため、科目一覧を見て選んでください）"
+        )
         lines += [
-            f"科目 {number}. 基礎情報 → 科目設定・残高入力 で「{request.parent_code} {request.parent_name}」の行を選び、「科目追加」",
+            f"科目 {number}. 基礎情報 → 科目設定・残高入力 で{place}を選び、「科目追加」",
             f"    正式名称: {request.saved_name}",
             f"    略名称:   {request.saved_short_name}",
             "    そのほか（課区・税入力方法など）は親科目と同じ初期値のまま。違う場合は税理士に確認してから変更",

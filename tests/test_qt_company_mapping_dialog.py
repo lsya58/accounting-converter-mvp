@@ -293,3 +293,53 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class RegisterInJdlChoiceTests(unittest.TestCase):
+    """「まとめる」と「JDLに登録する」を同じ表で選べ、登録は保存せず手順書に載る."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _dialog(self):
+        from dataclasses import replace
+
+        from accounting_converter.application.mapping_candidates import MappingCandidate
+        from accounting_converter.ui_qt import main_window as mw
+
+        account = CompanyMappingUpdateItem(
+            key="ACCOUNT:社長車両費:", mapping_type="ACCOUNT", source_value="社長車両費",
+            parent_account=None, available_targets=("車両費", "消耗品費"),
+        )
+        account = replace(account, candidates=(MappingCandidate("8441", "車両費", "SIMILAR", "名前が似ている", 0.8),))
+        review = CompanyMappingUpdateReview(
+            company_setting_id="company-a", source_path=None, context_path=None,
+            items=(account,), logical_journal_count=0, tax_categories=(),
+        )
+        return mw, mw.CompanyMappingUpdateDialog(object(), review)
+
+    def test_register_choice_is_not_saved_and_goes_to_the_guide(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        mw, dialog = self._dialog()
+        combo, confirmed = dialog.account_controls["社長車両費"]
+        self.assertGreaterEqual(combo.findData(mw.REGISTER_SELECTION), 0)
+        self.assertIsNotNone(dialog.register_button)
+        self.assertFalse(dialog.register_button.isEnabled())
+        combo.setCurrentIndex(combo.findData(mw.REGISTER_SELECTION))
+        self.assertFalse(confirmed.isEnabled())       # 保存（確認）はできない
+        self.assertTrue(dialog.register_button.isEnabled())
+        text = dialog.registration_guide_text()
+        self.assertIn("「8441 車両費」（親科目の候補。違う場合は変更してください）の行を選び", text)
+        self.assertIn("正式名称: 社長車両費", text)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "手順書.txt"
+            dialog.ask_guide_path = lambda: path
+            dialog.register_button.click()
+            self.assertIn("正式名称: 社長車両費", path.read_text(encoding="utf-8-sig"))
+        combo.setCurrentIndex(combo.findData("車両費"))
+        self.assertTrue(confirmed.isEnabled())
+        self.assertFalse(dialog.register_button.isEnabled())
