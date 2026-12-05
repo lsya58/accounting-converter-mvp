@@ -121,6 +121,14 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 
 **2026-12-05 会社単位の許容（実装のみ。許容判断は未記録）**: 往復ごとの記録に加え、税理士が会社単位で一度だけ許容を記録できる経路を追加（`tools/jdl_description_trailing_space_company_policy.py` で記録し、`yayoi_roundtrip_check --company-policy` / `yayoi_migration_tracker final --company-policy` に渡す）。許容は会社ID・Evidenceのscope・**名前を挙げたEvidenceエントリとその空白の並び**に紐づき、後から追加したEvidenceは対象外（新しい判断が必要）。記録には記録者・税理士名・参照・日付・明示の確認フラグが必須で、自動では作られない。記録が無い、または内容が一致しない（他社・改ざん・範囲外）場合は従来どおり `NORMALIZATION_ACCEPTANCE_PENDING`。行単位の記録（`--record-out`）は往復ごとに従来どおり残す。Evidence・registry・正式READY・各判定は不変。
 
+## 網羅表（2026-12-05）
+
+MF・freee・JDL の論点ごとの取得状況（取れている／いま取れる／取れない）と、共通Probeセットでの取得計画は [evidence_coverage_matrix_20261205.md](evidence_coverage_matrix_20261205.md)。この文書の判定は変えていない。
+
+2026-12-05 夜: 共通Probeセットを freee（37仕訳）と MF（無料枠の上限で3仕訳のみ登録、残りは読み込み可否まで）に取り込んだ。結果は [evidence_collection_20261205_freee_mf.md](evidence_collection_20261205_freee_mf.md)。変換先 freee の税区分 5 つ（共対・非対・控80・控70・非課仕入）を実機確認済みにし、freee・MF への書き出しは摘要の改行で止めるようにした。MF→JDL・弥生→JDL・JDL の判定は変えていない。
+
+同日夜: freee の2つ目のテスト事業所（税込経理・簡易課税）でも同じプローブを確認した。税込経理でも明示した税額はそのまま 1 行に入り、簡易課税の事業所でも本則の税区分名が黙って受け付けられる（事業区分は運べない）。結果は [evidence_collection_20261205_freee_taxincl_simplified.md](evidence_collection_20261205_freee_taxincl_simplified.md)。判定は変えていない。
+
 ## Evidence policy
 
 - 最高水準は、実JDL Importと同期間re-exportのstrict semantic comparison
@@ -137,7 +145,7 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 | JDL→JDL | `VERIFIED_BY_REAL_IMPORT`, frozen | 1,158 journals / 1,271 rows。実Import PASS。会計判断reviewとbatch re-export strict comparisonは未完了 |
 | MF→JDL READY batch | `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT` | 13 journals / 14 rows、P01-P07、unexpected diff 0、silent loss 0 |
 | MF→JDL 482 dataset | 上の Canonical current state を参照 | FY2026-05 real round-trip VERIFIED、FY2027-05 PENDING |
-| freee→JDL | `DIAGNOSE_ONLY`（正式READY 0、JDL出力無効） | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。2026-12-05: 消費税の行は「本体の行に戻す」と決定（Reo）、`tools/convert_journals.py --from freee --to jdl` に**検証用（probe）**の経路と `check-jdl` を追加（JDL実機未確認、正式READYは0のまま）。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
+| freee→JDL | `DIAGNOSE_ONLY`（正式READY 0、JDL出力無効） | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。2026-12-05: 消費税の行は「本体の行に戻す」と決定（Reo）、`tools/convert_journals.py --from freee --to jdl` の経路と `check-jdl` を追加。2026-12-06: その出力（架空3仕訳）を JDL 0002 に取り込み再Exportが一致（`EVID-FREEE-JDL-TARGET-IMPORT-20261206-T2-001`）→ 変換ツールでは**試行版**。診断（freee_diagnosis）の正式READYは0のまま。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
 | 弥生→JDL | 会社B（インポート形式）は `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT`。会社A（仕訳日記帳 汎用形式）のformal routeは未検証 | 会社B 80仕訳の全件往復 PASS。会社Aは合成target 3D3C/4D4Cのみ実機往復PASS、Human mappingとsource→formal E2Eは未完了。上の弥生の節を参照 |
 
 ## Key Evidence IDs
@@ -162,6 +170,7 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261122-E5B2B-001` | freee E5B第2回 2B: 税抜経理でE5B-09・10を新規登録し4形式を出力（2仕訳、期間 2026-11-20〜11-21）。新CSVの消費税の行は2Aと同じ構造。旧CSVは消費税の行と通常の明細を区別できない。JDL形式は消費税の行が本体と同じ課区・税区、弥生形式は税込1行＋税額。freee側の観測のみ、JDL実機なし |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C1-001` | freee E5C C1: 同じ事業所（税抜経理・一括比例）で7仕訳を登録し、新CSV・旧CSV（各Shift_JIS/UTF-8）・JDL・弥生・ミロク形式の7本を出力（2026-12-01〜12-07）。3行以上の複合、10%と8%（軽）の混在（消費税の行が税区分ごとに2行）、端数、輸出売上、外税（取引の登録）、控除行のある取引を観測。振替伝票のマイナス・0円行は登録不可。解析器へ登録済み（spec §13。E5C-02・07b の配置は未登録のまま停止）。freee側の観測のみ、JDL実機なし |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261205-E5C2-001` | freee E5C C2: 課税方式を個別対応方式に変更後、3仕訳（課対仕入10%・共対仕入10%・非対仕入10%）を登録し5形式を出力（2026-12-08〜12-10）。解析器へ登録済み（spec §13）。freee側の観測のみ、JDL実機なし |
+| `EVID-FREEE-JDL-TARGET-IMPORT-20261206-T2-001` | freee（新CSV・税抜経理、合成3仕訳）→ JDL（`tools/convert_journals.py`、消費税の行は本体に戻す）の出力を JDL 0002（税抜・一括比例・切捨て）に取込み、再Exportを `check-jdl` で照合して一致（[README](../../tests/evidence/freee_to_jdl_t2/README.md)） |
 | `EVID-JDL-FREEE-TARGET-ROUNDTRIP-20261205-T3-001` | JDL→freee（`tools/convert_journals.py`）の出力を freee テスト事業所に取込み・読み戻し、4仕訳5行が一致（[README](../../tests/evidence/jdl_to_freee_t3/README.md)）。JDL側は30列仕様どおりの合成CSV（JDL実機なし）。変換先 freee の Evidence で、JDL target の Evidence ではない |
 | `EVID-MF-TARGET-WRITER-IMPORT-20261205-T2-001` | JDL→MF（`tools/convert_journals.py`、端数 切り捨て）の出力を MF テスト事業所に取込み、仕訳4件5行と、消費税集計の増分（MF が計算した税額）が元の税額と一致（[README](../../tests/evidence/mf_target_writer_t2/README.md)）。JDL側は合成CSV（JDL実機なし）。変換先 MF の Evidence |
 | `EVID-YAYOI-MF-TARGET-IMPORT-20261205-T3-001` | 弥生→MF（`tools/convert_journals.py`、端数 切り捨て）の出力を MF テスト事業所に取込み、取込直前・直後の消費税集計の差分で、MF の税額が弥生の税額と一致（3仕訳、[README](../../tests/evidence/yayoi_to_mf_t3/README.md)）。弥生側は合成ファイル |

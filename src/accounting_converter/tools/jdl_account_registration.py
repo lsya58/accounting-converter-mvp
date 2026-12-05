@@ -15,9 +15,7 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
-import io
 import sys
 from pathlib import Path
 
@@ -38,23 +36,7 @@ def _text(path: Path) -> str:
 
 
 def read_plan(path: Path) -> tuple[list[reg.AccountRequest], list[reg.SubaccountRequest]]:
-    rows = list(csv.reader(io.StringIO(_text(path))))
-    if not rows or tuple(cell.strip() for cell in rows[0]) != PLAN_HEADER:
-        raise ValueError("予定表の1行目は「" + ",".join(PLAN_HEADER) + "」にしてください")
-    accounts, subs = [], []
-    for number, row in enumerate(rows[1:], start=2):
-        if not any(cell.strip() for cell in row):
-            continue
-        if len(row) != len(PLAN_HEADER):
-            raise ValueError(f"予定表の{number}行目: 列の数が違います")
-        kind, parent_code, parent_name, name, short, sub_code = (cell.strip() for cell in row)
-        if kind == "科目":
-            accounts.append(reg.AccountRequest(parent_code, parent_name, name, short))
-        elif kind == "補助":
-            subs.append(reg.SubaccountRequest(parent_code, parent_name, sub_code, name))
-        else:
-            raise ValueError(f"予定表の{number}行目: 種類は「科目」か「補助」にしてください")
-    return accounts, subs
+    return reg.parse_plan(_text(path))
 
 
 def read_master(pdf: Path):

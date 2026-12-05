@@ -10,10 +10,14 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
     QVBoxLayout, QWidget,
 )
 
+from accounting_converter.application import client_memory as cm
+from accounting_converter.application import conversion_check as cc
+from accounting_converter.application import format_fixes as ff
+from accounting_converter.application import sample_data as sd
 from accounting_converter.application import journal_conversion as jc
 
 from . import components as ui
@@ -39,7 +43,11 @@ class JournalConversionDialog(QDialog):
         self.source_path: Path | None = None
         self.accounts_path: Path | None = None
         self.previous_path: Path | None = None
+        self.already_paths: list[Path] = []
         self.last_result: jc.ConversionResult | None = None
+        self.last_check: cc.CheckResult | None = None
+        self.memory = cm.ClientMemory()
+        self.last_sheet_text: str | None = None  # 変換に使った（人が確定した）シート。保存できたら顧問先ごとに覚える
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -56,6 +64,18 @@ class JournalConversionDialog(QDialog):
         layout.addWidget(note)
 
         form = QFormLayout()
+        # 顧問先名: 入れておくと、確定した科目対応をこのPCに覚え、翌月は自動で引き継ぐ
+        self.client_combo = QComboBox()
+        self.client_combo.setEditable(True)
+        self.client_combo.setAccessibleName("顧問先名")
+        self.client_combo.setToolTip(
+            "顧問先名を入れておくと、確定した科目対応をこのPCの中に覚えます。"
+            "翌月は自動で引き継ぎ、新しく出た科目だけを確認すればよくなります（任意）")
+        self.client_combo.addItem("")
+        for name in self.memory.clients():
+            self.client_combo.addItem(name)
+        self.client_combo.lineEdit().setPlaceholderText("例: 架空商事（任意・覚えておくときだけ）")
+        form.addRow("顧問先名（任意）", self.client_combo)
         self.source_combo = QComboBox()
         self.source_combo.setAccessibleName("入力元")
         for key, (_, label) in jc.SOURCES.items():
@@ -95,12 +115,39 @@ class JournalConversionDialog(QDialog):
             description="同じ顧問先で前に確定した科目対応シートを選ぶと、確定済みの科目を引き継ぎます（任意）")
         self.previous_button.clicked.connect(self._choose_previous)
         form.addRow("前回の確定シート（任意）", self._row(self.previous_label, self.previous_button))
+        self.already_label = QLabel("なし")
+        self.already_button = ui.make_button(
+            "前回の出力の記録を選ぶ…",
+            description="止まった仕訳を直して残りだけを変換するとき、前回の「出力済み仕訳」の記録を選びます。"
+                        "そこにある仕訳は除かれます（二重に取り込まないため）")
+        self.already_button.clicked.connect(self._choose_already)
+        form.addRow("前回の出力（残りだけ変換するとき）", self._row(self.already_label, self.already_button))
         layout.addLayout(form)
+        fixes_note = ui.WrappingLabel(
+            "形式だけの理由で止まった摘要は、選んだときだけ直します（金額・税・科目は変えません。"
+            "元の摘要は出力と一緒に「_摘要を直した行.csv」に残します）。")
+        fixes_note.setObjectName("muted")
+        layout.addWidget(fixes_note)
+        self.fix_boxes: dict[str, QCheckBox] = {}
+        fixes_row = QHBoxLayout()
+        for fix, label in ff.FIX_LABELS.items():
+            box = QCheckBox(label)
+            box.setAccessibleName(label)
+            self.fix_boxes[fix] = box
+            fixes_row.addWidget(box)
+        fixes_row.addStretch(1)
+        layout.addLayout(fixes_row)
         self.hint = ui.WrappingLabel("")
         self.hint.setObjectName("muted")
         layout.addWidget(self.hint)
 
         steps = QHBoxLayout()
+        self.check_button = ui.make_button(
+            "まず変換チェック（保存しません）",
+            description="元のファイルを読むだけで、何件変換できそうか・決める必要がある科目・止まる理由を表示します。"
+                        "ファイルは作りません")
+        self.check_button.clicked.connect(self._check)
+        steps.addWidget(self.check_button)
         self.sheet_button = ui.make_button(
             "① 科目対応の確認シートを作る…",
             description="元のファイルの科目を一覧にし、候補を添えた確認シート（CSV）を保存します")
@@ -109,8 +156,14 @@ class JournalConversionDialog(QDialog):
             "② 確定したシートで変換する…", "primary",
             description="記入済みの確認シートを選び、取込用CSVを作ります。止まった仕訳があればファイルは作りません")
         self.convert_button.clicked.connect(self._convert)
+        self.partial_button = ui.make_button(
+            "③ 変換できる分だけ保存…",
+            description="止まった仕訳を除いて、変換できる仕訳だけの取込用CSVを保存します。止まった仕訳の一覧も横に保存します")
+        self.partial_button.clicked.connect(self._save_partial)
+        self.partial_button.setEnabled(False)
         steps.addWidget(self.sheet_button)
         steps.addWidget(self.convert_button)
+        steps.addWidget(self.partial_button)
         steps.addStretch(1)
         layout.addLayout(steps)
         self.message = ui.MessageBar()
@@ -171,6 +224,8 @@ class JournalConversionDialog(QDialog):
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
         self.sheet_button.setEnabled(not sheet_missing)
+        check_missing = [item for item in convert_missing if item != "変換先の科目一覧"]
+        self.check_button.setEnabled(not check_missing)
         self.convert_button.setEnabled(not convert_missing)
         hints = []
         if convert_missing:
@@ -181,15 +236,16 @@ class JournalConversionDialog(QDialog):
             hints.append(MF_ROUNDING_NOTE)
         self.hint.setText("\n".join(hints))
 
-    def request(self) -> jc.ConversionRequest:
-        assert self.source_path is not None and self.accounts_path is not None
+    def request(self, *, accounts_optional: bool = False) -> jc.ConversionRequest:
+        assert self.source_path is not None and (accounts_optional or self.accounts_path is not None)
         return jc.ConversionRequest(
             source=self.source,
             target=self.target,
             source_path=self.source_path,
-            target_accounts=jc.read_account_list(self.accounts_path),
+            target_accounts=jc.read_account_list(self.accounts_path) if self.accounts_path is not None else (),
             jdl_tax_method=self.jdl_method_combo.currentData(),
             mf_rounding=self.mf_rounding_combo.currentData(),
+            format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
         )
 
     # ------------------------------------------------------------------ file choices (tests replace these)
@@ -217,6 +273,12 @@ class JournalConversionDialog(QDialog):
             self.previous_path = path
             self.previous_label.setText(path.name)
 
+    def _choose_already(self) -> None:
+        path = self.ask_open("前回の「出力済み仕訳」の記録を選択", "出力済み仕訳の記録 (*.txt);;All files (*)")
+        if path is not None:
+            self.already_paths.append(path)
+            self.already_label.setText("、".join(item.name for item in self.already_paths))
+
     def _choose_accounts(self) -> None:
         path = self.ask_open("変換先の科目一覧を選択", "テキスト (*.txt *.csv);;All files (*)")
         if path is not None:
@@ -229,7 +291,7 @@ class JournalConversionDialog(QDialog):
         self.message.clear_message()
         try:
             request = self.request()
-            previous = jc.read_text(self.previous_path) if self.previous_path is not None else None
+            previous, remembered = self._previous_sheet()
             text = jc.build_sheet(request, previous)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"確認シートを作れませんでした。ファイルは作っていません。\n{error}")
@@ -243,10 +305,14 @@ class JournalConversionDialog(QDialog):
             self.message.show_message("error", f"保存できませんでした: {error}")
             return
         summary = jc.summarize_sheet(text)
-        carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if self.previous_path is not None else ""
+        carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if previous is not None else ""
+        new = ""
+        if remembered:
+            new = f"\n顧問先「{self.client_name}」の前回の対応を使いました。" + cm.undecided_accounts(text).render()
+            self.report.setPlainText(new.strip())
         self.message.show_message(
             "success",
-            f"確認シートを保存しました: {path.name}（{summary.accounts} 科目{carried}、確認が要る {summary.to_confirm} 科目）\n"
+            f"確認シートを保存しました: {path.name}（{summary.accounts} 科目{carried}、確認が要る {summary.to_confirm} 科目）{new}\n"
             "Excel で開き「確定する科目」を記入して保存してから、② で変換してください。候補は提案で、確定ではありません。",
         )
 
@@ -255,18 +321,27 @@ class JournalConversionDialog(QDialog):
         sheet = self.ask_open("記入済みの科目対応シートを選択", "CSV (*.csv);;All files (*)")
         if sheet is None:
             return
+        self.partial_button.setEnabled(False)
         try:
-            result = jc.convert(self.request(), jc.read_text(sheet))
+            already: frozenset[str] = frozenset()
+            for record in self.already_paths:
+                already |= jc.read_output_ids(record)
+            sheet_text = jc.read_text(sheet)
+            result = jc.convert(self.request(), sheet_text, already_output=already)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
             return
         self.last_result = result
-        self.report.setPlainText(result.report)
+        self.last_sheet_text = sheet_text
+        self.report.setPlainText(result.summary() + "\n\n" + result.report)
         if not result.complete:
+            self.partial_button.setEnabled(result.partial_text is not None)
+            more = ("「③ 変換できる分だけ保存…」で、変換できる仕訳だけを先に保存できます（止まった仕訳の一覧も一緒に保存します）。"
+                    if result.partial_text is not None else "")
             self.message.show_message(
                 "warning",
-                f"{result.total - result.ready} 件の仕訳が止まったため、取込用CSVは作っていません。"
-                "下の「次にやること」を確認してください。",
+                f"{result.summary()}。すべてを1つのファイルにはしていません。{more}\n"
+                "止まった仕訳は、下の「次にやること」を確認してください。",
             )
             return
         label = jc.TARGETS[self.target]
@@ -276,9 +351,114 @@ class JournalConversionDialog(QDialog):
             return
         try:
             jc.write_output(path, result)
-        except (OSError, FileExistsError) as error:
+        except (OSError, FileExistsError, ValueError) as error:
             self.message.show_message("error", f"保存できませんでした: {error}")
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
+            + self._remember()
         )
+
+    def _save_partial(self) -> None:
+        result = self.last_result
+        if result is None or result.partial_text is None:
+            return
+        label = jc.TARGETS[self.target]
+        path = self.ask_save(f"{label} 取込用CSV（変換できる分だけ）を保存", "CSV (*.csv)", ".csv")
+        if path is None:
+            return
+        try:
+            stopped, ids = jc.write_partial(path, result)
+        except (OSError, FileExistsError, ValueError) as error:
+            self.message.show_message("error", f"保存できませんでした。ファイルは作っていません。\n{error}")
+            return
+        self.partial_button.setEnabled(False)
+        self.message.show_message(
+            "success",
+            f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
+            f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
+            f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
+            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember(),
+        )
+
+    # ------------------------------------------------------------------ 顧問先ごとの記憶
+    @property
+    def client_name(self) -> str:
+        return self.client_combo.currentText().strip()
+
+    def _previous_sheet(self) -> tuple[str | None, bool]:
+        """前回の確定シート: 選んだファイルがあればそれ、なければ顧問先名で覚えているもの（ある場合）."""
+        if self.previous_path is not None:
+            return jc.read_text(self.previous_path), False
+        if not self.client_name:
+            return None, False
+        remembered = self.memory.load(self.client_name, self.source, self.target)
+        return remembered, remembered is not None
+
+    def _remember(self) -> str:
+        """保存できた変換に使った確定シートを、顧問先ごとに覚える（顧問先名があるときだけ）."""
+        if not self.client_name or self.last_sheet_text is None:
+            return ""
+        try:
+            self.memory.save(self.client_name, self.source, self.target, self.last_sheet_text)
+        except (ValueError, OSError) as error:
+            return f"\n科目対応を覚えられませんでした（変換結果には影響しません）: {error}"
+        if self.client_combo.findText(self.client_name) < 0:
+            self.client_combo.addItem(self.client_name)
+        return f"\n顧問先「{self.client_name}」の科目対応を覚えました。次回は自動で引き継ぎ、新しく出た科目だけ確認すれば済みます。"
+
+    def _check(self) -> None:
+        """読むだけ。ファイルは作らない."""
+        self.message.clear_message()
+        try:
+            result = cc.check(self.request(accounts_optional=True))
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"変換チェックができませんでした。\n{error}")
+            return
+        self.last_check = result
+        self.report.setPlainText(result.render())
+        note = "" if self.accounts_path is not None else "（変換先の科目一覧を選ぶと、同じ名前の科目を数えます）"
+        self.message.show_message(
+            "info",
+            f"{result.total:,}件のうち、科目を決めれば{result.ready_if_accounts_decided:,}件変換できる見込みです。"
+            f"決める必要がある科目は{len(result.to_decide):,}件です{note}。何も保存していません。",
+        )
+
+    # ------------------------------------------------------------------ sample (架空データ)
+    def sample_folder(self) -> Path:
+        """サンプルを作る空の一時フォルダ（テストは置き換える）."""
+        import tempfile
+
+        return Path(tempfile.mkdtemp(prefix="仕訳コンバーター_サンプル_"))
+
+    def run_sample(self) -> None:
+        """架空の顧問先の JDL 仕訳を、事務所の freee の取込用CSVにするまでを一度に行う（一時フォルダだけに書く）."""
+        self.message.clear_message()
+        try:
+            paths, result, output = sd.run_sample(self.sample_folder())
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"サンプルを作れませんでした。\n{error}")
+            return
+        self.select_choices(paths)
+        self.last_result = result
+        self.report.setPlainText(
+            f"【サンプル（架空データ）】{sd.SAMPLE_CLIENT} の JDL の仕訳を、事務所の freee の取込用ファイルにしました。\n"
+            "顧問先が独自に作った「社長車両費」は、事務所の「車両費」にまとめ、元の名前を摘要の先頭に残しています。\n"
+            "サンプルでは科目の対応をこちらで記入しました。お手元のデータでは、確認シートに人が記入します。\n\n"
+            + result.summary() + "\n\n" + result.report
+        )
+        self.message.show_message(
+            "success",
+            f"サンプルを最後まで変換しました（{result.summary()}）。\n"
+            f"作ったファイルは一時フォルダにあります: {paths.folder}\n"
+            f"freee 取込用: {output.name}　科目対応シート: {paths.sheet.name}",
+        )
+
+    def select_choices(self, paths: "sd.SamplePaths") -> None:
+        self.source_combo.setCurrentIndex(self.source_combo.findData(paths.request.source))
+        self.target_combo.setCurrentIndex(self.target_combo.findData(paths.request.target))
+        self.jdl_method_combo.setCurrentIndex(self.jdl_method_combo.findData(paths.request.jdl_tax_method))
+        self.source_path, self.accounts_path = paths.source, paths.accounts
+        self.source_label.setText(paths.source.name)
+        self.accounts_label.setText(paths.accounts.name)
+        self._refresh()

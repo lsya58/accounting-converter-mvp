@@ -338,12 +338,12 @@ class VoucherRowLimitGuiTest(unittest.TestCase):
         self.assertIn("16行を超える仕訳: 4仕訳", text)
         self.assertIn("自動で分割しません", text)
         self.assertIn("この仕訳は変換されません", text)
-        self.assertIn("登録済みの実機Evidenceを使えます", text)
+        self.assertIn("登録済みの実機確認の記録を使えます", text)
         self.assertIn("振替伝票入力行数を超える仕訳: 4仕訳", confirmed.summary_label.text())
 
         other = CompanyMappingUpdateDialog(
             object(), self.review(voucher_row_limit=None, scoped_evidence_state="OUT_OF_SCOPE"))
-        self.assertIn("新しい実機Evidenceは使えません", other.voucher_status_label.text())
+        self.assertIn("新しい実機確認の記録は使えません", other.voucher_status_label.text())
 
     def test_mf_review_has_no_voucher_section(self):
         from accounting_converter.application.company_mapping_update import CompanyMappingUpdateReview

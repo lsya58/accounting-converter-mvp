@@ -164,6 +164,9 @@ def plan_entries(
         for row in rows:
             if len(row.description) > DESCRIPTION_LIMIT:
                 plan.blockers.append("HUMAN:DESCRIPTION_TOO_LONG")
+            if "\n" in row.description or "\r" in row.description:
+                # freee drops a line break inside the text silently (2026-12-05 probe U-C04).
+                plan.blockers.append("HUMAN:FREEE_DESCRIPTION_NEWLINE")
             debit = _side(row.debit, source_vendor, accounts, plan.blockers)
             credit = _side(row.credit, source_vendor, accounts, plan.blockers)
             plan.rows.append(

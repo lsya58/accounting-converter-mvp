@@ -87,6 +87,8 @@ from .bulk_review import BulkCandidateDialog, DescriptionRulesDialog
 from .file_dialogs import choose_new_file
 from .roundtrip_card import RoundTripCard
 from .freee_trial_dialog import FreeeTrialDiagnosisDialog
+from .jdl_account_registration_dialog import JdlAccountRegistrationDialog
+from .sample_mf_jdl_dialog import SampleMfJdlDialog
 from .journal_conversion_dialog import JournalConversionDialog
 from .navigation import NavigationRail
 from .pages import scroll_page
@@ -239,6 +241,8 @@ class AccountingConverterMainWindow(QMainWindow):
         # ホーム
         self.home_page = HomePage()
         self.home_page.navigate.connect(self.show_page)
+        self.home_page.sample_requested.connect(self.open_sample_conversion)
+        self.home_page.sample_mf_jdl_requested.connect(self.open_sample_mf_jdl)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -303,6 +307,20 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_row.addStretch(1)
         convert_layout.addLayout(convert_row)
         layout.addWidget(convert_card)
+        # JDL に科目・補助を追加する準備と照合: an independent dialog; JDL and the conversion are untouched.
+        registration_card, registration_layout = self._card("JDL に科目・補助を追加する（準備と照合）")
+        registration_note = ui.WrappingLabel(
+            "顧問先の科目が JDL に無いとき、追加の予定表と入力手順書を作り、追加後に科目一覧PDFで照合します。")
+        registration_note.setObjectName("muted")
+        registration_layout.addWidget(registration_note)
+        registration_row = QHBoxLayout()
+        self.jdl_account_registration_button = ui.make_button(
+            "JDL への科目追加を準備する…", description="追加の予定表・入力手順書を作り、追加後に照合する画面を開きます")
+        self.jdl_account_registration_button.clicked.connect(self.open_jdl_account_registration)
+        registration_row.addWidget(self.jdl_account_registration_button)
+        registration_row.addStretch(1)
+        registration_layout.addLayout(registration_row)
+        layout.addWidget(registration_card)
         next_row = QHBoxLayout()
         next_row.addStretch(1)
         self.import_next_button = ui.make_button(
@@ -391,7 +409,7 @@ class AccountingConverterMainWindow(QMainWindow):
         reasons_footer.addWidget(self.reasons_panel.action_button)
         reasons_footer.addStretch(1)
         self.reasons_to_output = ui.make_button(
-            "出力・照合へ（READYのみ出力）", "subtle", description="出力・照合ページを表示します（ページの切り替えのみ）")
+            "出力・照合へ（変換できる仕訳だけ出力）", "subtle", description="出力・照合ページを表示します（ページの切り替えのみ）")
         self.reasons_to_output.clicked.connect(lambda _checked=False: self.show_page(hv.NAV_OUTPUT))
         self.reasons_to_review = ui.make_button(
             "要確認へ（税理士の判断・未移行）", "subtle", description="要確認ページを表示します（ページの切り替えのみ）")
@@ -476,7 +494,7 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_layout.addWidget(self.output_status_label)
         convert_row = QHBoxLayout()
         self.ready_only_button = ui.make_button(
-            "READYの仕訳だけを出力…",
+            "変換できる仕訳だけを出力…",
             description="弥生のデータで、変換できる仕訳だけを出力します（3つの了承と確認者名の入力が必要です）")
         self.ready_only_button.clicked.connect(self._open_ready_only)
         self.convert_button = QPushButton("JDL用に変換する")
@@ -488,7 +506,7 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_row.addStretch(1)
         convert_row.addWidget(self.convert_button)
         convert_layout.addLayout(convert_row)
-        self.ready_only_scope_label = QLabel("READYの仕訳だけの出力は弥生のデータでだけ使えます。")
+        self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生のデータでだけ使えます。")
         self.ready_only_scope_label.setObjectName("muted")
         self.ready_only_scope_label.setWordWrap(True)
         convert_layout.addWidget(self.ready_only_scope_label)
@@ -498,7 +516,7 @@ class AccountingConverterMainWindow(QMainWindow):
             self.controller, base_key=self.roundtrip_request_key, selection=self._roundtrip_selection,
             lock_selection=lambda locked: self.company_combo.setEnabled(not locked))
         layout.addWidget(self.roundtrip_card)
-        self.runs_card, runs_layout = self._card("READY-only出力（この元データ）")
+        self.runs_card, runs_layout = self._card("変換できる仕訳だけの出力（この元データ）")
         self.runs_message = QLabel()
         self.runs_message.setObjectName("muted")
         self.runs_message.setWordWrap(True)
@@ -663,6 +681,21 @@ class AccountingConverterMainWindow(QMainWindow):
     def open_journal_conversion(self) -> None:
         self.journal_conversion_dialog = JournalConversionDialog(self)
         self.journal_conversion_dialog.exec()
+
+    def open_sample_conversion(self) -> None:
+        """架空のサンプルで、変換を最後まで見せる（お手元のデータ・会社設定には触れない）."""
+        self.journal_conversion_dialog = JournalConversionDialog(self)
+        self.journal_conversion_dialog.run_sample()
+        self.journal_conversion_dialog.exec()
+
+    def open_sample_mf_jdl(self) -> None:
+        """架空のサンプルで、MF→JDL の流れ（JDL にない科目の扱いを含む）を見せる（お手元のデータには触れない）."""
+        self.sample_mf_jdl_dialog = SampleMfJdlDialog(self)
+        self.sample_mf_jdl_dialog.exec()
+
+    def open_jdl_account_registration(self) -> None:
+        self.jdl_account_registration_dialog = JdlAccountRegistrationDialog(self)
+        self.jdl_account_registration_dialog.exec()
 
     def freee_trial_view(self, path: Path) -> fv.FreeeTrialView:
         """Reads the file only (application.freee_diagnosis). No controller state, no company setting."""
@@ -874,7 +907,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self._after_dialog()
 
     def _open_ready_only(self) -> None:
-        """READYの仕訳だけを出力: the existing dialog with its own confirmations (unchanged)."""
+        """変換できる仕訳だけを出力: the existing dialog with its own confirmations (unchanged)."""
         from .ready_only_dialog import ReadyOnlyConversionDialog
 
         state = self.controller.state
@@ -1152,7 +1185,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self._reasons_key = key
         self.reasons_panel.show_report(report, comparison, source_label=source_label, company_name=company_name)
         self.reasons_message.show_message(
-            "success", f"正式診断を表示しています（READY {report.ready:,}仕訳 / BLOCK {report.blocked:,}仕訳 / "
+            "success", f"正式診断を表示しています（変換できる {report.ready:,}仕訳 / 止まっている {report.blocked:,}仕訳 / "
             f"全 {report.total:,}仕訳）。")
         self._render_reasons_state()
 
@@ -1277,10 +1310,10 @@ class AccountingConverterMainWindow(QMainWindow):
         self._render_run_cards(hv.run_cards(result) if rows else ())
         self.runs_card.setVisible(hv.is_yayoi(state))
         self.runs_message.setText(
-            "この元データと同じフォルダにあるREADY-only出力です。出力の内容（SHA-256）で識別し、ファイル名では判断しません。"
+            "この元データと同じフォルダにある変換できる仕訳だけの出力です。出力の内容（SHA-256）で識別し、ファイル名では判断しません。"
             "古い出力やファイルは削除・上書きしません。" if rows else
             "診断中です…" if busy and result is None else
-            "この元データと同じフォルダにREADY-only出力はありません。")
+            "この元データと同じフォルダに変換できる仕訳だけの出力はありません。")
 
     def _render_run_cards(self, cards) -> None:
         """One card per READY-only output. Plain-text labels, one per fact, so long lines wrap without clipping."""
@@ -3055,7 +3088,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 ("JDLの既存補助", "、".join(item.available_targets) or "既存候補なし"),
                 ("親科目のみの場合", item.parent_only_loss),
                 *(
-                    (("実機Evidence", item.blank_rejection_evidence_id),)
+                    (("実機確認の記録", item.blank_rejection_evidence_id),)
                     if item.blank_rejection_evidence_id else ()
                 ),
             )
@@ -3496,7 +3529,7 @@ class CompanyMappingUpdateDialog(QDialog):
             "未対応の仕訳構成: "
             f"{'完了' if self.review.unsupported_shape_count == 0 else f'{self.review.unsupported_shape_count}仕訳'}\n"
             + (
-                "推測変換せず、対応Evidenceまたは実装が必要です。"
+                "推測変換せず、対応する実機確認または実装が必要です。"
                 if self.review.unsupported_shape_count else ""
             )
         )
@@ -3567,16 +3600,16 @@ class CompanyMappingUpdateDialog(QDialog):
         state = self.scoped_evidence_state
         applies = {
             "IN_SCOPE": "実機で確認済みの会社設定（端数処理 売上=切上げ・仕入=四捨五入、振替伝票入力行数16行）に一致します。"
-                        "登録済みの実機Evidenceを使えます。",
-            "VOUCHER_ROW_LIMIT_UNCONFIRMED": "登録済みの実機Evidenceは、振替伝票入力行数を入力すると使えます"
+                        "登録済みの実機確認の記録を使えます。",
+            "VOUCHER_ROW_LIMIT_UNCONFIRMED": "登録済みの実機確認の記録は、振替伝票入力行数を入力すると使えます"
                         "（端数処理は確認済みの設定と一致）。",
             "VOUCHER_ROW_LIMIT_SETTING_UNVERIFIED": f"振替伝票入力行数{limit}行はJDL実機でまだ確認していない設定です。"
-                        "実機確認が済むまで、この会社の仕訳は変換されません（16行で確認したEvidenceをそのまま使いません）。",
+                        "実機確認が済むまで、この会社の仕訳は変換されません（16行で確認した実機確認の記録をそのまま使いません）。",
             "OUT_OF_SCOPE": "この会社の設定は、実機で確認した範囲（端数処理 売上=切上げ・仕入=四捨五入、"
-                        "振替伝票入力行数16行）と異なります。新しい実機Evidenceは使えません。",
+                        "振替伝票入力行数16行）と異なります。新しい実機確認の記録は使えません。",
         }.get(state)
         if applies:
-            lines.append("登録済みEvidence（2026-11-05 実機確認）: " + applies)
+            lines.append("実機確認の記録（2026-11-05）: " + applies)
         self.voucher_status_label.setText("\n".join(lines))
         needs_human = (limit is None and state == "VOUCHER_ROW_LIMIT_UNCONFIRMED") or state == "VOUCHER_ROW_LIMIT_SETTING_UNVERIFIED"
         has_over = limit is not None and journals_over_limit(self.voucher_row_counts, limit) > 0
@@ -3920,7 +3953,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 bool(self.tax_review and self.tax_review.confirmable_items)
             )
             if tax_system_pending:
-                self.tax_review_button.setText("実機Evidence待ちのため確認できません")
+                self.tax_review_button.setText("実機確認待ちのため確認できません")
             elif self.tax_completed:
                 self.tax_review_button.setText("税区分の確認は完了しました")
         voucher_limit_pending = int(
@@ -3968,7 +4001,7 @@ class CompanyMappingUpdateDialog(QDialog):
             f"摘要: {pending_descriptions}設定 / "
             + (f"JDLに保持されない情報・振替伝票入力行数: {retention_pending}項目\n" if self.is_yayoi
                else f"取引先情報: {retention_pending}設定\n")
-            + "Evidence・実装対応待ち\n"
+            + "実機確認・実装対応待ち\n"
             f"仕訳の形が未検証: {self.review.unsupported_shape_count}仕訳 / "
             f"税区分: {queue.tax_evidence_settings}種類 / "
             f"JDLに入らない情報（付箋など・摘要は除く）: {self._information_outside_jdl_journals()}仕訳"
@@ -4076,8 +4109,8 @@ class CompanyMappingUpdateDialog(QDialog):
             f"\n・親科目の確認待ち: 補助 {waiting_parent}件（JDL側で登録が必要かどうかも、親科目の確定後に判定します）"
             f"\n・JDL側で登録が必要: 補助 {registration_text}"
             f"\n・摘要: 未確認 {descriptions_open}件（共通ルールでまとめて処理できます）"
-            f"\n・人の確認では解消しないもの: 実機Evidence不足の税区分 {tax_evidence}種類 ／ "
-            f"仕訳の形が未検証（実機Evidenceまたは実装待ち） {self.review.unsupported_shape_count:,}仕訳 ／ "
+            f"\n・人の確認では解消しないもの: 実機確認が足りない税区分 {tax_evidence}種類 ／ "
+            f"仕訳の形が未検証（実機確認または実装待ち） {self.review.unsupported_shape_count:,}仕訳 ／ "
             f"JDLに入らない情報 {information:,}仕訳"
         )
 
@@ -5205,7 +5238,7 @@ class TaxMappingConfirmationDialog(QDialog):
                 card_layout.addWidget(QLabel(f"入力元の税区分: {item.source_value}"))
                 card_layout.addWidget(QLabel(f"JDLでの扱い: {item.target_display}"))
                 if item.evidence_id:
-                    evidence = QLabel(f"実機Evidence: {item.evidence_id}")
+                    evidence = QLabel(f"実機確認の記録: {item.evidence_id}")
                     evidence.setObjectName("muted")
                     evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                     card_layout.addWidget(evidence)
@@ -5216,7 +5249,7 @@ class TaxMappingConfirmationDialog(QDialog):
                 state_label = QLabel(
                     "状態: 確認できます"
                     if item.human_confirmable
-                    else "状態: システム側のEvidence・対応待ち"
+                    else "状態: システム側の実機確認・対応待ち"
                 )
                 state_label.setObjectName(
                     "muted" if item.human_confirmable else "warningCard"
@@ -5235,7 +5268,7 @@ class TaxMappingConfirmationDialog(QDialog):
                     self.confirmations[item.source_value] = confirmed
                 else:
                     next_action = QLabel(
-                        "次の対応: 実機検証済みのexact Evidenceまたは対応実装が必要です。"
+                        "次の対応: 実機検証済みの完全一致の実機確認または対応実装が必要です。"
                     )
                     next_action.setWordWrap(True)
                     card_layout.addWidget(next_action)

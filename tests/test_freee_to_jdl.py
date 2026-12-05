@@ -7,6 +7,7 @@ from __future__ import annotations
 import csv
 import io
 import unittest
+from pathlib import Path
 from decimal import Decimal
 
 from accounting_converter.adapters.input.freee.journal_csv import NEW_CSV_97_HEADER
@@ -24,6 +25,9 @@ def odd_purchase(no="9", jid="8800000109"):  # 税込 1,099 → 本体 1,000・�
         {**side("借方", "合成仕入", "1000", "課対仕入10%", "10", "610", "合成 端数"), **side("貸方", "合成現金", "1099", memo="合成 端数")},
         tax_row("借方", "99", "課対仕入10%"),
     ])
+
+
+EVIDENCE = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"
 
 
 class FreeeToJdlCase(ToolCase):
@@ -72,14 +76,23 @@ class FreeeSourceTest(FreeeToJdlCase):
 
 
 class FreeeToJdlTest(FreeeToJdlCase):
-    def test_not_written_without_probe(self):
-        code, report, out = self.run_convert(self.source(sale(), purchase()))
-        self.assertEqual(1, code, report)
-        self.assertFalse(out.exists())
-        self.assertIn("まだ JDL の実機で確認していません", report)
+    def test_description_jdl_would_change_stops(self):
+        for memo, reason in (("あ" * 31, "全角30文字"), ("髙橋", "置き換える"), ("合成 ", "末尾に空白")):
+            with self.subTest(memo=memo):
+                rows = journal("7", "8800000107", [
+                    {**side("借方", "合成仕入", "500", "課対仕入10%", "10", "610", memo), **side("貸方", "合成現金", "550", memo=memo)},
+                    tax_row("借方", "50", "課対仕入10%"),
+                ])
+                for name in ("jdl.csv", "sheet.csv"):
+                    if (self.dir / name).exists():
+                        (self.dir / name).unlink()
+                code, report, out = self.run_convert(self.source(rows))
+                self.assertEqual(1, code, report)
+                self.assertFalse(out.exists())
+                self.assertIn(reason, report)
 
-    def test_probe_output_reads_back_as_jdl(self):
-        code, report, out = self.run_convert(self.source(sale(), purchase(), odd_purchase()), "--probe-unverified-target")
+    def test_output_layout(self):
+        code, report, out = self.run_convert(self.source(sale(), purchase(), odd_purchase()))
         self.assertEqual(0, code, report)
         rows = list(csv.reader(io.StringIO(out.read_bytes().decode("cp932"))))
         self.assertEqual(30, len(rows[0]))
@@ -99,7 +112,7 @@ class FreeeToJdlTest(FreeeToJdlCase):
             {**side("借方", "合成仕入", "1000", "課対仕入10%", "10", "610", "合成"), **side("貸方", "合成現金", "1101", memo="合成")},
             tax_row("借方", "101", "課対仕入10%"),
         ])
-        code, report, out = self.run_convert(self.source(bad), "--probe-unverified-target")
+        code, report, out = self.run_convert(self.source(bad))
         self.assertEqual(1, code, report)
         self.assertFalse(out.exists())
         self.assertIn("101→100", report)
@@ -125,7 +138,7 @@ class FreeeToJdlTest(FreeeToJdlCase):
         return path
 
     def test_check_jdl(self):
-        code, report, out = self.run_convert(self.source(sale(), purchase()), "--probe-unverified-target")
+        code, report, out = self.run_convert(self.source(sale(), purchase()))
         self.assertEqual(0, code, report)
         code, text, err = self.run_tool("check-jdl", "--sent", str(out), "--reexport", str(self.reexport_of(out)))
         self.assertEqual(0, code, text + err)
@@ -137,6 +150,15 @@ class FreeeToJdlTest(FreeeToJdlCase):
         self.assertEqual(1, code, text + err)
         self.assertIn("JDL に見つからない仕訳", text)
 
+    def test_jdl_reexport_with_comment_lines(self):
+        code, report, out = self.run_convert(self.source(sale()))
+        self.assertEqual(0, code, report)
+
+        def with_comments(rows):
+            rows[0:0] = [["// 0002 架空会社"], ["// 出力期間 ： 20260401 ～ 20270331 "]]
+        code, text, err = self.run_tool("check-jdl", "--sent", str(out), "--reexport", str(self.reexport_of(out, with_comments)))
+        self.assertEqual(0, code, text + err)
+
     def test_rounding_must_be_confirmed(self):
         accounts = self.accounts(*JDL_ACCOUNTS)
         code, out, err = self.run_tool("convert", "--from", "freee", "--to", "jdl", str(self.source(sale())),
@@ -144,6 +166,25 @@ class FreeeToJdlTest(FreeeToJdlCase):
                                        "--sheet", str(accounts), "--out", str(self.dir / "x.csv"))
         self.assertEqual(2, code)
         self.assertIn("端数処理", err)
+
+
+class FreeeToJdlEvidenceTest(ToolCase):
+    """2026-12-06 JDL 0002 の実機: この出力を取り込み、再Exportが一致した（README）。同じ入力から同じバイト列を作ること."""
+
+    def test_output_is_byte_for_byte_the_imported_file(self):
+        out = self.dir / "jdl.csv"
+        code, out_text, err = self.run_tool(
+            "convert", "--from", "freee", "--to", "jdl", str(EVIDENCE / "freee_source_synthetic.csv"),
+            "--target-accounts", str(EVIDENCE / "jdl_accounts_0002_min.txt"), "--jdl-tax-method", "一括比例配分",
+            "--jdl-rounding", "切捨て", "--sheet", str(EVIDENCE / "freee_to_jdl_sheet_0002.csv"), "--out", str(out))
+        self.assertEqual(0, code, out_text + err)
+        self.assertEqual((EVIDENCE / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
+
+    def test_real_reexport_matches(self):
+        code, text, err = self.run_tool("check-jdl", "--sent", str(EVIDENCE / "freee_to_jdl_import_0002.csv"),
+                                        "--reexport", str(EVIDENCE / "reexport_freee_to_jdl.csv"))
+        self.assertEqual(0, code, text + err)
+        self.assertIn("送った仕訳 3 件、JDL の書き出しで見つかった仕訳 3 件", text)
 
 
 if __name__ == "__main__":

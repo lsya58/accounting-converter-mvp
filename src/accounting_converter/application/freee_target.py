@@ -137,6 +137,16 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "元のソフトで摘要を短くしてから、出力し直してください（自動では切り詰めません）。",
         "利用者",
     ),
+    "MF_DESCRIPTION_NEWLINE": BlockerText(
+        "摘要に改行が入っています。MF は改行を含む行が 1 つでもあるとファイル全体を読み込めません。",
+        "元のソフトで摘要の改行を消してから、出力し直してください（自動では書き換えません）。",
+        "利用者",
+    ),
+    "FREEE_DESCRIPTION_NEWLINE": BlockerText(
+        "摘要に改行が入っています。freee は取込時に改行を黙って消します。",
+        "元のソフトで摘要の改行を消してから、出力し直してください（自動では書き換えません）。",
+        "利用者",
+    ),
     "MF_CLOSING_DATE_MOVES": BlockerText(
         "決算整理仕訳です。MF は取込時に日付を期末日に変えてしまいます。",
         "MF で手入力するか、扱いを事務所でご判断ください。",
@@ -165,11 +175,6 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
     "YAYOI_TARGET_UNVERIFIED": BlockerText(
         "弥生への取込は、まだ実機で確認していません（弥生の公式の記述形式だけで作っています）。",
         "検証用の弥生データに取り込んで確かめるときだけ、検証用として出力してください。",
-        "開発（実機確認）",
-    ),
-    "JDL_TARGET_WRITER_UNVERIFIED": BlockerText(
-        "この JDL 取込用CSVの書き出しは、まだ JDL の実機で確認していません（公式仕様と MF→JDL の実績から作っています）。",
-        "検証用の JDL 会社に取り込んで確かめるときだけ、検証用として出力してください。",
         "開発（実機確認）",
     ),
     "JDL_ACCOUNT_CODE_MISSING": BlockerText(
@@ -218,8 +223,18 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "開発（実機確認）",
     ),
     "JDL_DESCRIPTION_TOO_LONG": BlockerText(
-        "摘要が JDL の長さ（全角32文字・確認済みの半角文字で64バイト）を超えています。JDL は黙って切り詰めます。",
+        "摘要が JDL の長さ（全角30文字）を超えています。JDL は黙って切り詰めます。",
         "元のソフトで摘要を短くしてから出力し直してください。",
+        "利用者",
+    ),
+    "JDL_DESCRIPTION_CHARACTER_REPLACED": BlockerText(
+        "摘要に、JDL が「・」に置き換える文字（髙・﨑・ⅲ などの機種依存文字）があります。",
+        "元のソフトで、その文字を通常の文字に置き換えてから出力し直してください。",
+        "利用者",
+    ),
+    "JDL_DESCRIPTION_TRAILING_SPACE": BlockerText(
+        "摘要の末尾に空白があります。JDL は取込時に末尾の空白を削除します。",
+        "元のソフトで末尾の空白を消してから出力し直してください。",
         "利用者",
     ),
     "JDL_DESCRIPTION_NOT_SHIFT_JIS": BlockerText(
@@ -293,6 +308,11 @@ def _code_of(blocker: str) -> tuple[str, str]:
     return blocker, ""
 
 
+def blocker_detail(blocker: str) -> str:
+    """理由に付いた対象（科目名など）。無ければ空."""
+    return _code_of(blocker)[1]
+
+
 def describe_blocker(blocker: str, target: str = "freee") -> BlockerText:
     code, _ = _code_of(blocker)
     text = BLOCKER_TEXTS.get(code)
@@ -313,7 +333,8 @@ def render_report(plans: Sequence[FreeeEntryPlan], target: str = "freee") -> str
     if not blocked:
         lines.append("  すべての仕訳を変換できます。")
         return "\n".join(lines) + "\n"
-    lines.append("  1件でも止まっている間は、ファイルを作りません（一部だけの取込を防ぐため）。")
+    lines.append("  すべてを1つのファイルにはしません。止まった仕訳を除いた「変換できる仕訳だけ」のファイルは作れます"
+                 "（止まった仕訳は一覧に出し、直してから残りだけを変換できます）。")
     lines.append("")
     grouped: "OrderedDict[str, list[tuple[str, str]]]" = OrderedDict()
     for plan in blocked:

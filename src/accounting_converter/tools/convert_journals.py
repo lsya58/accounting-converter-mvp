@@ -3,9 +3,14 @@
 対応している矢印（入力元 → 変換先）:
   弥生（仕訳日記帳 汎用形式） → freee / MF
   JDL（IBEX 出納帳 30列CSV）  → freee / MF
-  検証用（実機未確認。--probe-unverified-target のときだけ出力）: 弥生・JDL → 弥生、freee（新CSV・税抜経理） → JDL
+  freee（新CSV・税抜経理） → JDL（試行版。JDL の照合は check-jdl）
+  検証用（実機未確認。--probe-unverified-target のときだけ出力）: 弥生・JDL → 弥生
 
 使い方は2段階です（元ファイルは読むだけで、変更しません）。
+
+0. （任意）変換チェック: 何も保存せずに、何件変換できそうか・決める必要がある科目・止まる理由を見る
+     python -m accounting_converter.tools.convert_journals check --from jdl --to freee 元.csv \
+         [--target-accounts 変換先の科目一覧.txt] --jdl-tax-method 一括比例配分
 
 1. 科目対応の確認シートを作る
      python -m accounting_converter.tools.convert_journals sheet --from jdl --to freee 元.csv \
@@ -16,6 +21,12 @@
      python -m accounting_converter.tools.convert_journals convert --from jdl --to freee 元.csv \
          --target-accounts 変換先の科目一覧.txt --sheet 科目対応シート.csv --out 取込用.csv --jdl-tax-method 一括比例配分
    1件でも止まった仕訳があれば、理由と次にやることを表示し、ファイルは作りません。
+   --ready-only を付けると、止まった仕訳を除いて変換できる仕訳だけを出力し、横に
+   「<名前>_止まった仕訳.csv」（理由と次にやること）と「<名前>.csv.出力済み仕訳.txt」を作ります。
+
+3. 止まった仕訳を直したら、残りだけを変換する
+     ... convert ... --previous-output 取込用.csv.出力済み仕訳.txt --out 取込用_残り.csv
+   前回出力した仕訳は除かれます（二重に取り込まないため）。--first-number は前回と同じにしてください。
 
 変換先が MF のときは --mf-rounding（MF の事業者設定の端数処理。今は「切り捨て」だけ確認済み）が必要です。
 MF は取込時に税額を自分で計算し直すため、元の税額と MF の計算が一致する仕訳だけを通します。
@@ -30,6 +41,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from accounting_converter.application import conversion_check as cc
+from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import journal_conversion as jc
 from accounting_converter.application.freee_target import AccountSheetError
 
@@ -48,6 +61,11 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         yayoi_accounting=args.yayoi_accounting,
         jdl_rounding=args.jdl_rounding,
         probe=getattr(args, "probe_unverified_target", False),
+        format_fixes=frozenset(
+            fix for fix, flag in ((ff.FIX_NEWLINES, "fix_description_newlines"),
+                                  (ff.FIX_TRUNCATE, "truncate_long_descriptions"))
+            if getattr(args, flag, False)
+        ),
     )
 
 
@@ -71,14 +89,23 @@ def _convert(args: argparse.Namespace) -> int:
     _refuse_existing(args.out, args.report)
     if args.target == "mf" and not args.mf_rounding:
         raise ValueError("変換先が MF のときは --mf-rounding を指定してください（MF の事業者設定の端数処理）")
-    result = jc.convert(_request(args), jc.read_text(args.sheet))
+    already = frozenset()
+    for record in args.previous_output or ():
+        already |= jc.read_output_ids(record)
+    result = jc.convert(_request(args), jc.read_text(args.sheet), already_output=already)
+    print(result.summary())
     print(result.report, end="")
     if args.report:
         jc.write_new_file(args.report, result.report, bom=True)
+    label = TARGET_LABELS[args.target]
     if not result.complete:
+        if args.ready_only and result.partial_text is not None:
+            stopped, _ = jc.write_partial(args.out, result)
+            print(f"{label} 取込用CSVを、変換できる {result.ready} 仕訳だけで作りました: {args.out}")
+            print(f"止まった {result.stopped} 仕訳の一覧: {stopped}")
+            print(jc.IMPORT_SETTINGS[args.target])
         return 1
     jc.write_output(args.out, result)
-    label = TARGET_LABELS[args.target]
     print(f"{label} 取込用CSVを作りました: {args.out}")
     print(jc.IMPORT_SETTINGS[args.target])
     return 0
@@ -90,6 +117,17 @@ def _check_jdl(args: argparse.Namespace) -> int:
     result = check(args.sent, args.reexport)
     print(result.text(), end="")
     return 0 if result.passed else 1
+
+
+def _quick_check(args: argparse.Namespace) -> int:
+    request = jc.ConversionRequest(
+        source=args.source_vendor, target=args.target, source_path=args.source,
+        target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
+        jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
+        jdl_rounding=args.jdl_rounding,
+    )
+    print(cc.check(request).render(), end="")
+    return 0
 
 
 def _check_yayoi(args: argparse.Namespace) -> int:
@@ -119,6 +157,16 @@ def build_parser() -> argparse.ArgumentParser:
     _common(sheet)
     sheet.add_argument("--previous", type=Path, help="以前に確定したシート（確定済みの行を引き継ぐ）")
     sheet.set_defaults(func=_sheet)
+    quick = sub.add_parser("check", help="何も保存せずに、変換の見通し（件数・決める科目・止まる理由）を出す")
+    quick.add_argument("--from", dest="source_vendor", choices=sorted(jc.SOURCES), required=True, help="入力元")
+    quick.add_argument("--to", dest="target", choices=sorted(TARGET_LABELS), required=True, help="変換先")
+    quick.add_argument("source", type=Path)
+    quick.add_argument("--target-accounts", type=Path, help="変換先の勘定科目名（1行に1つ。任意）")
+    quick.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS)
+    quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
+    quick.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS)
+    quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
+    quick.set_defaults(func=_quick_check)
     convert = sub.add_parser("convert", help="確定済みのシートで変換する")
     _common(convert)
     convert.add_argument("--sheet", type=Path, required=True)
@@ -128,6 +176,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="実機で未確認の変換先（弥生・JDL）を、検証用データへの取込確認のために出力する",
     )
     convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
+    convert.add_argument(
+        "--fix-description-newlines", action="store_true",
+        help="摘要の改行を空白1つにする（元の摘要は「_摘要を直した行.csv」に残す）")
+    convert.add_argument(
+        "--truncate-long-descriptions", action="store_true",
+        help="変換先の上限を超える摘要を上限で切る（元の摘要は「_摘要を直した行.csv」に残す）")
+    convert.add_argument(
+        "--ready-only", action="store_true",
+        help="止まった仕訳があっても、変換できる仕訳だけを出力する（止まった仕訳の一覧を横に作る）")
+    convert.add_argument(
+        "--previous-output", type=Path, action="append",
+        help="前回の「出力済み仕訳」の記録。そこにある仕訳を除いて変換する（複数指定可）")
     convert.set_defaults(func=_convert)
     verify = sub.add_parser("check-yayoi", help="弥生へ送った取込ファイルと、取込後の仕訳日記帳（汎用形式）を突き合わせる")
     verify.add_argument("--sent", type=Path, required=True, help="弥生に取り込んだファイル")

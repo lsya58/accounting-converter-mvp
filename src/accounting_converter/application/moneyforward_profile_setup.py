@@ -409,6 +409,8 @@ class MoneyForwardProfileSetupService:
                     metadata=self._tax_mapping_metadata(
                         item, tax_context_sha256, analysis.context
                     ),
+                    # 対象外 は JDL の空欄（課区・税区なし）が Evidence 付きの確定値
+                    allow_empty_tax_target=True,
                 )
             saved = self.profile_store.get(profile_id)
             runtime = (

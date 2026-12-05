@@ -118,6 +118,11 @@ YAYOI_IMPORT = "yayoi_import_zeinuki"
 
 _MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
 _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
+# Common probe set (tools/evidence_coverage_probes.py) imported into the freee test
+# 事業所 (税抜・個別対応) with 税額自動計算なし and read back from 仕訳帳（新）CSV:
+# the names matched on the mapping screen without a manual pick and the explicit
+# tax amount came back unchanged.
+_FREEE_PROBE_20261205 = "docs/development/evidence_collection_20261205_freee_mf.md (freee probe 9501-9539)"
 # 弥生 仕訳日記帳 汎用形式 (source only). The parser composes 税区分｜請求書区分｜仕入税額控除
 # into one identity (yayoi_source_tax_identity); a purchase without 適格｜100% is a
 # different treatment (経過措置・控除不可) and is not in this table.
@@ -155,6 +160,29 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         # Full-width parentheses: the half-width spelling did not match on import.
         TaxNameEntry(FREEE, "課対仕入8%（軽）", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
         TaxNameEntry(FREEE, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        TaxNameEntry(
+            FREEE, "共対仕入10%", purchase("10", allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        TaxNameEntry(
+            FREEE, "非対仕入10%", purchase("10", allocation=Allocation.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        TaxNameEntry(
+            FREEE, "課対仕入（控80）10%", purchase("10", invoice=Invoice.DEDUCT_80),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        TaxNameEntry(
+            FREEE, "課対仕入（控70）10%", purchase("10", invoice=Invoice.DEDUCT_70),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        TaxNameEntry(
+            FREEE, "非課仕入", CanonicalTax(Direction.PURCHASE, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        # Not here on purpose: 課税売返10% / 課対仕返10% / 課税売倒10% matched on import too,
+        # but CanonicalTax has no 返還・貸倒 dimension yet; 非課税売上 did not match (freee
+        # offers 非課売上); freee offered no 輸入消費税 name at all.
     ),
     YAYOI: (
         TaxNameEntry(YAYOI, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),

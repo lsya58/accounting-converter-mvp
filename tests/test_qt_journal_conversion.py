@@ -22,6 +22,7 @@ try:
     from PySide6.QtWidgets import QApplication
 
     from accounting_converter.ui_qt import journal_conversion_dialog as jd
+    from accounting_converter.application import journal_conversion as jc
 
     PYSIDE6_AVAILABLE = True
 except ModuleNotFoundError:
@@ -130,6 +131,154 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
+
+    def test_ready_only_save_then_the_rest(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        partial_map = {k: v for k, v in JDL_MAP.items() if k != "7312 会議費"}
+        self.opens = [self.fill(sheet, partial_map)]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("2件変換できます・1件は確認が必要です", d.message.text())
+        out = self.dir / "freee.csv"
+        self.saves = [out]
+        self.click(d.partial_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(out.exists())
+        self.assertTrue(jc.stopped_list_path(out).exists())
+        self.assertFalse(d.partial_button.isEnabled())
+
+        self.opens = [jc.output_ids_path(out)]
+        self.click(d.already_button)
+        rest = self.dir / "rest.csv"
+        self.opens, self.saves = [self.fill(sheet, JDL_MAP)], [rest]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("前回出力済みの2件は除きました", d.report.toPlainText())
+        self.assertEqual(1, d.last_result.total)
+
+    def test_client_memory_carries_over_and_lists_new_accounts(self) -> None:
+        from accounting_converter.application import client_memory as cm
+
+        memory = cm.ClientMemory(self.dir / "記憶")
+        d = self.dialog
+        d.memory = memory
+        # 1か月目: 会議費の仕訳はまだない
+        self.source.write_bytes(jdl_text(jdl_rows()[:2]))
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        d.client_combo.setEditText("架空商事")
+        self.choose_files()
+        sheet = self.dir / "sheet1.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        self.opens, self.saves = [self.fill(sheet, JDL_MAP)], [self.dir / "out1.csv"]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("顧問先「架空商事」の科目対応を覚えました", d.message.text())
+        self.assertEqual(("架空商事",), memory.clients())
+
+        # 2か月目: 別の画面で、顧問先名を選ぶだけで引き継ぐ。新しく出た「会議費」だけが残る
+        d2 = jd.JournalConversionDialog()
+        self.addCleanup(d2.deleteLater)
+        d2.memory = memory
+        d2.ask_open = lambda caption, file_filter: self.opens.pop(0)
+        d2.ask_save = lambda caption, file_filter, suffix: self.saves.pop(0)
+        d2.show()
+        self.source.write_bytes(jdl_text(jdl_rows()))
+        self.select(d2.source_combo, "jdl")
+        self.select(d2.target_combo, "freee")
+        self.select(d2.jdl_method_combo, "一括比例配分")
+        d2.client_combo.setEditText("架空商事")
+        self.opens = [self.source, self.accounts]
+        self.click(d2.source_button)
+        self.click(d2.accounts_button)
+        sheet2 = self.dir / "sheet2.csv"
+        self.saves = [sheet2]
+        self.click(d2.sheet_button)
+        self.assertEqual("success", d2.message.level, d2.message.text())
+        self.assertIn("今月新しく出た科目 1 件: 7312 会議費", d2.message.text())
+        self.assertEqual(cm.undecided_accounts(sheet2.read_text(encoding="utf-8-sig")).names, ("7312 会議費",))
+
+    def test_without_a_client_name_nothing_is_remembered(self) -> None:
+        from accounting_converter.application import client_memory as cm
+
+        memory = cm.ClientMemory(self.dir / "記憶")
+        d = self.dialog
+        d.memory = memory
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        self.opens, self.saves = [self.fill(sheet, JDL_MAP)], [self.dir / "out.csv"]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertNotIn("覚えました", d.message.text())
+        self.assertFalse((self.dir / "記憶").exists())
+
+    def test_long_description_fix_only_when_ticked(self) -> None:
+        d = self.dialog
+        rows = jdl_rows()
+        rows[1][23] = "長" * 250
+        self.source.write_bytes(jdl_text(rows))
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "mf")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.select(d.mf_rounding_combo, "切り捨て")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        filled = self.fill(sheet, JDL_MAP)
+        self.opens = [filled]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        d.fix_boxes["truncate"].setChecked(True)
+        out = self.dir / "mf.csv"
+        self.opens, self.saves = [filled], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(jc.changes_path(out).exists())
+
+    def test_quick_check_needs_no_account_list_and_writes_nothing(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.assertFalse(d.check_button.isEnabled())
+        self.opens = [self.source]
+        self.click(d.source_button)
+        before = listing(self.dir)
+        self.click(d.check_button)
+        self.assertEqual("info", d.message.level, d.message.text())
+        self.assertIn("何も保存していません", d.message.text())
+        self.assertIn("変換できる見込み", d.report.toPlainText())
+        self.assertEqual(before, listing(self.dir))
+
+    def test_sample_runs_to_the_end_with_one_call(self) -> None:
+        d = self.dialog
+        sample = self.dir / "sample"
+        sample.mkdir()
+        d.sample_folder = lambda: sample
+        before = listing(self.dir)
+        d.run_sample()
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("5件変換できます", d.message.text())
+        self.assertIn("架空データ", d.report.toPlainText())
+        self.assertEqual("jdl", d.source)
+        self.assertTrue(d.check_button.isEnabled())
+        self.assertEqual(before, {k: v for k, v in listing(self.dir).items() if not k.startswith("sample")})
+        self.assertTrue(any(name.endswith("freee取込用.csv") for name in listing(sample)))
 
     def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
         d = self.dialog

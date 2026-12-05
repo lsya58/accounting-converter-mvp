@@ -56,8 +56,8 @@ def journals(path: Path) -> tuple[list[tuple], list[str]]:
     except UnicodeDecodeError:
         return [], [f"{path.name}: Shift_JIS で読めません"]
     rows = [row for row in csv.reader(io.StringIO(text)) if any(cell.strip() for cell in row)]
-    if rows and rows[0] and rows[0][0].startswith("//"):
-        rows = rows[1:]
+    # JDL の書き出しは先頭に「// 会社コード 会社名…」「// 出力期間…」のコメント行と見出し（//識別フラグ…）が付く
+    rows = [row for row in rows if not row[0].lstrip().startswith("//")]
     result: list[tuple] = []
     current: list[tuple] | None = None
     day = ""

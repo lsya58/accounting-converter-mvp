@@ -1,15 +1,18 @@
-"""JDL IBEX 出納帳 35.5「仕訳データ CSV 受入」（30列）の、変換ツール向けの軽い書き出し（PROBE_ONLY）.
+"""JDL IBEX 出納帳 35.5「仕訳データ CSV 入力」（30列）の、変換ツール向けの軽い書き出し（試行版）.
 
 MF→JDL の本番経路（adapters.output.jdl.preflight / JDLOutputAdapter）は会社ごとのマスタ・承認・
 Evidence に縛られた重い経路。こちらは「科目一覧（コード 名称）＋確認シート」だけで動く、
-freee など新しい入力元のための検証用の書き出しで、実機での取込・再Exportが一致するまで probe でしか出さない。
+freee など新しい入力元のための書き出し。2026-12-06 に JDL エビデンス用会社 0002（税抜・一括比例・切捨て）へ
+freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests/evidence/freee_to_jdl_t2）。
 
 書くもの（根拠）:
 - 列・識別フラグ（1111 / 1110・1100・1101）・日付 YYYYMMDD・金額は税込: profiles.jdl_official（公式仕様）
 - 科目はコードだけを書く（取扱説明書: コード・名称・正式名称のいずれか1つで取り込める）
 - 税: canonical_tax の JDL 表（「課区｜税区｜税入力方法」。MF→JDL の実機往復で取り込んだ組み合わせ）
 - 消費税は明示する。JDL の端数（切捨て）で計算し直した値と同じときだけ通す（違う値を JDL が保つかは未確認）
-- 摘要: 64バイトまでの確認済みの規則（profiles.jdl_official.jdl_description_fits）
+- 摘要: 全角30文字（60バイト）まで。0002 の実機で長い摘要が先頭30文字に切り詰められ、髙・﨑・ⅲ が「・」に、
+  末尾の空白が削除された（tests/evidence/coverage_jdl_pc3 README §5）。そのため JIS 第1・第2水準（shift_jis）と
+  そのまま残った記号だけを通し、末尾の空白も止める。
 
 止めるもの: 未確定の科目、補助・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
 課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
@@ -27,14 +30,34 @@ from accounting_converter.domain import canonical_tax as ct
 from accounting_converter.domain.journal import JournalEntry, JournalLine
 from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, journal_physical_rows
 from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTMENT_KEY
-from accounting_converter.profiles.jdl_official import (
-    jdl_description_fits,
-    jdl_ibex_cashbook_official_journal_import_spec,
-)
+from accounting_converter.profiles.jdl_official import jdl_ibex_cashbook_official_journal_import_spec
 
 COLUMN_COUNT = 30
 ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
 OBSERVED_ROUNDINGS = ("切捨て",)
+DESCRIPTION_LIMIT_BYTES = 60  # 全角30文字（0002 の実機で、それを超えた分が切り詰められた）
+# shift_jis（JIS X 0208）外でも、0002 の実機の取込・再Exportでそのまま残った文字
+KEPT_EXTRA_CHARACTERS = frozenset("①㈱№Ⅱ～－∥")
+
+
+def description_problem(text: str) -> str | None:
+    """JDL が黙って変える摘要なら、その理由コード."""
+    for character in text:
+        if character in KEPT_EXTRA_CHARACTERS:
+            continue
+        try:
+            character.encode("shift_jis")
+        except UnicodeEncodeError:
+            try:
+                character.encode("cp932")
+            except UnicodeEncodeError:
+                return "HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS"
+            return "HUMAN:JDL_DESCRIPTION_CHARACTER_REPLACED"
+    if len(text.encode("cp932")) > DESCRIPTION_LIMIT_BYTES:
+        return "HUMAN:JDL_DESCRIPTION_TOO_LONG"
+    if text != text.rstrip():
+        return "HUMAN:JDL_DESCRIPTION_TRAILING_SPACE"
+    return None
 
 
 @dataclass
@@ -133,7 +156,8 @@ def plan_entries(
     rounding: str,
     probe: bool = False,
 ) -> list[JdlEntryPlan]:
-    """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）."""
+    """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
+    `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、検証用の制限は外した）."""
     if tax_method not in ACCEPTED_TAX_METHODS:
         raise JdlJournalImportError(
             f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
@@ -146,8 +170,6 @@ def plan_entries(
     for entry in entries:
         plan = JdlEntryPlan(entry.id)
         plans.append(plan)
-        if not probe:
-            plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_WRITER_UNVERIFIED")
         if entry.metadata.get(ENTRY_CLOSING_ADJUSTMENT_KEY):
             plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_CLOSING_UNVERIFIED")
         if not entry.is_balanced():
@@ -158,13 +180,9 @@ def plan_entries(
             continue
         day = entry.date.strftime("%Y%m%d")
         for index, row in enumerate(rows):
-            try:
-                row.description.encode("cp932")
-            except UnicodeEncodeError:
-                plan.blockers.append("HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS")
-            else:
-                if not jdl_description_fits(row.description):
-                    plan.blockers.append("HUMAN:JDL_DESCRIPTION_TOO_LONG")
+            problem = description_problem(row.description)
+            if problem:
+                plan.blockers.append(problem)
             debit = _side(row.debit, source_vendor, accounts, plan.blockers)
             credit = _side(row.credit, source_vendor, accounts, plan.blockers)
             if len(rows) == 1:
