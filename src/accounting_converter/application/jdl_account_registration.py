@@ -142,10 +142,11 @@ class RegistrationCheck:
     passed: bool
     problems: tuple[str, ...]
     added_accounts: tuple[tuple[str, str], ...]  # (コード, 名前)
+    added_subaccounts: int = 0
 
     def summary(self) -> str:
         if self.passed:
-            return f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件）。ほかの変化はありません。"
+            return f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件・補助 {self.added_subaccounts} 件）。ほかの変化はありません。"
         return "照合 FAIL: " + "／".join(self.problems)
 
 
@@ -224,4 +225,4 @@ def verify_registration(
             )
     for parent, code in sorted(added_subs):
         problems.append(f"予定にない補助 {parent}-{code} が追加されています")
-    return RegistrationCheck(not problems, tuple(problems), tuple(matched))
+    return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0)

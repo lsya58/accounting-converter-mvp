@@ -55,7 +55,7 @@ class JdlAccountRegistrationTest(unittest.TestCase):
         result = reg.verify_registration(BEFORE, after, [REQUEST], [SUB])
         self.assertTrue(result.passed, result.problems)
         self.assertEqual((("8622", "テスト追加科目０１"),), result.added_accounts)
-        self.assertIn("PASS", result.summary())
+        self.assertIn("科目 1 件・補助 1 件", result.summary())
 
     def test_verify_fails_on_any_unplanned_change(self) -> None:
         cases = {
