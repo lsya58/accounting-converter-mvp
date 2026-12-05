@@ -244,6 +244,10 @@ class FirstReleaseGuiWorkflowTests(unittest.TestCase):
             self.assertIn("出力検証: 成功", completed.result_summary)
             self.assertIn("Output Validation結果: success", completed.verification_report)
             self.assertNotIn("完全架空GUI試験", completed.verification_report)
+            # 手作業が減った件数: 会社設定と同じアプリのフォルダにだけ記録し、画面の文に出す
+            self.assertIn("手で入力せずに済んだ仕訳", completed.user_message)
+            self.assertIn("1仕訳30秒で計算した控えめな目安", completed.user_message)
+            self.assertTrue((Path(store.root_dir).parent / "作業の記録.csv").exists())
 
     def test_valid_selection_enables_formal_conversion_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -6,6 +6,8 @@ application.journal_conversion を画面から使う。元ファイルは読む�
 """
 from __future__ import annotations
 
+import csv
+import io
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -18,6 +20,7 @@ from accounting_converter.application import client_memory as cm
 from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import sample_data as sd
+from accounting_converter.application import work_saved as ws
 from accounting_converter.application import journal_conversion as jc
 
 from . import components as ui
@@ -47,6 +50,7 @@ class JournalConversionDialog(QDialog):
         self.last_result: jc.ConversionResult | None = None
         self.last_check: cc.CheckResult | None = None
         self.memory = cm.ClientMemory()
+        self.work_log = ws.WorkLog()
         self.last_sheet_text: str | None = None  # 変換に使った（人が確定した）シート。保存できたら顧問先ごとに覚える
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -356,7 +360,7 @@ class JournalConversionDialog(QDialog):
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
-            + self._remember()
+            + self._remember() + self._work_saved(result.total)
         )
 
     def _save_partial(self) -> None:
@@ -378,7 +382,7 @@ class JournalConversionDialog(QDialog):
             f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
             f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
             f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
-            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember(),
+            f"{jc.IMPORT_SETTINGS[self.target]}" + self._remember() + self._work_saved(result.ready),
         )
 
     # ------------------------------------------------------------------ 顧問先ごとの記憶
@@ -406,6 +410,22 @@ class JournalConversionDialog(QDialog):
         if self.client_combo.findText(self.client_name) < 0:
             self.client_combo.addItem(self.client_name)
         return f"\n顧問先「{self.client_name}」の科目対応を覚えました。次回は自動で引き継ぎ、新しく出た科目だけ確認すれば済みます。"
+
+    def _merged_accounts(self) -> int:
+        """今回のシートで、変換先の科目一覧にある「名前が違う科目」にまとめた科目の数（新しく作る科目は数えない）."""
+        if self.last_sheet_text is None or self.accounts_path is None:
+            return 0
+        try:
+            known = set(jc.read_account_list(self.accounts_path))
+        except (ValueError, OSError):
+            return 0
+        rows = list(csv.reader(io.StringIO(self.last_sheet_text.lstrip("\ufeff"))))[1:]
+        return ws.merged_count((row[0], row[9]) for row in rows if len(row) > 9 and row[9].strip() in known)
+
+    def _work_saved(self, journals: int) -> str:
+        text = ws.record_and_message(
+            f"{self.source}→{self.target}", journals, log=self.work_log, merged_accounts=self._merged_accounts())
+        return "\n" + text if text else ""
 
     def _check(self) -> None:
         """読むだけ。ファイルは作らない."""
