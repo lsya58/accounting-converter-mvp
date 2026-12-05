@@ -95,7 +95,7 @@ class FreeeGenericImportOutputTest(unittest.TestCase):
         self.assert_blocked([simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕入10%", "対象外", None, "x")], "FREEE_TAX_AMOUNT_MISSING")
 
     def test_unobserved_tax_name_stops(self) -> None:
-        self.assert_blocked([simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "共対仕入10%", "対象外", "100", "x")], "FREEE_TAX_NAME_UNVERIFIED")
+        self.assert_blocked([simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕返10%", "対象外", "100", "x")], "FREEE_TAX_NAME_UNVERIFIED")
 
     def test_blank_source_tax_stops(self) -> None:
         self.assert_blocked([simple("X", date(2026, 11, 20), "現金", "現金", "1100", None, None, None, "x")], "FREEE_SOURCE_TAX_BLANK")
@@ -115,6 +115,8 @@ class FreeeGenericImportOutputTest(unittest.TestCase):
         self.assert_blocked([partner], "FREEE_COUNTERPARTY_UNVERIFIED")
         long_text = simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕入10%", "対象外", "100", "あ" * 1025)
         self.assert_blocked([long_text], "DESCRIPTION_TOO_LONG")
+        newline = simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕入10%", "対象外", "100", "a\nb")
+        self.assert_blocked([newline], "FREEE_DESCRIPTION_NEWLINE")
         negative = simple("X", date(2026, 11, 20), "消耗品費", "現金", "-1100", "課対仕入10%", "対象外", "100", "x")
         self.assert_blocked([negative], "AMOUNT_NOT_POSITIVE")
 
@@ -129,3 +131,17 @@ class FreeeGenericImportOutputTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MfDescriptionNewlineTest(unittest.TestCase):
+    """MF rejects the whole file when a 摘要 holds a line break (probe U-C04, 2026-12-05)."""
+
+    def test_newline_in_description_stops_mf(self) -> None:
+        from accounting_converter.adapters.output.moneyforward import journal_import as mfi
+
+        accounts = {(name, None): fg.FreeeAccount(name) for name in ("消耗品費", "現金")}
+        ok = simple("X", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕入10%", "対象外", "100", "ab")
+        broken = simple("Y", date(2026, 11, 20), "消耗品費", "現金", "1100", "課対仕入10%", "対象外", "100", "a\nb")
+        plans = mfi.plan_entries([ok, broken], ct.FREEE, accounts, rounding="切り捨て")
+        self.assertNotIn("HUMAN:MF_DESCRIPTION_NEWLINE", plans[0].blockers)
+        self.assertIn("HUMAN:MF_DESCRIPTION_NEWLINE", plans[1].blockers)
