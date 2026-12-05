@@ -152,6 +152,45 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("元100円→MF99円", d.report.toPlainText())
         self.assertEqual(before, listing(self.dir))
 
+    def test_previous_sheet_is_carried_over_for_the_same_client(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        first = self.dir / "first.csv"
+        self.saves = [first]
+        self.click(d.sheet_button)
+        self.assertIn("確認が要る 4 科目", d.message.text())
+        filled = self.fill(first, JDL_MAP)
+        # 翌月: 同じ顧問先。前回の確定シートを選ぶと、確定済みの科目は引き継がれ、確認が要るのは 0 科目
+        self.opens = [filled]
+        self.click(d.previous_button)
+        second = self.dir / "second.csv"
+        self.saves = [second]
+        self.click(d.sheet_button)
+        self.assertIn("前回から引き継ぎ 4 科目、確認が要る 0 科目", d.message.text())
+
+    def test_new_freee_accounts_are_listed(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        rows = list(csv.reader(io.StringIO(sheet.read_text(encoding="utf-8-sig"))))
+        for row in rows[1:]:
+            row[9] = JDL_MAP[row[0]] if row[0] != "7312 会議費" else "顧問先独自の会議費"
+            row[11] = "はい" if row[0] == "7312 会議費" else ""
+        filled = self.dir / "filled.csv"
+        buffer = io.StringIO()
+        csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+        filled.write_text("\ufeff" + buffer.getvalue(), encoding="utf-8")
+        self.opens, self.saves = [filled], [self.dir / "freee.csv"]
+        self.click(d.convert_button)
+        self.assertEqual(("顧問先独自の会議費",), d.last_result.new_accounts)
+        self.assertIn("freee の科目一覧にない科目（1）: 顧問先独自の会議費", d.report.toPlainText())
+
     def test_unreadable_source_shows_error(self) -> None:
         d = self.dialog
         self.source.write_bytes(b"not a journal\r\n")

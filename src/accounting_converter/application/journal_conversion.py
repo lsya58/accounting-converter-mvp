@@ -50,11 +50,19 @@ class ConversionRequest:
 
 
 @dataclass(frozen=True)
+class SheetSummary:
+    accounts: int        # 元の科目（補助）の数
+    carried_over: int    # 前回のシートから引き継いで確定済み
+    to_confirm: int      # 今回確認が要る（新しく出てきた科目など）
+
+
+@dataclass(frozen=True)
 class ConversionResult:
     total: int
     ready: int
     report: str
     output_text: str | None  # None when any journal stopped
+    new_accounts: tuple[str, ...] = ()  # 変換先の科目一覧にない科目（freee が取込時に作る）
 
     @property
     def complete(self) -> bool:
@@ -126,6 +134,28 @@ def build_sheet(request: ConversionRequest, previous_sheet: str | None = None) -
     return ft.build_account_sheet(entries, request.target_accounts, confirmed=confirmed, target=label)
 
 
+def summarize_sheet(sheet_text: str) -> SheetSummary:
+    """確認シート（このモジュールで作ったもの）の、確定済み・未確定の数."""
+    import csv
+    import io
+
+    rows = [row for row in csv.reader(io.StringIO(sheet_text.lstrip("\ufeff")))][1:]
+    rows = [row for row in rows if any(cell.strip() for cell in row)]
+    done = sum(1 for row in rows if len(row) > 9 and row[9].strip())
+    return SheetSummary(len(rows), done, len(rows) - done)
+
+
+def new_account_lines(new_accounts: Sequence[str], target: str) -> str:
+    if not new_accounts:
+        return ""
+    label = TARGETS[target]
+    return (
+        f"■ {label} の科目一覧にない科目（{len(new_accounts)}）: {'、'.join(new_accounts)}\n"
+        f"  {label} は取込のときにこの科目を新しく作ります（確認シートで「はい」とした科目だけ）。"
+        "既存の科目に寄せられる場合は、シートの「確定する科目」を書き換えてください。\n"
+    )
+
+
 def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
     if request.target == "mf" and request.mf_rounding not in MF_ROUNDINGS:
         raise JournalConversionError(
@@ -151,7 +181,13 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
         render = mfi.render
     ready = sum(plan.ready for plan in plans)
     output = render(plans) if ready == len(plans) else None
-    return ConversionResult(len(plans), ready, ft.render_report(plans, label), output)
+    known = set(request.target_accounts)
+    new_accounts = tuple(sorted({choice.account for choice in mapping.values() if choice.account not in known}))
+    report = ft.render_report(plans, label)
+    extra = new_account_lines(new_accounts, request.target)
+    if extra:
+        report = report.rstrip("\n") + "\n\n" + extra
+    return ConversionResult(len(plans), ready, report, output, new_accounts)
 
 
 def write_new_file(path: Path, text: str, *, bom: bool = False) -> None:
