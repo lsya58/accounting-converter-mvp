@@ -136,6 +136,19 @@ class FormatFixTest(ToolCase):
         self.assertEqual(0, code, err)
         self.assertEqual(plain.read_text(encoding="utf-8"), text)
 
+    def test_suggest_fixes_finds_only_the_helpful_fix_and_changes_nothing(self) -> None:
+        from accounting_converter.application import format_fixes as ff
+
+        request = jc.ConversionRequest(
+            source="jdl", target="mf", source_path=self.source, target_accounts=("現金", "消耗品費", "会議費", "売上高"),
+            jdl_tax_method="一括比例配分", mf_rounding="切り捨て")
+        sheet_text = jc.read_text(self.filled)
+        before = sorted(p.name for p in self.dir.iterdir())
+        self.assertEqual((("truncate",), 1), ff.suggest_fixes(request, sheet_text))
+        self.assertEqual(before, sorted(p.name for p in self.dir.iterdir()))
+        from dataclasses import replace
+        self.assertEqual(((), 0), ff.suggest_fixes(replace(request, format_fixes=frozenset({"truncate"})), sheet_text))
+
     def test_newlines_become_one_space_only_when_chosen(self) -> None:
         from dataclasses import replace
 
