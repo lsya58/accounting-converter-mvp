@@ -60,6 +60,14 @@ class PackTest(unittest.TestCase):
         self.assertIn(pack.FY2027.candidate_sha256, (REPO / "tests/test_mf_roundtrip_review.py").read_text(
             encoding="utf-8"))
 
+    def test_missing_files_give_a_japanese_message_not_a_traceback(self):
+        with self.assertRaisesRegex(pack.PackError, "正式CSVが見つかりません"):
+            pack.prepare(self.root / "none.csv", self.work, self.expected)
+        self.assertFalse(self.work.exists())
+        self.prepared()
+        with self.assertRaisesRegex(pack.PackError, "再Exportしたファイルが見つかりません"):
+            pack.verify(self.work, self.root / "none.csv", self.expected)
+
     def test_prepare_copies_the_exact_file_and_refuses_anything_else(self):
         self.prepared()
         self.assertEqual(sha(self.work / pack.IMPORT_NAME), sha(self.candidate))

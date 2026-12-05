@@ -26,6 +26,29 @@ python -m accounting_converter.tools.mf_fy2027_roundtrip_pack prepare --work dat
 - 作業フォルダの中身: `01_JDL取込用_mf_formal_jdl_FY2027-05.csv`（正式CSVのバイトコピー）、`record.json`（記入欄）、`チェックリスト.md`。
 - 既にファイルがあるフォルダには書きません（上書きしない）。
 
+### 正式CSVが見つからないとき
+
+既定の場所（`data/private/mf_482_formal_output/`）は、そのPCのこのクローンに無いことがあります（`data/private/` はGitで共有されない）。
+
+1. PC内を探す（ファイル名だけを表示）:
+
+   ```powershell
+   Get-ChildItem -Path $env:USERPROFILE -Recurse -Filter "mf_formal_jdl_FY2027-05.csv" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; (Get-FileHash $_.FullName).Hash }
+   ```
+
+   ハッシュが `090F3633…` で始まるものを `--candidate "<そのパス>"` で prepare に渡す。
+
+2. 無ければ作り直す。元のMF CSV（`仕訳帳_20261009_1130.csv`）を同じように探し、会社設定は**コピー**を使う（本物のAppDataは書き換えない）:
+
+   ```powershell
+   New-Item -ItemType Directory -Force data\private\store_copy | Out-Null
+   Copy-Item -Recurse "$env:LOCALAPPDATA\AccountingConverter\profiles","$env:LOCALAPPDATA\AccountingConverter\companies" data\private\store_copy
+   Get-ChildItem data\private\store_copy\companies -Directory | Select-Object Name
+   python -m accounting_converter.tools.mf_formal_output_by_period --source "<仕訳帳_20261009_1130.csv のパス>" --company-store data\private\store_copy --company-id <MF会社のフォルダ名> --output-dir data\private\mf_482_formal_output_regen
+   ```
+
+   その後 `--candidate data\private\mf_482_formal_output_regen\mf_formal_jdl_FY2027-05.csv` で prepare。会社設定が当時から変わっていればハッシュが一致せず prepare が止まる（その場合はAIに相談）。
+
 ## 2. JDLでの作業（Humanだけ）
 
 | # | 作業 | チェックポイント（record.json） | 止める条件 |
