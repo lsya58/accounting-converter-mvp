@@ -233,7 +233,12 @@ def sheet_header(target: str = "freee") -> tuple[str, ...]:
         "元の科目", "元の補助科目", "使われている行数",
         "候補1", "候補1の根拠", "候補2", "候補2の根拠", "候補3", "候補3の根拠",
         "確定する科目", "確定する補助科目", f"{target}にない科目の新規作成を許可（はい/空欄）",
+        KEEP_NAME_COLUMN,
     )
+
+
+# 顧問先が独自に作った科目を既存の科目にまとめるとき、元の科目名を摘要の先頭に【】で残す
+KEEP_NAME_COLUMN = "元の科目名を摘要に残す（はい/空欄）"
 
 
 SHEET_HEADER = sheet_header("freee")
@@ -254,11 +259,13 @@ def build_account_sheet(
     confirmed: Mapping[AccountKey, FreeeAccount] | None = None,
     candidates: CandidateFunc = rank_candidates,
     target: str = "freee",
+    keep_names: "Iterable[AccountKey]" = (),
 ) -> str:
     """未確定の科目を一覧にし、候補を添える（CSV、Excel で開けるよう BOM 付き UTF-8 で保存する想定）。
     既に確定済みの行は、確定欄を埋めた状態で出す。"""
     targets = [TargetAccount(code=name, name=name) for name in freee_accounts]
     confirmed = confirmed or {}
+    keep_names = set(keep_names)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(sheet_header(target))
@@ -275,13 +282,22 @@ def build_account_sheet(
         done = confirmed.get((account, sub))
         writer.writerow(
             [account, sub or "", str(count)] + cells
-            + [done.account if done else "", (done.sub_account or "") if done else "", ""]
+            + [done.account if done else "", (done.sub_account or "") if done else "", "",
+               "はい" if (account, sub) in keep_names else ""]
         )
     return buffer.getvalue()
 
 
 class AccountSheetError(ValueError):
     pass
+
+
+def _check_header(header: Sequence[str] | None, target: str) -> tuple[str, ...]:
+    """今の見出しか、「元の科目名を摘要に残す」列がない以前の見出し（2026-12-05 版）を受け付ける。"""
+    current = sheet_header(target)
+    if tuple(header or ()) in (current, current[:-1]):
+        return tuple(header or ())
+    raise AccountSheetError("科目対応の確認シートの見出しが違います。このツールで作ったシートを使ってください。")
 
 
 def load_account_sheet(
@@ -297,9 +313,7 @@ def load_account_sheet(
     （freee は取込時に知らない科目を新規作成するため、うっかり作らないように）。"""
     reader = csv.reader(io.StringIO(text.lstrip("﻿")))
     header = next(reader, None)
-    expected = sheet_header(target)
-    if tuple(header or ()) != expected:
-        raise AccountSheetError("科目対応の確認シートの見出しが違います。このツールで作ったシートを使ってください。")
+    expected = _check_header(header, target)
     known = set(freee_accounts) if freee_accounts is not None else None
     result: dict[AccountKey, FreeeAccount] = {}
     problems: list[str] = []
@@ -334,6 +348,19 @@ def load_account_sheet(
     if problems:
         raise AccountSheetError("\n".join(problems))
     return result
+
+
+def load_keep_names(text: str, *, target: str = "freee") -> set[AccountKey]:
+    """シートで「元の科目名を摘要に残す」が「はい」で、確定する科目が書かれた行の（元の科目, 補助）。"""
+    reader = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    header = _check_header(next(reader, None), target)
+    keep: set[AccountKey] = set()
+    if len(header) < 13:
+        return keep
+    for row in reader:
+        if len(row) == len(header) and row[9].strip() and row[12].strip() == "はい":
+            keep.add((row[0], row[1] or None))
+    return keep
 
 
 def write_text_file(path: Path, text: str, *, bom: bool = False) -> None:
