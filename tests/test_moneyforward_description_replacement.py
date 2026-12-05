@@ -44,6 +44,18 @@ class MoneyForwardDescriptionReplacementTests(unittest.TestCase):
             ["description_character"],
         )
 
+    def test_other_ibm_extension_characters_also_block(self):
+        # 﨑・ⅲ observed as "・" on 2026-12-06; ⅰ is in the same untested block.
+        for text in ("山﨑", "ⅲ号", "ⅰ号"):
+            result = MoneyForwardDescriptionReplacementPolicy(self._profile()).apply((self._entry(text),))
+            self.assertEqual(
+                [item.rule_id for item in result.validation_results],
+                ["MF-JDL-DESCRIPTION-NONROUNDTRIP-CHARACTER"],
+                text,
+            )
+        self.assertEqual(observed_jdl_description("山﨑"), "山・")
+        self.assertIsNone(recommended_description_replacement("山﨑"))
+
     def test_confirmed_exact_replacement_is_applied_and_reused(self):
         original = "髙橋"
         key = moneyforward_description_replacement_key(original)

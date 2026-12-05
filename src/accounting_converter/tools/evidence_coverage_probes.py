@@ -95,6 +95,7 @@ _MFX = "docs/research/moneyforward_observed_evidence.md"
 _JDL = "adapters/output/jdl/tax_semantics.py"
 _JDLY = "yayoi_buddies_evidence_campaign.md"
 _FP = "docs/development/evidence_collection_20261205_freee_mf.md"
+_JP3 = "tests/evidence/coverage_jdl_pc3/README.md"
 
 TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
     "freee": {
@@ -148,7 +149,7 @@ TAX_LITERALS: dict[str, dict[str, tuple[str, str, str]]] = {
         "NONTAX_PUR": ("非仕入｜｜", OBSERVED, _JDL),
         "EXPORT": ("輸出売｜｜", OBSERVED, _JDLY),
         "PUR10_80": ("仕　入｜10%免80｜内税", OBSERVED, _JDLY),
-        "PUR10_70": ("仕　入｜10%免70｜内税", CANDIDATE, ""),
+        "PUR10_70": ("仕　入｜10%免70｜内税", OBSERVED, _JP3),  # 0002, 1,100/70 kept (2026-12-06)
     },
 }
 
