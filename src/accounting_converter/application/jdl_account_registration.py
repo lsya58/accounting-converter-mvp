@@ -226,3 +226,83 @@ def verify_registration(
     for parent, code in sorted(added_subs):
         problems.append(f"予定にない補助 {parent}-{code} が追加されています")
     return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0)
+
+
+# ---------------------------------------------------------------- 科目対応シートから予定表を作る
+
+PLAN_HEADER = ("種類", "親科目コード", "親科目名", "名前", "略名称", "補助コード")
+
+
+@dataclass(frozen=True)
+class DraftPlan:
+    accounts: tuple[AccountRequest, ...]
+    subaccounts: tuple[SubaccountRequest, ...]
+    problems: tuple[str, ...]  # 人が予定表を直す必要があるもの（親科目が決まらない など）
+
+    def render(self) -> str:
+        rows = [",".join(PLAN_HEADER)]
+        for item in self.accounts:
+            rows.append(",".join(("科目", item.parent_code, item.parent_name, item.name, item.short_name, "")))
+        for item in self.subaccounts:
+            rows.append(",".join(("補助", item.parent_code, item.parent_name, item.name, "", str(int(item.code)))))
+        return "\r\n".join(rows) + "\r\n"
+
+
+def draft_plan_from_sheet(sheet_text: str, before: JdlMasterObservation, *, target: str = "JDL") -> DraftPlan:
+    """科目対応シートで確定した対応先のうち、JDL にまだ無いものを予定表の下書きにする。
+
+    - 科目: 「新規作成を許可」が「はい」の行だけ。親科目は候補1（JDL に同じ名前の科目が1つだけあるとき）。
+      決まらないときは親科目を空にして、problems に載せる（推測で決めない）。
+    - 補助: 確定する科目が JDL にあり、確定する補助科目がその科目の下に無いとき。コードは空いている番号の続き。
+    """
+    import csv
+    import io
+
+    from accounting_converter.application.freee_target import _check_header
+
+    reader = csv.reader(io.StringIO(sheet_text.lstrip("﻿")))
+    header = _check_header(next(reader, None), target)
+    by_name: dict[str, list[str]] = {}
+    for item in before.printed_accounts:
+        by_name.setdefault(item.name, []).append(item.code)
+    sub_codes: dict[str, set[int]] = {}
+    sub_names: set[tuple[str, str]] = set()
+    for item in before.subaccounts:
+        sub_codes.setdefault(item.parent_account_code, set()).add(int(item.code))
+        sub_names.add((item.parent_account_code, item.name))
+    accounts: list[AccountRequest] = []
+    subs: list[SubaccountRequest] = []
+    problems: list[str] = []
+    planned_accounts: set[str] = set()
+    for number, row in enumerate(reader, start=2):
+        if len(row) != len(header) or not row[9].strip():
+            continue
+        target_name, target_sub, allow_new = row[9].strip(), row[10].strip(), row[11].strip()
+        codes = by_name.get(jdl_saved_name(target_name)) or by_name.get(target_name)
+        if not codes:
+            if allow_new != "はい" or target_name in planned_accounts:
+                continue
+            planned_accounts.add(target_name)
+            parent_codes = by_name.get(row[3].strip(), [])
+            if len(parent_codes) == 1:
+                accounts.append(AccountRequest(parent_codes[0], row[3].strip(), target_name))
+            else:
+                accounts.append(AccountRequest("", "", target_name))
+                problems.append(
+                    f"{number}行目「{target_name}」: 親にする科目が決まりません。予定表の親科目コード・親科目名を記入してください"
+                )
+            continue
+        if not target_sub:
+            continue
+        if len(codes) != 1:
+            problems.append(f"{number}行目「{target_name}」: JDL に同じ名前の科目が複数あります。予定表で親科目コードを確認してください")
+            continue
+        parent = codes[0]
+        if (parent, target_sub) in sub_names:
+            continue
+        used = sub_codes.setdefault(parent, set())
+        code = max(used, default=0) + 1
+        used.add(code)
+        sub_names.add((parent, target_sub))
+        subs.append(SubaccountRequest(parent, target_name, str(code), target_sub))
+    return DraftPlan(tuple(accounts), tuple(subs), tuple(problems))

@@ -1,5 +1,7 @@
 """JDL に科目・補助を追加する準備（予定表 → 手順書）と、追加後の照合（科目一覧PDF の前後比較）。
 
+0. 科目対応シート（変換の確認シート）から、追加が必要なものの予定表の下書きを作る
+     python -m accounting_converter.tools.jdl_account_registration plan 科目対応シート.csv --before 追加前.pdf --out 予定表.csv
 1. 手順書を作る（予定表を確かめてから。問題があれば何も作らない）
      python -m accounting_converter.tools.jdl_account_registration guide 予定表.csv --before 追加前.pdf --out 手順書.txt
 2. JDL で手順書どおりに追加し、「科目印刷」で追加後の PDF を保存する
@@ -22,7 +24,7 @@ from pathlib import Path
 from accounting_converter.application import jdl_account_registration as reg
 from accounting_converter.application.jdl_account_list_pdf import JdlAccountListPdfTextParser, JdlAccountListTextPage
 
-PLAN_HEADER = ("種類", "親科目コード", "親科目名", "名前", "略名称", "補助コード")
+PLAN_HEADER = reg.PLAN_HEADER
 
 
 def _text(path: Path) -> str:
@@ -70,6 +72,10 @@ def read_master(pdf: Path):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="JDL への科目・補助の追加の準備と照合")
     sub = parser.add_subparsers(dest="command", required=True)
+    plan = sub.add_parser("plan", help="科目対応シートから、追加が必要なものの予定表（下書き）を作る")
+    plan.add_argument("sheet", type=Path)
+    plan.add_argument("--before", type=Path, required=True)
+    plan.add_argument("--out", type=Path, required=True)
     guide = sub.add_parser("guide")
     guide.add_argument("plan", type=Path)
     guide.add_argument("--before", type=Path, required=True)
@@ -80,6 +86,16 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--after", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "plan":
+            draft = reg.draft_plan_from_sheet(_text(args.sheet), read_master(args.before))
+            if args.out.exists():
+                raise ValueError(f"同じ名前のファイルがあるため上書きしません: {args.out}")
+            args.out.write_text("\ufeff" + draft.render(), encoding="utf-8", newline="")
+            print(f"予定表の下書きを作りました: {args.out}（科目 {len(draft.accounts)} 件・補助 {len(draft.subaccounts)} 件）")
+            for problem in draft.problems:
+                print(f"  - {problem}")
+            print("内容を確かめて（必要なら直して）から、guide で手順書を作ってください。")
+            return 0
         accounts, subs = read_plan(args.plan)
         before = read_master(args.before)
         if args.command == "guide":

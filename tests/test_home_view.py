@@ -169,12 +169,12 @@ class HomePresentationTest(unittest.TestCase):
         home = hv.build_home(state(), yayoi=overview())
         self.assertEqual(metric(home, "元仕訳").value, "2,514")
         self.assertEqual(metric(home, "変換可能").value, "2,479")
-        self.assertEqual(metric(home, "BLOCK").value, "35")
+        self.assertEqual(metric(home, "止まっている").value, "35")
         self.assertEqual(metric(home, "税理士の判断").value, "20")
         self.assertEqual(metric(home, "承認済み").value, "0")
         self.assertEqual(metric(home, "移行全体").value, "未完了")
         self.assertIn("未移行 35仕訳", metric(home, "移行全体").hint)
-        self.assertIn("READY-only出力が見つかっていません", metric(home, "移行全体").hint)
+        self.assertIn("変換できる仕訳だけの出力が見つかっていません", metric(home, "移行全体").hint)
         targets = [a.target for a in home.next_actions]
         self.assertEqual(targets[:3], ["diagnosis", "review", "output"])
         self.assertEqual([a.priority for a in home.next_actions][:3], [3, 4, 5])
@@ -200,7 +200,7 @@ class HomePresentationTest(unittest.TestCase):
 
     def test_while_diagnosing_nothing_is_guessed(self):
         home = hv.build_home(state(), yayoi_busy=True)
-        for label in ("変換可能", "BLOCK", "税理士の判断", "承認済み"):
+        for label in ("変換可能", "止まっている", "税理士の判断", "承認済み"):
             self.assertEqual(metric(home, label).value, "—", label)
         self.assertEqual(home.message[0], "info")
         self.assertIn("保存はしません", home.message[1])
@@ -208,7 +208,7 @@ class HomePresentationTest(unittest.TestCase):
     def test_an_undiagnosed_count_is_named_undiagnosed_never_zero(self):
         for kwargs, word in (({}, "未診断"), ({"yayoi_busy": True}, "診断中"), ({"yayoi_error": "x"}, "診断できません")):
             home = hv.build_home(state(), **kwargs)
-            for label in ("変換可能", "BLOCK", "税理士の判断", "承認済み"):
+            for label in ("変換可能", "止まっている", "税理士の判断", "承認済み"):
                 with self.subTest(word=word, label=label):
                     self.assertEqual(metric(home, label).value, "—")
                     self.assertNotIn("0", metric(home, label).value)
@@ -236,7 +236,7 @@ class HomePresentationTest(unittest.TestCase):
                 self.assertFalse(any("READY" in a.text for a in home.next_actions))
         ready = hv.build_home(state(RecognizedFormat.MONEYFORWARD, journals=378,
                                     formal_ready_summary=(378, 378)))
-        self.assertEqual((metric(ready, "変換可能").value, metric(ready, "BLOCK").value), ("378", "0"))
+        self.assertEqual((metric(ready, "変換可能").value, metric(ready, "止まっている").value), ("378", "0"))
 
     def test_unknown_format_says_what_happened(self):
         home = hv.build_home(state(RecognizedFormat.UNKNOWN, journals=None))
@@ -293,7 +293,7 @@ class HomePresentationTest(unittest.TestCase):
         self.assertEqual(metric(home, "移行全体").value, "未完了")
         texts = " ".join(a.text for a in home.next_actions)
         self.assertIn("2件あります", texts)
-        self.assertNotIn("READYの仕訳だけを出力できます", texts)
+        self.assertNotIn("変換できる仕訳だけを出力できます", texts)
 
     def test_an_outdated_output_is_listed_but_never_used(self):
         runs = (_run("OUTDATED", "old.csv", usable=False), _run("NO_TRACKER", "new.csv"))

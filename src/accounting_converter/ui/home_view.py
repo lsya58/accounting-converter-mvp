@@ -152,11 +152,11 @@ def _migration(yayoi: dict | None) -> Metric:
         return Metric("移行全体", "完了", "管理表の最終判定が「移行完了」です", "ready")
     state = yayoi.get("run_state")
     reason = {
-        None: ("READY-only出力が見つかっていません" if not yayoi.get("runs_found")
-               else "READY-only出力が複数あります（未移行の管理で1つ選んでください）"),
-        "NO_TRACKER": "READY-only出力はあります（管理表は未作成）",
+        None: ("変換できる仕訳だけの出力が見つかっていません" if not yayoi.get("runs_found")
+               else "変換できる仕訳だけの出力が複数あります（未移行の管理で1つ選んでください）"),
+        "NO_TRACKER": "変換できる仕訳だけの出力はあります（管理表は未作成）",
         "TRACKED": "管理表で管理中（最終判定は未完了）",
-        "REJECTED": "READY-only出力が検証に失敗しました",
+        "REJECTED": "変換できる仕訳だけの出力が検証に失敗しました",
         "TRACKER_MISMATCH": "管理表が出力と対応しません（使っていません）",
         "TRACKER_INVALID": "管理表を読めません",
     }.get(state, "状態を確認できません")
@@ -246,7 +246,7 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
         metrics = (
             Metric("元仕訳", "—", "仕訳データ未選択"),
             Metric("変換可能", "—", "仕訳データ未選択"),
-            Metric("BLOCK", "—", "仕訳データ未選択"),
+            Metric("止まっている", "—", "仕訳データ未選択"),
             Metric("税理士の判断", "—", "仕訳データ未選択"),
             Metric("承認済み", "—", "仕訳データ未選択"),
         )
@@ -269,8 +269,8 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
         if yayoi is not None:
             ready, blocked = _n(yayoi["ready"]), _n(yayoi["blocked"])
             total_text = _n(yayoi["total"])
-            ready_hint = "正式診断でREADY"
-            blocked_hint = "未移行（READY-only出力に入らない）"
+            ready_hint = "正式な診断で変換できる"
+            blocked_hint = "未移行（変換できる仕訳だけの出力に入らない）"
             review_journals = yayoi["accountant_journals"]
             accountant = _n(review_journals)
             accountant_hint = f"仕訳（判断待ちの項目 {_n(yayoi['pending_items'])}件）"
@@ -279,7 +279,7 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
             if yayoi.get("ledger_error"):
                 approvals, approvals_hint = "—", "承認台帳を読めません: " + yayoi["ledger_error"]
             if yayoi["ready"] + yayoi["blocked"] != yayoi["total"]:
-                notes.append("元仕訳とREADY・BLOCKの合計が一致しません。診断情報をコピーして担当者へ確認してください。")
+                notes.append("元仕訳と「変換可能」「止まっている」の合計が一致しません。診断情報をコピーして担当者へ確認してください。")
             if yayoi["blocked"]:
                 actions.append(NextAction(
                     f"変換できない {_n(yayoi['blocked'])}仕訳の理由と担当を確認してください。",
@@ -293,20 +293,20 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
             unused = [r for r in runs if not r.get("usable")]
             if unused:
                 notes.append(
-                    f"この元データの旧い・使えないREADY-only出力が {len(unused)}件あります（"
+                    f"この元データの旧い・使えない変換できる仕訳だけの出力が {len(unused)}件あります（"
                     + "、".join(f"{r['file']}: {RUN_STATE_TEXT.get(r.get('state'), r.get('state'))}" for r in unused)
                     + "）。削除はしません。出力・照合で内容を確認できます。")
             if len(usable) > 1:
                 actions.append(NextAction(
-                    f"現在の診断と一致するREADY-only出力が {len(usable)}件あります。未移行の管理で使う出力を1つ選んでください。",
+                    f"現在の診断と一致する変換できる仕訳だけの出力が {len(usable)}件あります。未移行の管理で使う出力を1つ選んでください。",
                     "review", "要確認で未移行の管理へ", 6))
             elif not usable and yayoi["ready"]:
                 actions.append(NextAction(
-                    "現在の診断と一致するREADY-only出力はまだありません。READYの仕訳だけを出力できます（未移行分は手入力・後日対応）。",
+                    "現在の診断と一致する変換できる仕訳だけの出力はまだありません。変換できる仕訳だけを出力できます（未移行分は手入力・後日対応）。",
                     "output", "出力・照合へ", 5))
             elif usable and usable[0].get("state") == "NO_TRACKER":
                 actions.append(NextAction(
-                    f"READY-only出力（{usable[0]['file']}）の未移行の管理を始められます（管理表は明示操作で作成）。",
+                    f"変換できる仕訳だけの出力（{usable[0]['file']}）の未移行の管理を始められます（管理表は明示操作で作成）。",
                     "review", "要確認で未移行の管理へ", 6))
         elif yayoi_busy:
             message = ("info", "診断しています…（全仕訳を正式診断します。保存はしません）")
@@ -315,7 +315,7 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
         metrics = (
             Metric("元仕訳", total_text, "仕訳"),
             Metric("変換可能", ready, ready_hint, "ready"),
-            Metric("BLOCK", blocked, blocked_hint, "block"),
+            Metric("止まっている", blocked, blocked_hint, "block"),
             Metric("税理士の判断", accountant, accountant_hint, "pending"),
             Metric("承認済み", approvals, approvals_hint, "pending"),
         )
@@ -330,11 +330,11 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
         metrics = (
             Metric("元仕訳", total_text, "仕訳"),
             Metric("変換可能", ready, hint, "ready"),
-            Metric("BLOCK", blocked, hint, "block"),
+            Metric("止まっている", blocked, hint, "block"),
             Metric("税理士の判断", "対象外", excluded),
             Metric("承認済み", "対象外", excluded),
         )
-        migration = Metric("移行全体", "対象外", "未移行の管理は弥生のREADY-only出力のみ")
+        migration = Metric("移行全体", "対象外", "未移行の管理は弥生の変換できる仕訳だけの出力のみ")
         review_journals = 0 if fmt is not RecognizedFormat.YAYOI else None
         if fmt is RecognizedFormat.YAYOI and company is None:
             notes.append("会社を選ぶと弥生データの正式診断を行います。")
