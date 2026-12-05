@@ -65,14 +65,14 @@ class AccountantWaitCard(QFrame):
         self.lock.setWordWrap(True)
         layout.addWidget(self.lock)
         self.details_section, self.details = ui.collapsible_text(
-            "詳細を表示（根拠と理由の全文・変換先の候補・課税上の注意・Evidence・確認の手順）")
+            "詳細を表示（根拠と理由の全文・変換先の候補・課税上の注意・実機確認の記録・確認の手順）")
         self.details.setAccessibleName("税理士の確認待ちの詳細")
         layout.addWidget(self.details_section)
         self._plain = ""
 
     def show_summary(self, summary: mv.AccountantSummary) -> None:
         facts = (("状態", summary.state), ("対象", summary.target), ("対象の明細行", "／".join(summary.lines)),
-                 ("JDL技術Evidence", summary.evidence), ("不足", summary.missing), ("次の操作", summary.next_action))
+                 ("JDLでの実機確認", summary.evidence), ("不足", summary.missing), ("次の操作", summary.next_action))
         self.summary.setText("<table cellspacing='0' cellpadding='2'>" + "".join(
             f"<tr><td style='padding-right:12px; white-space:nowrap'><b>{escape(k)}</b></td><td>{escape(v)}</td></tr>"
             for k, v in facts) + "</table>")
@@ -260,7 +260,7 @@ class MappingReviewPanel(QWidget):
         if waiting:
             lines = [f"{mv.GROUP_TITLES[r.group]}「{r.source}」: 対象 {r.usage}。根拠: {r.reason or '実機の確認がありません'}"
                      for r in waiting]
-            lines.append("次に必要な行動: JDL実機でこの内容を含む仕訳の取込を確認し、結果（Evidence）が記録されるのを待ちます。")
+            lines.append("次に必要な行動: JDL実機でこの内容を含む仕訳の取込を確認し、結果（実機確認の記録）が残るのを待ちます。")
             lines.append(mv.EVIDENCE_LOCK)
             self.evidence_card.set_lines(lines)
             self.evidence_card.setAccessibleName(f"JDLでの確認待ち {len(waiting):,}件")

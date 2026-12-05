@@ -202,7 +202,7 @@ class SettingsPage(QWidget):
             layout.addWidget(fold)
         impacts = [f"<b>{_esc(r.label)}</b>: {_esc(r.impact)}" for r in section.rows if r.impact]
         if impacts:
-            impact_section, body = ui.collapsible_text("変更した場合の影響（READY / BLOCK）")
+            impact_section, body = ui.collapsible_text("変更した場合の影響（変換できる／止まる）")
             body.setText("<br>".join(impacts))
             layout.addWidget(impact_section)
         if danger:

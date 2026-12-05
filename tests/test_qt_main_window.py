@@ -145,7 +145,7 @@ class MainWindowTest(unittest.TestCase):
             d2 = env.overview()
             self.assertEqual(self._value(window, "元仕訳"), f"{d2['total']:,}")
             self.assertEqual(self._value(window, "変換可能"), f"{d2['ready']:,}")
-            self.assertEqual(self._value(window, "BLOCK"), f"{d2['blocked']:,}")
+            self.assertEqual(self._value(window, "止まっている"), f"{d2['blocked']:,}")
             self.assertEqual(self._value(window, "承認済み"), "0")
             self.assertEqual(self._value(window, "移行全体"), "未完了")
             self.assertIn("＝", window.home_page.counts_label.text())

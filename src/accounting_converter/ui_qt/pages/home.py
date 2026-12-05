@@ -36,7 +36,7 @@ class HomePage(QWidget):
         self.metric_grid.setHorizontalSpacing(12)
         self.metric_grid.setVerticalSpacing(12)
         self.metric_cards: dict[str, ui.MetricCard] = {}
-        for index, label in enumerate(("元仕訳", "変換可能", "BLOCK", "税理士の判断", "承認済み", "移行全体")):
+        for index, label in enumerate(("元仕訳", "変換可能", "止まっている", "税理士の判断", "承認済み", "移行全体")):
             card = ui.MetricCard(label)
             self.metric_cards[label] = card
             self.metric_grid.addWidget(card, index // 3, index % 3)
@@ -81,9 +81,9 @@ class HomePage(QWidget):
         for metric in (*presentation.metrics, presentation.migration):
             self.metric_cards[metric.label].set_value(metric.value, metric.hint, metric.tone)
         by_label = {m.label: m.value for m in presentation.metrics}
-        if all(by_label.get(k, "—") not in ("—", "対象外") for k in ("元仕訳", "変換可能", "BLOCK")):
+        if all(by_label.get(k, "—") not in ("—", "対象外") for k in ("元仕訳", "変換可能", "止まっている")):
             self.counts_label.setText(
-                f"元仕訳 {by_label['元仕訳']} ＝ 変換可能 {by_label['変換可能']} ＋ BLOCK {by_label['BLOCK']}"
+                f"元仕訳 {by_label['元仕訳']} ＝ 変換可能 {by_label['変換可能']} ＋ 止まっている {by_label['止まっている']}"
                 f"　移行全体: {presentation.migration.value}")
         else:
             self.counts_label.setText("")
