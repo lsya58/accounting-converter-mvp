@@ -191,6 +191,38 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual(("顧問先独自の会議費",), d.last_result.new_accounts)
         self.assertIn("freee の科目一覧にない科目（1）: 顧問先独自の会議費", d.report.toPlainText())
 
+    def test_kept_source_name_goes_to_the_description(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        rows = list(csv.reader(io.StringIO(sheet.read_text(encoding="utf-8-sig"))))
+        for row in rows[1:]:
+            # 独自の会議費を既存の消耗品費にまとめ、元の科目名を摘要に残す
+            row[9] = "消耗品費" if row[0] == "7312 会議費" else JDL_MAP[row[0]]
+            row[12] = "はい" if row[0] == "7312 会議費" else ""
+        filled = self.dir / "filled.csv"
+        buffer = io.StringIO()
+        csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+        filled.write_text("\ufeff" + buffer.getvalue(), encoding="utf-8")
+        out = self.dir / "freee.csv"
+        self.opens, self.saves = [filled], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("【7312 会議費】架空 複合2", out.read_text(encoding="utf-8"))
+
+        # 翌月: 前回のシートを引き継ぐと「残す」の指定も引き継がれる
+        self.opens = [filled]
+        self.click(d.previous_button)
+        second = self.dir / "second.csv"
+        self.saves = [second]
+        self.click(d.sheet_button)
+        kept = [row for row in csv.reader(io.StringIO(second.read_text(encoding="utf-8-sig"))) if row[0] == "7312 会議費"]
+        self.assertEqual("はい", kept[0][12])
+
     def test_unreadable_source_shows_error(self) -> None:
         d = self.dialog
         self.source.write_bytes(b"not a journal\r\n")

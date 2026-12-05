@@ -13,6 +13,7 @@ from typing import Sequence
 from accounting_converter.adapters.output.freee import generic_import as fg
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.application import freee_target as ft
+from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
 from accounting_converter.application.yayoi_sources import REPORT, detect_format
 from accounting_converter.domain import canonical_tax as ct
@@ -126,12 +127,15 @@ def _allow_new(target: str) -> bool:
 def build_sheet(request: ConversionRequest, previous_sheet: str | None = None) -> str:
     entries = load_entries(request)
     label = TARGETS[request.target]
-    confirmed = None
+    confirmed, keep = None, set()
     if previous_sheet is not None:
         confirmed = ft.load_account_sheet(
             previous_sheet, request.target_accounts, target=label, allow_new_accounts=_allow_new(request.target)
         )
-    return ft.build_account_sheet(entries, request.target_accounts, confirmed=confirmed, target=label)
+        keep = ft.load_keep_names(previous_sheet, target=label)
+    return ft.build_account_sheet(
+        entries, request.target_accounts, confirmed=confirmed, target=label, keep_names=keep
+    )
 
 
 def summarize_sheet(sheet_text: str) -> SheetSummary:
@@ -167,6 +171,8 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
     mapping = ft.load_account_sheet(
         sheet_text, request.target_accounts, target=label, allow_new_accounts=_allow_new(request.target)
     )
+    # 独自科目を既存の科目にまとめた行は、元の科目名を摘要の先頭に残す（シートで「はい」とした科目だけ）
+    entries = with_source_account_notes(entries, ft.load_keep_names(sheet_text, target=label))
     vendor = SOURCES[request.source][0]
     plans: Sequence
     if request.target == "freee":
