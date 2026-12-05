@@ -43,7 +43,7 @@ _OWNER = {"HUMAN": "利用者", "SYSTEM_EVIDENCE": "開発（実機確認）", "
 
 BLOCKER_TEXTS: dict[str, BlockerText] = {
     "ACCOUNT_MAPPING": BlockerText(
-        "この科目（補助）を freee のどの科目にするか、まだ決まっていません。",
+        "この科目（補助）を {target} のどの科目にするか、まだ決まっていません。",
         "科目対応の確認シートで「確定する科目」を記入して、もう一度変換してください。",
         "利用者",
     ),
@@ -102,6 +102,66 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "元のソフトでその仕訳を確認してください。",
         "利用者",
     ),
+    "TAX_AMOUNT_ON_UNTAXED_LINE": BlockerText(
+        "税区分が「対象外」なのに消費税額が入っています。そのまま変換すると税額が消えます。",
+        "元のソフトで、その行の税区分と税額を確認してください。",
+        "利用者",
+    ),
+    "SOURCE_TAX_BLANK": BlockerText(
+        "元データの税区分が空欄です。「対象外」と決めつけずに止めています。",
+        "元のソフトで税区分を入れてから出力し直すか、開発側にご相談ください。",
+        "開発（実機確認）",
+    ),
+    "SOURCE_NOT_TAX_INCLUSIVE": BlockerText(
+        "元データの税計算区分が「内税」ではありません（外税・別記など）。金額が税抜のため、そのまま入れると合計が変わります。",
+        "元のソフトで税込（内税）の仕訳として出力できるか確認してください。外税の変換は未対応です。",
+        "開発（実装）",
+    ),
+    "MF_TAX_WOULD_CHANGE": BlockerText(
+        "MF は取込時に消費税額を自分で計算し直します。この行は MF の計算結果が元の税額と違うため、そのまま入れると税額が変わります。",
+        "元のソフトで税額を確認してください。違いを受け入れるか（MF で手修正するか）は事務所でご判断ください。自動では変えません。",
+        "利用者",
+    ),
+    "MF_TAX_AMOUNT_MISSING": BlockerText(
+        "課税の行に消費税額がありません。MF の計算と照合できないため止めています。",
+        "税額を含む形式で元データを出力し直してください。",
+        "利用者",
+    ),
+    "MF_TAX_NAME_UNVERIFIED": BlockerText(
+        "この税区分を MF のどの税区分にするか、実機でまだ確認していません。",
+        "開発側で MF のテスト事業所に取り込んで確認するまで、この仕訳は変換しません。",
+        "開発（実機確認）",
+    ),
+    "MF_DESCRIPTION_TOO_LONG": BlockerText(
+        "摘要が 200 文字を超えています。MF は黙って 200 文字に切り詰めます。",
+        "元のソフトで摘要を短くしてから、出力し直してください（自動では切り詰めません）。",
+        "利用者",
+    ),
+    "MF_CLOSING_DATE_MOVES": BlockerText(
+        "決算整理仕訳です。MF は取込時に日付を期末日に変えてしまいます。",
+        "MF で手入力するか、扱いを事務所でご判断ください。",
+        "利用者",
+    ),
+    "MF_SUBACCOUNT_UNVERIFIED": BlockerText(
+        "補助科目の付いた仕訳は、MF への取込をまだ実機で確認していません。",
+        "確認が済むまで変換しません。補助科目を空欄にしてよいかは事務所でご判断ください。",
+        "開発（実機確認）",
+    ),
+    "MF_DEPARTMENT_UNVERIFIED": BlockerText(
+        "部門の付いた仕訳は、MF への取込をまだ実機で確認していません。",
+        "確認が済むまで変換しません。",
+        "開発（実機確認）",
+    ),
+    "MF_COUNTERPARTY_UNVERIFIED": BlockerText(
+        "取引先の付いた仕訳は、MF への取込をまだ実機で確認していません。",
+        "確認が済むまで変換しません。",
+        "開発（実機確認）",
+    ),
+    "MF_AMOUNT_NOT_POSITIVE_INTEGER": BlockerText(
+        "金額が 0 以下、または円未満の端数があります。",
+        "元のソフトで、その仕訳の金額を確認してください（自動で貸借を入れ替えません）。",
+        "開発（実機確認）",
+    ),
     "PHYSICAL_ROWS_MISSING": BlockerText(
         "この入力形式は、仕訳の行の並び（行ごとの摘要）をまだ読み取れません。",
         "開発側の対応待ちです。",
@@ -123,21 +183,21 @@ def _code_of(blocker: str) -> tuple[str, str]:
     return blocker, ""
 
 
-def describe_blocker(blocker: str) -> BlockerText:
+def describe_blocker(blocker: str, target: str = "freee") -> BlockerText:
     code, _ = _code_of(blocker)
     text = BLOCKER_TEXTS.get(code)
     if text is not None:
-        return text
+        return BlockerText(text.reason.format(target=target), text.next_action.format(target=target), text.owner)
     owner = _OWNER.get(blocker.split(":", 1)[0], "開発（実装）")
     return BlockerText(f"想定していない理由で止まりました（{blocker}）。", "開発側にご連絡ください。", owner)
 
 
-def render_report(plans: Sequence[FreeeEntryPlan]) -> str:
-    """変換の結果を、件数・理由別・次にやることの順で日本語にする."""
+def render_report(plans: Sequence[FreeeEntryPlan], target: str = "freee") -> str:
+    """変換の結果を、件数・理由別・次にやることの順で日本語にする（plans は freee・MF どちらの計画でもよい）."""
     ready = sum(plan.ready for plan in plans)
     blocked = [plan for plan in plans if not plan.ready]
     lines = [
-        "freee 取込用CSVの変換結果",
+        f"{target} 取込用CSVの変換結果",
         f"  仕訳 {len(plans)} 件のうち、変換できる仕訳 {ready} 件・止まった仕訳 {len(blocked)} 件",
     ]
     if not blocked:
@@ -151,7 +211,7 @@ def render_report(plans: Sequence[FreeeEntryPlan]) -> str:
             code, detail = _code_of(blocker)
             grouped.setdefault(code, []).append((plan.entry_id, detail))
     for code, items in grouped.items():
-        text = BLOCKER_TEXTS.get(code) or describe_blocker(code)
+        text = describe_blocker(code, target)
         journals = list(dict.fromkeys(entry_id for entry_id, _ in items))
         details = [detail for _, detail in items if detail]
         lines.append(f"■ {text.reason}（{len(journals)} 仕訳）")
@@ -168,11 +228,15 @@ def render_report(plans: Sequence[FreeeEntryPlan]) -> str:
 
 # ---------------------------------------------------------------- account sheet
 
-SHEET_HEADER = (
-    "元の科目", "元の補助科目", "使われている行数",
-    "候補1", "候補1の根拠", "候補2", "候補2の根拠", "候補3", "候補3の根拠",
-    "確定する科目", "確定する補助科目", "freeeにない科目の新規作成を許可（はい/空欄）",
-)
+def sheet_header(target: str = "freee") -> tuple[str, ...]:
+    return (
+        "元の科目", "元の補助科目", "使われている行数",
+        "候補1", "候補1の根拠", "候補2", "候補2の根拠", "候補3", "候補3の根拠",
+        "確定する科目", "確定する補助科目", f"{target}にない科目の新規作成を許可（はい/空欄）",
+    )
+
+
+SHEET_HEADER = sheet_header("freee")
 
 
 def _source_accounts(entries: Iterable[JournalEntry]) -> Counter:
@@ -189,6 +253,7 @@ def build_account_sheet(
     *,
     confirmed: Mapping[AccountKey, FreeeAccount] | None = None,
     candidates: CandidateFunc = rank_candidates,
+    target: str = "freee",
 ) -> str:
     """未確定の科目を一覧にし、候補を添える（CSV、Excel で開けるよう BOM 付き UTF-8 で保存する想定）。
     既に確定済みの行は、確定欄を埋めた状態で出す。"""
@@ -196,7 +261,7 @@ def build_account_sheet(
     confirmed = confirmed or {}
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
-    writer.writerow(SHEET_HEADER)
+    writer.writerow(sheet_header(target))
     for (account, sub), count in sorted(_source_accounts(entries).items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1] or "")):
         found = list(candidates(account, targets, limit=3)) if targets else []
         cells: list[str] = []
@@ -219,14 +284,21 @@ class AccountSheetError(ValueError):
     pass
 
 
-def load_account_sheet(text: str, freee_accounts: Sequence[str] | None = None) -> dict[AccountKey, FreeeAccount]:
+def load_account_sheet(
+    text: str,
+    freee_accounts: Sequence[str] | None = None,
+    *,
+    target: str = "freee",
+    allow_new_accounts: bool = True,
+) -> dict[AccountKey, FreeeAccount]:
     """人が確定した行だけを読み込む。空欄の行は未確定のまま（変換は止まる）。
 
     freee の科目一覧を渡した場合、一覧にない科目は「新規作成を許可」が「はい」の行だけ受け付ける
     （freee は取込時に知らない科目を新規作成するため、うっかり作らないように）。"""
     reader = csv.reader(io.StringIO(text.lstrip("﻿")))
     header = next(reader, None)
-    if tuple(header or ()) != SHEET_HEADER:
+    expected = sheet_header(target)
+    if tuple(header or ()) != expected:
         raise AccountSheetError("科目対応の確認シートの見出しが違います。このツールで作ったシートを使ってください。")
     known = set(freee_accounts) if freee_accounts is not None else None
     result: dict[AccountKey, FreeeAccount] = {}
@@ -234,24 +306,31 @@ def load_account_sheet(text: str, freee_accounts: Sequence[str] | None = None) -
     for number, row in enumerate(reader, start=2):
         if not any(cell.strip() for cell in row):
             continue
-        if len(row) != len(SHEET_HEADER):
+        if len(row) != len(expected):
             problems.append(f"{number}行目: 列の数が違います")
             continue
         account, sub = row[0], row[1] or None
-        target, target_sub, allow_new = row[9].strip(), row[10].strip() or None, row[11].strip()
-        if not target:
+        target_name, target_sub, allow_new = row[9].strip(), row[10].strip() or None, row[11].strip()
+        if not target_name:
             continue
-        if known is not None and target not in known and allow_new != "はい":
-            problems.append(
-                f"{number}行目: 「{target}」は freee の科目一覧にありません。"
-                "新規作成してよい場合は最後の列に「はい」と書いてください"
-            )
-            continue
+        if known is not None and target_name not in known:
+            if not allow_new_accounts:
+                problems.append(
+                    f"{number}行目: 「{target_name}」は {target} の科目一覧にありません。"
+                    f"{target} では、一覧にない科目の取込をまだ確認していません。先に {target} で科目を作ってください"
+                )
+                continue
+            if allow_new != "はい":
+                problems.append(
+                    f"{number}行目: 「{target_name}」は {target} の科目一覧にありません。"
+                    "新規作成してよい場合は最後の列に「はい」と書いてください"
+                )
+                continue
         key = (account, sub)
         if key in result:
             problems.append(f"{number}行目: 「{account}」が2回出てきます")
             continue
-        result[key] = FreeeAccount(target, target_sub)
+        result[key] = FreeeAccount(target_name, target_sub)
     if problems:
         raise AccountSheetError("\n".join(problems))
     return result

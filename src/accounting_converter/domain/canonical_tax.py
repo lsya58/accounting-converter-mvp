@@ -112,6 +112,7 @@ class TaxNameEntry:
 MF = "moneyforward"
 FREEE = "freee"
 YAYOI = "yayoi"
+JDL = "jdl"
 
 _MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
 _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
@@ -119,6 +120,15 @@ _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
 # into one identity (yayoi_source_tax_identity); a purchase without 適格｜100% is a
 # different treatment (経過措置・控除不可) and is not in this table.
 _YAYOI_REPORT = "docs/design/yayoi_journal_report_source.md (real 仕訳日記帳 汎用形式, 2026-11)"
+
+# JDL IBEX 出納帳 30列 (source only). The name is 課区｜税区｜税入力方法 as JDL
+# writes them (application.jdl_source.jdl_tax_name); "｜｜" is a line with all
+# three blank. Each literal was imported into and re-exported from the real JDL
+# (adapters/output/jdl/tax_semantics.py, jdl_real_evidence_log.md) in companies
+# set to 税抜・原則課税・一括比例配分. The amount column is tax-inclusive for both
+# 内税 and 外税 (e.g. 売　上/10%/外税: 3,300 with 消費税 300). Valid only for a
+# company that does not use 個別対応方式 (the caller must state it).
+_JDL_EXPORT = "adapters/output/jdl/tax_semantics.py (real JDL import + re-export, 税抜・一括比例)"
 
 TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
     MF: (
@@ -145,6 +155,12 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(
             YAYOI, "課対仕入8%（軽）｜適格｜100%", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT,
         ),
+    ),
+    JDL: (
+        TaxNameEntry(JDL, "｜｜", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "仕　入｜10%｜内税", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "仕　入｜軽減8%｜内税", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(JDL, "売　上｜10%｜外税", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
     ),
 }
 
