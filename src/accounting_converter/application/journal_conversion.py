@@ -33,7 +33,7 @@ SOURCES: dict[str, tuple[str, str]] = {
 }
 TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生", "jdl": "JDL"}
 # 実機の取込で確かめた変換先。それ以外は検証用（probe）でしか出力しない。
-VERIFIED_TARGETS = ("freee", "mf")
+VERIFIED_TARGETS = ("freee", "mf", "jdl")
 OUTPUT_ENCODING = {"freee": "utf-8", "mf": "utf-8", "yayoi": "cp932", "jdl": "cp932"}
 YAYOI_ACCOUNTINGS = yif.ACCEPTED_ACCOUNTING
 JDL_TAX_METHODS = ACCEPTED_TAX_METHODS

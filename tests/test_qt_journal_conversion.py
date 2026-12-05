@@ -134,6 +134,25 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 1件", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
+    def test_freee_to_jdl_with_the_real_evidence_files(self) -> None:
+        """2026-12-06 JDL 0002 で一致した入力から、画面でも同じバイト列の JDL 取込用CSVを作る."""
+        evidence = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"
+        d = self.dialog
+        self.select(d.source_combo, "freee")
+        self.select(d.target_combo, "jdl")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.opens = [evidence / "freee_source_synthetic.csv", evidence / "jdl_accounts_0002_min.txt"]
+        self.click(d.source_button)
+        self.click(d.accounts_button)
+        self.assertFalse(d.convert_button.isEnabled())  # JDL の端数処理が未選択
+        self.assertIn("JDL の端数処理", d.hint.text())
+        self.select(d.jdl_rounding_combo, "切捨て")
+        out = self.dir / "jdl_import.csv"
+        self.opens, self.saves = [evidence / "freee_to_jdl_sheet_0002.csv"], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertEqual((evidence / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
+
     def test_decide_on_screen_then_convert_without_excel(self) -> None:
         d = self.dialog
         self.select(d.source_combo, "jdl")

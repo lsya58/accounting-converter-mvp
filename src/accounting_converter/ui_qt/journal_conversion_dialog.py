@@ -1,4 +1,4 @@
-"""他の会計ソフト向けの変換（試行版）: 弥生・JDL → freee・MF.
+"""他の会計ソフト向けの変換（試行版）: 弥生・JDL・freee → freee・MF・JDL.
 
 application.journal_conversion を画面から使う。元ファイルは読むだけで、会社設定・承認には触れない。
 作るファイルは2つだけ（科目対応の確認シート、取込用CSV）。どちらも既存のファイルは上書きしない。
@@ -30,12 +30,14 @@ from .file_dialogs import choose_new_file
 TITLE = "他の会計ソフト向けに変換（試行版）"
 CHOOSE = "（選んでください）"
 NOTE = (
-    "弥生・JDL の仕訳を、freee・MF の取込用CSVにします。元のファイルは読むだけで変更しません。\n"
+    "弥生・JDL・freee の仕訳を、freee・MF・JDL の取込用CSVにします。元のファイルは読むだけで変更しません。\n"
     "科目の対応は、作った確認シートに人が記入して確定します（候補は提案です）。\n"
     "1件でも止まった仕訳があれば取込用CSVは作りません。止まった理由と次にやることを表示します。"
 )
 MF_ROUNDING_NOTE = "MF の「各種設定 → 事業者」で端数処理を確かめて選んでください。今は「切り捨て」だけ実機で確認済みです。"
 JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式の会社はまだ変換できません。"
+JDL_ROUNDING_NOTE = ("JDL の会社の消費税の端数処理です。今は「切捨て」だけ実機で確認済みです。"
+                     "freee から JDL へは、freee の「新しいCSV形式」を税抜経理で出力したファイルを使います。")
 
 
 class JournalConversionDialog(QDialog):
@@ -95,6 +97,12 @@ class JournalConversionDialog(QDialog):
         self.jdl_method_combo.addItem(CHOOSE, None)
         for method in jc.JDL_TAX_METHODS:
             self.jdl_method_combo.addItem(method, method)
+        self.jdl_rounding_combo = QComboBox()
+        self.jdl_rounding_combo.setAccessibleName("JDL の端数処理")
+        self.jdl_rounding_combo.setToolTip(JDL_ROUNDING_NOTE)
+        self.jdl_rounding_combo.addItem(CHOOSE, None)
+        for rounding in jc.JDL_ROUNDINGS:
+            self.jdl_rounding_combo.addItem(rounding, rounding)
         self.mf_rounding_combo = QComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
@@ -111,6 +119,7 @@ class JournalConversionDialog(QDialog):
         form.addRow("入力元", self.source_combo)
         form.addRow("変換先", self.target_combo)
         form.addRow("JDL の控除方式", self.jdl_method_combo)
+        form.addRow("JDL の端数処理", self.jdl_rounding_combo)
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
@@ -223,7 +232,8 @@ class JournalConversionDialog(QDialog):
         self.close_button.clicked.connect(self.accept)
         buttons.addWidget(self.close_button)
         outer.addLayout(buttons)
-        for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.mf_rounding_combo):
+        for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.jdl_rounding_combo,
+                      self.mf_rounding_combo):
             combo.currentIndexChanged.connect(lambda _index: self._refresh())
         self._refresh()
         ui.fit_to_screen(self, 860, 720)
@@ -247,6 +257,10 @@ class JournalConversionDialog(QDialog):
     def target(self) -> str:
         return self.target_combo.currentData()
 
+    @property
+    def uses_jdl(self) -> bool:
+        return "jdl" in (self.source, self.target)
+
     def missing(self, *, for_convert: bool) -> list[str]:
         """まだ足りない入力（画面に出す文）."""
         items = []
@@ -254,14 +268,17 @@ class JournalConversionDialog(QDialog):
             items.append("元のファイル")
         if self.accounts_path is None:
             items.append("変換先の科目一覧")
-        if self.source == "jdl" and self.jdl_method_combo.currentData() is None:
+        if self.uses_jdl and self.jdl_method_combo.currentData() is None:
             items.append("JDL の控除方式")
+        if for_convert and self.target == "jdl" and self.jdl_rounding_combo.currentData() is None:
+            items.append("JDL の端数処理")
         if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
             items.append("MF の端数処理")
         return items
 
     def _refresh(self) -> None:
-        self.jdl_method_combo.setEnabled(self.source == "jdl")
+        self.jdl_method_combo.setEnabled(self.uses_jdl)
+        self.jdl_rounding_combo.setEnabled(self.target == "jdl")
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
@@ -280,8 +297,10 @@ class JournalConversionDialog(QDialog):
         hints = []
         if convert_missing:
             hints.append("まだ選ばれていないもの: " + "、".join(convert_missing))
-        if self.source == "jdl":
+        if self.uses_jdl:
             hints.append(JDL_METHOD_NOTE)
+        if self.target == "jdl":
+            hints.append(JDL_ROUNDING_NOTE)
         if self.target == "mf":
             hints.append(MF_ROUNDING_NOTE)
         self.hint.setText("\n".join(hints))
@@ -295,6 +314,7 @@ class JournalConversionDialog(QDialog):
             target_accounts=jc.read_account_list(self.accounts_path) if self.accounts_path is not None else (),
             jdl_tax_method=self.jdl_method_combo.currentData(),
             mf_rounding=self.mf_rounding_combo.currentData(),
+            jdl_rounding=self.jdl_rounding_combo.currentData(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
         )
 
