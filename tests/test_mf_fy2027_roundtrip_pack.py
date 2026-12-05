@@ -40,7 +40,7 @@ class PackTest(unittest.TestCase):
         return self.work
 
     def fill_record(self, **override):
-        record = json.loads((self.work / pack.RECORD_NAME).read_text(encoding="utf-8"))
+        record = json.loads((self.work / pack.RECORD_NAME).read_text(encoding="utf-8-sig"))
         record.update({"jdl_company_code": "9999", "operation_date": "2026-12-10",
                        "reexport_file_name": "reexport.csv", "jdl_period_label": "令和9年5月期"})
         record["checkpoints"] = {key: True for key in pack.CHECKPOINTS}
