@@ -26,6 +26,7 @@ from pathlib import Path
 
 from accounting_converter.adapters.output.freee import generic_import as fg
 from accounting_converter.application import freee_target as ft
+from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.yayoi_sources import REPORT, detect_format
 from accounting_converter.domain import canonical_tax as ct
 
@@ -76,8 +77,11 @@ def _sheet(args: argparse.Namespace) -> int:
     _refuse_existing(args.out)
     entries = _load_source(args.source)
     accounts = read_freee_accounts(args.freee_accounts)
-    confirmed = ft.load_account_sheet(_read_text(args.previous), accounts) if args.previous else None
-    text = ft.build_account_sheet(entries, accounts, confirmed=confirmed)
+    confirmed, keep = None, set()
+    if args.previous:
+        previous = _read_text(args.previous)
+        confirmed, keep = ft.load_account_sheet(previous, accounts), ft.load_keep_names(previous)
+    text = ft.build_account_sheet(entries, accounts, confirmed=confirmed, keep_names=keep)
     ft.write_text_file(args.out, text, bom=True)
     rows = text.count("\r\n") - 1
     print(f"科目対応の確認シートを作りました: {args.out}（{rows} 科目）")
@@ -89,7 +93,9 @@ def _convert(args: argparse.Namespace) -> int:
     _refuse_existing(args.out, args.report)
     entries = _load_source(args.source)
     accounts = read_freee_accounts(args.freee_accounts)
-    mapping = ft.load_account_sheet(_read_text(args.sheet), accounts)
+    sheet_text = _read_text(args.sheet)
+    mapping = ft.load_account_sheet(sheet_text, accounts)
+    entries = with_source_account_notes(entries, ft.load_keep_names(sheet_text))
     plans = fg.plan_entries(entries, ct.YAYOI, mapping, amounts_include_tax=True)
     report = ft.render_report(plans)
     print(report, end="")
