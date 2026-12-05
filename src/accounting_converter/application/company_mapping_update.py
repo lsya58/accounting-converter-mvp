@@ -54,7 +54,8 @@ from accounting_converter.domain.mapping import (
     is_confirmed_parent_only,
 )
 from accounting_converter.domain.profile import FormatProfile
-from accounting_converter.application.mapping_candidates import TargetAccount, rank_candidates
+from accounting_converter.application.assist import account_candidates
+from accounting_converter.application.mapping_candidates import TargetAccount
 from accounting_converter.infrastructure.jdl_account_pdf_draft import JdlAccountPdfDraftStore
 from accounting_converter.infrastructure.jdl_target_context_loader import JdlTargetContextLoader
 from accounting_converter.profiles.known_formats import moneyforward_cloud_journal_export_observed_schema
@@ -86,7 +87,7 @@ class CompanyMappingUpdateItem:
     parent_only_loss: str = "補助科目別の情報はJDLへ引き継がれません。"
     source_peer_names: tuple[str, ...] = ()
     blank_rejection_evidence_id: str | None = None
-    # Ranked suggestions with kind and basis (application.mapping_candidates).
+    # Ranked suggestions with kind and basis (application.assist -> application.mapping_candidates).
     # Display only: selecting one is still an explicit Human confirmation.
     candidates: tuple = ()
 
@@ -347,7 +348,7 @@ class CompanyMappingUpdateService:
                         and current.status is MappingStatus.USER_CONFIRMED
                     ),
                     affected_journal_count=len(account_journals.get(item.requirement.source_value, ())),
-                    candidates=rank_candidates(
+                    candidates=account_candidates(
                         item.requirement.source_value,
                         tuple(
                             TargetAccount(t.code, t.name, t.abbreviation, t.normal_balance)
@@ -480,7 +481,7 @@ class CompanyMappingUpdateService:
                         )
                     )),
                     # Only subaccounts of the confirmed parent: no invalid pairs.
-                    candidates=rank_candidates(
+                    candidates=account_candidates(
                         requirement.source_value,
                         tuple(TargetAccount(t.code, t.name) for t in candidates),
                         approved_code=(
