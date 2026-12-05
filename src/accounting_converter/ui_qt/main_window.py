@@ -3898,7 +3898,7 @@ class CompanyMappingUpdateDialog(QDialog):
     def registration_guide_text(self) -> str:
         from accounting_converter.application.jdl_account_registration import render_entry_guide
 
-        return render_entry_guide(self.registration_requests(), [])
+        return render_entry_guide(self.registration_requests(), [], parent_is_suggestion=True)
 
     def ask_guide_path(self) -> Path | None:
         """手順書の保存先（テストは置き換える）."""

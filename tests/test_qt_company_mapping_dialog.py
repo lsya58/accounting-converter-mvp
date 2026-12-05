@@ -333,7 +333,7 @@ class RegisterInJdlChoiceTests(unittest.TestCase):
         self.assertFalse(confirmed.isEnabled())       # 保存（確認）はできない
         self.assertTrue(dialog.register_button.isEnabled())
         text = dialog.registration_guide_text()
-        self.assertIn("「8441 車両費」の行を選び", text)
+        self.assertIn("「8441 車両費」（親科目の候補。違う場合は変更してください）の行を選び", text)
         self.assertIn("正式名称: 社長車両費", text)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "手順書.txt"
