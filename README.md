@@ -17,8 +17,8 @@ MF→JDL の実データ482仕訳（2025-11-01〜2026-10-30）について:
 - MF→JDL formal readiness: 482/482
 - FY2026（2026年5月期）full real JDL round-trip: VERIFIED（378仕訳・479行、unexpected diff 0、silent loss 0）
 - FY2027（2027年5月期）formal output: READY
-- FY2027 real JDL round-trip: PENDING
-- Remaining real acceptance: 104 journals / 160 rows
+- FY2027 real JDL round-trip: VERIFIED（2026-12-05、104仕訳・160行、unexpected diff 0、silent loss 0）
+- FULL 482 REAL E2E COMPLETE（482仕訳・639行）。状態の正本は docs/development/current_evidence_status.md
 
 482件全体の full real E2E はまだ完了していません。現在地の正本は [Current Evidence Status](docs/development/current_evidence_status.md) です。
 

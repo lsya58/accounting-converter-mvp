@@ -1,7 +1,7 @@
 # Current Evidence Status
 
-最終更新: 2026-12-05（freee E5C（C1・C2）の観測を解析器に安全側で登録（外税・輸出売上・共対/非対・3行以上の一部）。正式READYは0のまま。会社A・MFの件数の変更なし）
-前回: 2026-12-05（摘要末尾空白の会社単位の許容経路を追加。許容判断は未記録で、件数・判定の変更なし）、その前: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録。会社A・MFの件数の変更なし）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
+最終更新: 2026-12-05（MF FY2027-05 実機往復 PASS、`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`。FULL 482 REAL E2E COMPLETE）
+前回: 2026-12-05（freee E5C（C1・C2）の観測を解析器に安全側で登録（外税・輸出売上・共対/非対・3行以上の一部）。正式READYは0のまま。会社A・MFの件数の変更なし）、その前: 2026-12-05（摘要末尾空白の会社単位の許容経路を追加。許容判断は未記録で、件数・判定の変更なし）、その前: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録。会社A・MFの件数の変更なし）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
 
 **Evidenceの有無・判定の正本です。** 実機操作の履歴の正本は [JDL実機検証履歴](jdl_real_evidence_log.md)。**弥生 会社Aの現在値**（元仕訳・正式READY・BLOCK・税理士承認・移行全体の状態）の正本は [PROJECT_STATUS.md](PROJECT_STATUS.md) §1 だけで、この文書の会社Aの件数は記録日付きの履歴です。MF→JDL（482件）の状態はこの文書の下表が正本です。README・製品文書・AGENTS.md はここへリンクし、件数を独自に持ちません。過去の実機操作は [JDL実機検証履歴](jdl_real_evidence_log.md)、調査時点の資料は `docs/research/` と各文書の履歴節に残します。矛盾する場合はこの文書とEvidence原本を優先します。
 
@@ -13,12 +13,14 @@
 | FY2026-05 formal output | 生成・静的検証済み | 378 journals / 479 rows、2025-11-01〜2026-05-31 |
 | FY2026-05 real JDL round-trip | **VERIFIED**（`EVID-MF-JDL-35-5-REAL-482-FY2026-05-FULL-ROUNDTRIP-001`、0878） | 378/378、479/479、missing 0、extra 0、unexpected 0、silent loss 0、順序不一致 0、借方=貸方=24,740,332 |
 | FY2027-05 formal output | 生成・静的検証済み | 104 journals / 160 rows、2026-06-01〜2026-10-30、借方=貸方=4,053,397 |
-| FY2027-05 real JDL round-trip | **PENDING**（JDL翌期環境で未実施） | 104 journals / 160 rows |
-| Full 482 real E2E | **未完了**。FY2027-05 が PASS した時点で `FULL 482 REAL E2E COMPLETE` | 482 journals / 639 rows |
+| FY2027-05 real JDL round-trip | **VERIFIED**（`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`、2026-12-05） | 104/104、160/160、missing 0、extra 0、unexpected 0、silent loss 0、順序不一致 0、借方=貸方=4,053,397 |
+| Full 482 real E2E | **FULL 482 REAL E2E COMPLETE**（FY2026-05 + FY2027-05） | 482 journals / 639 rows |
 
 Evidence取得フェーズは終了しています。新しいprobeは作りません（HUMAN・SYSTEM_EVIDENCE・SYSTEM_IMPLEMENTATIONがすべて0で、FY2026-05は実機full batchでPASS済み）。
 
-## Remaining critical path（これだけ）
+## Remaining critical path（2026-12-05 完了）
+
+**完了**: 2026-12-05 に下の手順で実施し PASS（`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`、上表）。翌期は JDL「データ管理・選択」→「次期繰越」で作成。以下は実施時の手順の記録。
 
 FY2027-05 の real round-trip。formal CSV は `data/private/mf_482_formal_output/mf_formal_jdl_FY2027-05.csv`（private、生成済み）。
 
