@@ -1,0 +1,169 @@
+"""他の会計ソフト向けの変換ダイアログ（弥生・JDL → freee・MF）: 実際のクリック、架空データのみ.
+
+Skipped without PySide6. File dialogs are replaced by recorders, so a test never waits on a dialog.
+"""
+from __future__ import annotations
+
+from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
+
+import csv
+import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtCore import QCoreApplication, QEvent, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from accounting_converter.ui_qt import journal_conversion_dialog as jd
+
+    PYSIDE6_AVAILABLE = True
+except ModuleNotFoundError:
+    PYSIDE6_AVAILABLE = False
+
+from tests.test_convert_journals import JDL_MAP, jdl_rows, jdl_text
+
+
+def listing(root: Path) -> dict:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class JournalConversionDialogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    @classmethod
+    def tearDownClass(cls):
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        QCoreApplication.processEvents()
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.source = self.dir / "jdl.csv"
+        self.source.write_bytes(jdl_text(jdl_rows()))
+        self.accounts = self.dir / "accounts.txt"
+        self.accounts.write_text("現金\n消耗品費\n会議費\n売上高\n", encoding="utf-8")
+        self.dialog = jd.JournalConversionDialog()
+        self.addCleanup(self.dialog.deleteLater)
+        self.dialog.show()
+        QApplication.processEvents()
+        self.opens: list[Path | None] = []
+        self.saves: list[Path | None] = []
+        self.dialog.ask_open = lambda caption, file_filter: self.opens.pop(0)
+        self.dialog.ask_save = lambda caption, file_filter, suffix: self.saves.pop(0)
+
+    def click(self, widget) -> None:
+        self.assertTrue(widget.isVisible(), widget.text())
+        self.assertTrue(widget.isEnabled(), widget.text())
+        QTest.mouseClick(widget, Qt.MouseButton.LeftButton)
+        QApplication.processEvents()
+
+    def select(self, combo, data) -> None:
+        combo.setCurrentIndex(combo.findData(data))
+        QApplication.processEvents()
+
+    def choose_files(self) -> None:
+        self.opens = [self.source, self.accounts]
+        self.click(self.dialog.source_button)
+        self.click(self.dialog.accounts_button)
+
+    def fill(self, sheet: Path, mapping: dict[str, str]) -> Path:
+        rows = list(csv.reader(io.StringIO(sheet.read_text(encoding="utf-8-sig"))))
+        for row in rows[1:]:
+            row[9] = mapping.get(row[0], "")
+        filled = self.dir / "filled.csv"
+        buffer = io.StringIO()
+        csv.writer(buffer, lineterminator="\r\n").writerows(rows)
+        filled.write_text("﻿" + buffer.getvalue(), encoding="utf-8")
+        return filled
+
+    def test_buttons_wait_for_required_choices(self) -> None:
+        d = self.dialog
+        self.assertFalse(d.sheet_button.isEnabled())
+        self.assertFalse(d.convert_button.isEnabled())
+        self.select(d.source_combo, "jdl")
+        self.choose_files()
+        self.assertFalse(d.sheet_button.isEnabled())  # JDL の控除方式が未選択
+        self.assertIn("JDL の控除方式", d.hint.text())
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.assertTrue(d.sheet_button.isEnabled())
+        self.select(d.target_combo, "mf")
+        self.assertFalse(d.convert_button.isEnabled())  # MF の端数処理が未選択
+        self.select(d.mf_rounding_combo, "切り捨て")
+        self.assertTrue(d.convert_button.isEnabled())
+
+    def test_jdl_to_freee_sheet_then_convert(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        before = listing(self.dir)
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        self.assertEqual("success", d.message.level)
+        self.assertEqual(set(before) | {"sheet.csv"}, set(listing(self.dir)))
+        self.assertEqual(before["jdl.csv"], self.source.read_bytes())  # source untouched
+
+        # 未記入のシートでは止まり、ファイルを作らない
+        self.opens = [sheet]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("まだ決まっていません", d.report.toPlainText())
+        self.assertFalse(d.last_result.complete)
+
+        filled = self.fill(sheet, JDL_MAP)
+        out = self.dir / "freee.csv"
+        self.opens, self.saves = [filled], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("税額自動計算なし", d.message.text())
+        self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
+
+    def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
+        d = self.dialog
+        rows = jdl_rows()
+        rows[0][11], rows[0][12] = "1099", "100"  # 元の税額 100（MF は 99 と計算する）
+        self.source.write_bytes(jdl_text(rows))
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "mf")
+        self.select(d.jdl_method_combo, "全額控除")
+        self.select(d.mf_rounding_combo, "切り捨て")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        filled = self.fill(sheet, JDL_MAP)
+        before = listing(self.dir)
+        self.opens = [filled]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("元100円→MF99円", d.report.toPlainText())
+        self.assertEqual(before, listing(self.dir))
+
+    def test_unreadable_source_shows_error(self) -> None:
+        d = self.dialog
+        self.source.write_bytes(b"not a journal\r\n")
+        self.select(d.source_combo, "jdl")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        self.saves = [self.dir / "sheet.csv"]
+        self.click(d.sheet_button)
+        self.assertEqual("error", d.message.level)
+        self.assertIn("ファイルは作っていません", d.message.text())
+        self.assertFalse((self.dir / "sheet.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

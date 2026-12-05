@@ -1,0 +1,269 @@
+"""他の会計ソフト向けの変換（試行版）: 弥生・JDL → freee・MF.
+
+application.journal_conversion を画面から使う。元ファイルは読むだけで、会社設定・承認には触れない。
+作るファイルは2つだけ（科目対応の確認シート、取込用CSV）。どちらも既存のファイルは上書きしない。
+1件でも止まった仕訳があれば取込用CSVは作らず、理由・担当・次にやることを表示する。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
+    QVBoxLayout, QWidget,
+)
+
+from accounting_converter.application import journal_conversion as jc
+
+from . import components as ui
+from .file_dialogs import choose_new_file
+
+TITLE = "他の会計ソフト向けに変換（試行版）"
+CHOOSE = "（選んでください）"
+NOTE = (
+    "弥生・JDL の仕訳を、freee・MF の取込用CSVにします。元のファイルは読むだけで変更しません。\n"
+    "科目の対応は、作った確認シートに人が記入して確定します（候補は提案です）。\n"
+    "1件でも止まった仕訳があれば取込用CSVは作りません。止まった理由と次にやることを表示します。"
+)
+MF_ROUNDING_NOTE = "MF の「各種設定 → 事業者」で端数処理を確かめて選んでください。今は「切り捨て」だけ実機で確認済みです。"
+JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式の会社はまだ変換できません。"
+
+
+class JournalConversionDialog(QDialog):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(TITLE)
+        self.setObjectName("journalConversionDialog")
+        self.setAccessibleName(TITLE)
+        self.source_path: Path | None = None
+        self.accounts_path: Path | None = None
+        self.last_result: jc.ConversionResult | None = None
+        outer = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setSpacing(12)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+
+        layout.addWidget(ui.ModeBanner("trial", "会社設定・承認・元のファイルは変更しません。"))
+        note = ui.WrappingLabel(NOTE)
+        note.setObjectName("muted")
+        layout.addWidget(note)
+
+        form = QFormLayout()
+        self.source_combo = QComboBox()
+        self.source_combo.setAccessibleName("入力元")
+        for key, (_, label) in jc.SOURCES.items():
+            self.source_combo.addItem(label, key)
+        self.target_combo = QComboBox()
+        self.target_combo.setAccessibleName("変換先")
+        for key, label in jc.TARGETS.items():
+            self.target_combo.addItem(label, key)
+        self.jdl_method_combo = QComboBox()
+        self.jdl_method_combo.setAccessibleName("JDL の仕入税額控除の方式")
+        self.jdl_method_combo.setToolTip(JDL_METHOD_NOTE)
+        self.jdl_method_combo.addItem(CHOOSE, None)
+        for method in jc.JDL_TAX_METHODS:
+            self.jdl_method_combo.addItem(method, method)
+        self.mf_rounding_combo = QComboBox()
+        self.mf_rounding_combo.setAccessibleName("MF の端数処理")
+        self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
+        self.mf_rounding_combo.addItem(CHOOSE, None)
+        for rounding in jc.MF_ROUNDINGS:
+            self.mf_rounding_combo.addItem(rounding, rounding)
+        self.source_label = QLabel("未選択")
+        self.source_button = ui.make_button("元のファイルを選ぶ…", description="変換する仕訳のファイルを選びます（読むだけです）")
+        self.source_button.clicked.connect(self._choose_source)
+        self.accounts_label = QLabel("未選択")
+        self.accounts_button = ui.make_button(
+            "科目一覧を選ぶ…", description="変換先の勘定科目名を1行に1つ書いたテキストを選びます")
+        self.accounts_button.clicked.connect(self._choose_accounts)
+        form.addRow("入力元", self.source_combo)
+        form.addRow("変換先", self.target_combo)
+        form.addRow("JDL の控除方式", self.jdl_method_combo)
+        form.addRow("MF の端数処理", self.mf_rounding_combo)
+        form.addRow("元のファイル", self._row(self.source_label, self.source_button))
+        form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
+        layout.addLayout(form)
+        self.hint = ui.WrappingLabel("")
+        self.hint.setObjectName("muted")
+        layout.addWidget(self.hint)
+
+        steps = QHBoxLayout()
+        self.sheet_button = ui.make_button(
+            "① 科目対応の確認シートを作る…",
+            description="元のファイルの科目を一覧にし、候補を添えた確認シート（CSV）を保存します")
+        self.sheet_button.clicked.connect(self._make_sheet)
+        self.convert_button = ui.make_button(
+            "② 確定したシートで変換する…", "primary",
+            description="記入済みの確認シートを選び、取込用CSVを作ります。止まった仕訳があればファイルは作りません")
+        self.convert_button.clicked.connect(self._convert)
+        steps.addWidget(self.sheet_button)
+        steps.addWidget(self.convert_button)
+        steps.addStretch(1)
+        layout.addLayout(steps)
+        self.message = ui.MessageBar()
+        layout.addWidget(self.message)
+        self.report = QPlainTextEdit()
+        self.report.setReadOnly(True)
+        self.report.setAccessibleName("変換結果")
+        self.report.setPlaceholderText("変換の結果（件数・止まった理由・次にやること）がここに表示されます。")
+        self.report.setMinimumHeight(220)
+        layout.addWidget(self.report, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.close_button = ui.make_button("閉じる")
+        self.close_button.clicked.connect(self.accept)
+        buttons.addWidget(self.close_button)
+        outer.addLayout(buttons)
+        for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.mf_rounding_combo):
+            combo.currentIndexChanged.connect(lambda _index: self._refresh())
+        self._refresh()
+        ui.fit_to_screen(self, 860, 720)
+
+    @staticmethod
+    def _row(label: QLabel, button) -> QWidget:
+        widget = QWidget()
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        label.setWordWrap(True)
+        row.addWidget(label, 1)
+        row.addWidget(button)
+        return widget
+
+    # ------------------------------------------------------------------ state
+    @property
+    def source(self) -> str:
+        return self.source_combo.currentData()
+
+    @property
+    def target(self) -> str:
+        return self.target_combo.currentData()
+
+    def missing(self, *, for_convert: bool) -> list[str]:
+        """まだ足りない入力（画面に出す文）."""
+        items = []
+        if self.source_path is None:
+            items.append("元のファイル")
+        if self.accounts_path is None:
+            items.append("変換先の科目一覧")
+        if self.source == "jdl" and self.jdl_method_combo.currentData() is None:
+            items.append("JDL の控除方式")
+        if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
+            items.append("MF の端数処理")
+        return items
+
+    def _refresh(self) -> None:
+        self.jdl_method_combo.setEnabled(self.source == "jdl")
+        self.mf_rounding_combo.setEnabled(self.target == "mf")
+        sheet_missing = self.missing(for_convert=False)
+        convert_missing = self.missing(for_convert=True)
+        self.sheet_button.setEnabled(not sheet_missing)
+        self.convert_button.setEnabled(not convert_missing)
+        hints = []
+        if convert_missing:
+            hints.append("まだ選ばれていないもの: " + "、".join(convert_missing))
+        if self.source == "jdl":
+            hints.append(JDL_METHOD_NOTE)
+        if self.target == "mf":
+            hints.append(MF_ROUNDING_NOTE)
+        self.hint.setText("\n".join(hints))
+
+    def request(self) -> jc.ConversionRequest:
+        assert self.source_path is not None and self.accounts_path is not None
+        return jc.ConversionRequest(
+            source=self.source,
+            target=self.target,
+            source_path=self.source_path,
+            target_accounts=jc.read_account_list(self.accounts_path),
+            jdl_tax_method=self.jdl_method_combo.currentData(),
+            mf_rounding=self.mf_rounding_combo.currentData(),
+        )
+
+    # ------------------------------------------------------------------ file choices (tests replace these)
+    def ask_open(self, caption: str, file_filter: str) -> Path | None:
+        chosen, _ = QFileDialog.getOpenFileName(self, caption, "", file_filter)
+        return Path(chosen) if chosen else None
+
+    def ask_save(self, caption: str, file_filter: str, suffix: str) -> Path | None:
+        path, existing = choose_new_file(self, caption, file_filter, suffix=suffix)
+        if path is not None and existing:
+            self.message.show_message("warning", f"同じ名前のファイルがあるため保存しません。別の名前にしてください: {path.name}")
+            return None
+        return path
+
+    def _choose_source(self) -> None:
+        path = self.ask_open("変換する仕訳のファイルを選択", "仕訳ファイル (*.txt *.csv);;All files (*)")
+        if path is not None:
+            self.source_path = path
+            self.source_label.setText(path.name)
+            self._refresh()
+
+    def _choose_accounts(self) -> None:
+        path = self.ask_open("変換先の科目一覧を選択", "テキスト (*.txt *.csv);;All files (*)")
+        if path is not None:
+            self.accounts_path = path
+            self.accounts_label.setText(path.name)
+            self._refresh()
+
+    # ------------------------------------------------------------------ actions
+    def _make_sheet(self) -> None:
+        self.message.clear_message()
+        try:
+            request = self.request()
+            text = jc.build_sheet(request)
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"確認シートを作れませんでした。ファイルは作っていません。\n{error}")
+            return
+        path = self.ask_save("科目対応の確認シートを保存", "CSV (*.csv)", ".csv")
+        if path is None:
+            return
+        try:
+            jc.write_new_file(path, text, bom=True)
+        except (OSError, FileExistsError) as error:
+            self.message.show_message("error", f"保存できませんでした: {error}")
+            return
+        rows = text.count("\r\n") - 1
+        self.message.show_message(
+            "success",
+            f"確認シートを保存しました: {path.name}（{rows} 科目）\n"
+            "Excel で開き「確定する科目」を記入して保存してから、② で変換してください。候補は提案で、確定ではありません。",
+        )
+
+    def _convert(self) -> None:
+        self.message.clear_message()
+        sheet = self.ask_open("記入済みの科目対応シートを選択", "CSV (*.csv);;All files (*)")
+        if sheet is None:
+            return
+        try:
+            result = jc.convert(self.request(), jc.read_text(sheet))
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
+            return
+        self.last_result = result
+        self.report.setPlainText(result.report)
+        if not result.complete:
+            self.message.show_message(
+                "warning",
+                f"{result.total - result.ready} 件の仕訳が止まったため、取込用CSVは作っていません。"
+                "下の「次にやること」を確認してください。",
+            )
+            return
+        label = jc.TARGETS[self.target]
+        path = self.ask_save(f"{label} 取込用CSVを保存", "CSV (*.csv)", ".csv")
+        if path is None:
+            self.message.show_message("info", "すべての仕訳を変換できます。保存はしていません。")
+            return
+        try:
+            jc.write_new_file(path, result.output_text or "")
+        except (OSError, FileExistsError) as error:
+            self.message.show_message("error", f"保存できませんでした: {error}")
+            return
+        self.message.show_message(
+            "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
+        )
