@@ -15,8 +15,13 @@ freee code (181 / 361 in the sample) are one condition among many, never enough 
    備考 blank; 税率 and 内税・外税 present;
 4. (side, account, freee code) is one the Evidence showed for a tax row;
 5. every other line: 税金額 blank; not a tax-row account; on the same side taxable with exactly the same
-   (税区分, 税率, 軽減税率有無, 内税・外税) — the base lines (>= 1); on the other side 対象外;
+   (税区分, 税率, 軽減税率有無) and an observed (base, tax row) 内税・外税 pair — 内税/内税 (E5B-2A/2B, E5C), or
+   外税 base with a 内税 tax row (E5C-06) — the base lines (>= 1); on the other side 対象外;
 6. 0 < tax row amount < sum of the base lines.
+
+A 税抜経理 journal with no taxable line and no tax-row account at all (E5C-05 輸出売上) has no tax row:
+NOT_APPLICABLE. Not identified (stay UNIDENTIFIED): one tax row per 税区分 (E5C-02) and tax rows that are not
+the last row (E5C-07b, a 取引 with a 控除・マイナス行).
 
 Otherwise a 税抜経理 journal is UNIDENTIFIED (blocks). Nothing is computed: no tax is derived from a rate,
 the rounding rule is unverified, and an aggregated tax row (one row for several base lines, E5B-01 / 02) is
@@ -35,7 +40,9 @@ from accounting_converter.adapters.input.freee.journal_csv import (
     LINE_ACCOUNT_CODE_KEY,
     LINE_SIDE_DESCRIPTION_KEY,
     OBSERVED_TAX_LINE_ACCOUNTS,
+    OBSERVED_TAX_LINE_INCLUSION_PAIRS,
     TAX_ACCOUNTING_METHOD_KEY,
+    UNTAXED_TAX_EXCLUSIVE_JOURNAL_OBSERVED,
 )
 from accounting_converter.application.freee_tax_hint import tax_hint
 from accounting_converter.domain.journal import JournalEntry, JournalLine, Side
@@ -84,14 +91,30 @@ _NOT_APPLICABLE = TaxLineClassification(TaxLineStatus.NOT_APPLICABLE)
 
 
 def _tax_key(line: JournalLine) -> tuple:
+    """(税区分, 税率, 軽減税率有無) — 内税・外税 is compared apart (_inclusion_matches)."""
     info = line.tax_info
     meta = info.metadata if info is not None else {}
-    return (info.category if info else None, meta.get("freee_tax_rate_raw"), meta.get("freee_reduced_rate_raw"),
-            meta.get("freee_tax_inclusion_raw"))
+    return (info.category if info else None, meta.get("freee_tax_rate_raw"), meta.get("freee_reduced_rate_raw"))
+
+
+def _inclusion(line: JournalLine) -> str | None:
+    return line.tax_info.metadata.get("freee_tax_inclusion_raw") if line.tax_info is not None else None
+
+
+def _inclusion_matches(base: JournalLine, tax: JournalLine) -> bool:
+    """Exactly an observed (base, tax row) pair. 外税/外税 and 内税/外税 were never exported."""
+    return (_inclusion(base), _inclusion(tax)) in OBSERVED_TAX_LINE_INCLUSION_PAIRS
 
 
 def _taxed(line: JournalLine) -> bool:
     return line.tax_info is not None and tax_hint(line.tax_info.category).taxed
+
+
+def _tax_account_line(line: JournalLine) -> bool:
+    """Uses an account (side + name) or a freee code that the Evidence showed on a tax row."""
+    accounts = {(side, account) for side, account, _ in OBSERVED_TAX_LINE_ACCOUNTS}
+    codes = {code for _, _, code in OBSERVED_TAX_LINE_ACCOUNTS}
+    return (line.side.value, line.account) in accounts or line.metadata.get(LINE_ACCOUNT_CODE_KEY) in codes
 
 
 def _last_row_line(entry: JournalEntry, blank_representation: str) -> tuple[int | None, str | None]:
@@ -148,6 +171,8 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
         return TaxLineClassification(TaxLineStatus.UNIDENTIFIED, reasons=tuple(sorted(set(codes))))
 
     if not any(_taxed(line) for line in entry.lines):
+        if UNTAXED_TAX_EXCLUSIVE_JOURNAL_OBSERVED and not any(_tax_account_line(line) for line in entry.lines):
+            return _NOT_APPLICABLE  # E5C-05: no taxable line, no tax row
         return unidentified("NO_TAXED_LINE_UNOBSERVED")
     index, failure = _last_row_line(entry, BLANK_SIDE_NEW_ALL_EMPTY)
     if index is None:
@@ -169,8 +194,6 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
         failed.append("TAX_ROW_DESCRIPTION_NOT_BLANK")
     if (tax.side.value, tax.account, tax.metadata.get(LINE_ACCOUNT_CODE_KEY, "")) not in OBSERVED_TAX_LINE_ACCOUNTS:
         failed.append("TAX_ROW_ACCOUNT_UNOBSERVED")
-    tax_accounts = {(side, account) for side, account, _ in OBSERVED_TAX_LINE_ACCOUNTS}
-    tax_codes = {code for _, _, code in OBSERVED_TAX_LINE_ACCOUNTS}
     key = _tax_key(tax)
     base: list[int] = []
     for i, line in enumerate(entry.lines):
@@ -179,10 +202,10 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
         if line.tax_info is not None and (line.tax_info.tax_amount is not None
                                           or not line.tax_info.metadata.get("tax_amount_blank")):
             failed.append("OTHER_LINE_TAX_AMOUNT_NOT_BLANK")
-        if (line.side.value, line.account) in tax_accounts or line.metadata.get(LINE_ACCOUNT_CODE_KEY) in tax_codes:
+        if _tax_account_line(line):
             failed.append("SECOND_TAX_ACCOUNT_LINE")
         if line.side is tax.side:
-            if _taxed(line) and _tax_key(line) == key:
+            if _taxed(line) and _tax_key(line) == key and _inclusion_matches(line, tax):
                 base.append(i)
             else:
                 failed.append("SAME_SIDE_LINE_WITH_OTHER_TAX")  # mixed rates / categories: unobserved

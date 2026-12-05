@@ -315,7 +315,7 @@ class NewCsvTest(unittest.TestCase):
     def test_unobserved_values_block(self):
         index = NEW_CSV_97_HEADER.index
         row = list(new_rows()[0])
-        row[index("借方内税・外税")] = "外税"
+        row[index("借方内税・外税")] = "税込"  # 外税 is observed since E5C1; "税込" never was
         row[index("借方部門")] = "合成部門"
         result = parse(NEW_CSV_97_HEADER, [tuple(row)])
         entry = result.entries[0]
