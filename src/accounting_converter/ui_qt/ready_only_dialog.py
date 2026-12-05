@@ -23,14 +23,14 @@ from accounting_converter.ui.output_conflicts import refusal_message
 from . import components as ui
 from .file_dialogs import choose_new_file
 
-TITLE = "READYのみ変換（全件移行ではありません）"
+TITLE = "変換できる仕訳だけ出力（全件移行ではありません）"
 COLUMNS = ("元の行", "日付", "伝票No.", "借方金額合計", "除外の理由")
 
 
 def counts_html(plan) -> str:
     return (f"<span style='font-size:16px; font-weight:700'>入力 {plan.total_journals:,}仕訳 ＝ "
-            f"変換対象（READY） {plan.ready_count:,}仕訳 ＋ 除外（未移行のまま残る） {plan.excluded_count:,}仕訳</span><br>"
-            "除外する仕訳は、変換診断でBLOCKの仕訳です。BLOCKの仕訳は出力に含まれません。"
+            f"変換対象（変換できる仕訳） {plan.ready_count:,}仕訳 ＋ 除外（未移行のまま残る） {plan.excluded_count:,}仕訳</span><br>"
+            "除外する仕訳は、変換診断で止まった仕訳です。止まった仕訳は出力に含まれません。"
             "件数は仕訳の数です（CSVの行数・借貸の明細行数ではありません）。")
 
 
@@ -41,7 +41,7 @@ def target_text(company_name: str, source_path) -> str:
 
 
 def result_text(result) -> str:
-    return (f"READYのみ変換が完了しました（全件移行ではありません）。変換済み {result.output_journals:,}仕訳"
+    return (f"変換できる仕訳だけの変換が完了しました（全件移行ではありません）。変換済み {result.output_journals:,}仕訳"
             f"（JDL {result.output_rows:,}行）／ 未移行 {result.excluded_journals:,}仕訳（除外一覧に記録）。")
 
 
@@ -62,7 +62,7 @@ class ReadyOnlyConversionDialog(QDialog):
         self.target.setToolTip(str(source_path))
         self.target.setAccessibleName("出力の対象")
         layout.addWidget(self.target)
-        self.banner = QLabel("<b>これは全件移行ではありません。</b>READYの仕訳だけをJDL取込CSVに出力します。"
+        self.banner = QLabel("<b>これは全件移行ではありません。</b>変換できる仕訳だけをJDL取込CSVに出力します。"
                              "除外した仕訳はJDLに入らず、未移行のまま残ります。")
         self.banner.setObjectName("warningCard")
         self.banner.setWordWrap(True)
@@ -84,7 +84,7 @@ class ReadyOnlyConversionDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setSectionResizeMode(len(COLUMNS) - 1, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().setVisible(False)
-        self.table.setAccessibleName("除外される仕訳（未移行・BLOCK）")
+        self.table.setAccessibleName("除外される仕訳（未移行・止まっている）")
         layout.addWidget(self.table, 1)
         self.notes = QLabel("<br>".join(escape(n) for n in ro.FOLLOW_UP_NOTES))
         self.notes.setTextFormat(Qt.TextFormat.RichText)
@@ -111,7 +111,7 @@ class ReadyOnlyConversionDialog(QDialog):
         self.status.setAccessibleName("出力の状態")
         layout.addWidget(self.status)
         footer = QHBoxLayout()
-        self.write_button = QPushButton("保存先を選んでREADYのみ出力…")
+        self.write_button = QPushButton("保存先を選んで変換できる仕訳だけ出力…")
         self.write_button.setObjectName("primaryButton")
         self.write_button.clicked.connect(self._write)
         footer.addWidget(self.write_button)
@@ -171,7 +171,7 @@ class ReadyOnlyConversionDialog(QDialog):
             self.status.setText("出力できません: 診断できませんでした。")
         elif not self.plan.available:
             self.status.setText("出力できません: " + ("／".join(ro.PROBLEM_MESSAGES.get(p, p) for p in self.plan.problems)
-                                                 or "READYのみ変換の対象ではありません。"))
+                                                 or "変換できる仕訳だけの変換の対象ではありません。"))
         elif ready:
             self.status.setText("出力できます。保存先を選ぶと、件数をもう一度確認してから出力します。")
         else:
@@ -185,7 +185,7 @@ class ReadyOnlyConversionDialog(QDialog):
         plan = self.plan
         # No OS "replace?" question (it could never be honoured): the CSV and every companion file of the run
         # are checked here, before the final question; the write step refuses existing files as well.
-        path, existing = choose_new_file(self, "READYのみのJDL取込CSVを保存", "CSV (*.csv)", related_paths=ro.run_paths)
+        path, existing = choose_new_file(self, "変換できる仕訳だけのJDL取込CSVを保存", "CSV (*.csv)", related_paths=ro.run_paths)
         if path is None:
             self.status.setText("保存先を選ばなかったため、出力しませんでした。")
             return
@@ -195,7 +195,7 @@ class ReadyOnlyConversionDialog(QDialog):
         answer = QMessageBox.question(
             self, TITLE,
             f"全件移行ではありません。\n\n出力する仕訳: {plan.ready_count:,}\n除外する仕訳（未移行）: {plan.excluded_count:,}\n\n"
-            "この内容でREADYの仕訳だけを出力しますか？",
+            "この内容で変換できる仕訳だけを出力しますか？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             self.status.setText("出力しませんでした。")

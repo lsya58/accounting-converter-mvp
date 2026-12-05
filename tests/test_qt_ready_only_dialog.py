@@ -1,4 +1,4 @@
-"""READYのみ変換 dialog (skipped where PySide6 is not installed; run it on Windows). Synthetic data."""
+"""変換できる仕訳だけの変換 dialog (skipped where PySide6 is not installed; run it on Windows). Synthetic data."""
 from __future__ import annotations
 
 from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
@@ -63,7 +63,7 @@ class ReadyOnlyDialogTest(unittest.TestCase):
             self.assertIn("全件移行ではありません", dialog.windowTitle())
             self.assertIn("全件移行ではありません", dialog.banner.text())
             text = dialog.counts.text()
-            for part in ("入力 3仕訳", "変換対象（READY） 2仕訳", "除外（未移行のまま残る） 1仕訳"):
+            for part in ("入力 3仕訳", "変換対象（変換できる仕訳） 2仕訳", "除外（未移行のまま残る） 1仕訳"):
                 self.assertIn(part, text)
             self.assertEqual(dialog.table.rowCount(), 1)
             self.assertEqual(dialog.table.item(0, 1).text(), "2026-05-10")
@@ -100,7 +100,7 @@ class ReadyOnlyDialogTest(unittest.TestCase):
             dialog, _ = self._dialog(directory)
             self.assertIn("company-yayoi", dialog.target.text())               # no store: the id, never a guess
             self.assertIn(Path(dialog.source_path).name, dialog.target.text())
-            self.assertIn("BLOCKの仕訳は出力に含まれません", dialog.counts.text())
+            self.assertIn("止まった仕訳は出力に含まれません", dialog.counts.text())
             self.assertIn("出力するには", dialog.status.text())
             self.assertIn("確認者の名前を入力してください", dialog.status.text())
             for box in (dialog.ack_partial, dialog.ack_duplicate, dialog.ack_follow_up):

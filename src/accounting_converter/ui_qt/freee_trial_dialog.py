@@ -85,7 +85,7 @@ class FreeeTrialDiagnosisDialog(QDialog):
 
         buttons = QHBoxLayout()
         self.output_button = ui.make_button(
-            "READYのみ出力（freeeは対象外）", description=view.output_reason)
+            "変換できる仕訳だけ出力（freeeは対象外）", description=view.output_reason)
         self.output_button.setEnabled(False)                # never enabled for freee (E5A)
         self.output_button.setToolTip(view.output_reason)
         self.output_reason = QLabel(view.output_reason)

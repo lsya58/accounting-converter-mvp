@@ -91,6 +91,7 @@ class QtGuiContractTests(unittest.TestCase):
         self.assertIn("ui\\app.py", script)
         self.assertIn("--collect-all", script)
         self.assertIn('"--collect-all", "pypdf"', script)
+        self.assertNotIn('"--collect-all", "PySide6"', script)  # PyInstaller's hooks collect only what is used
         self.assertIn("from pypdf import PdfReader", script)
         self.assertIn("TkFallback", script)
 
@@ -545,7 +546,7 @@ class QtGuiContractTests(unittest.TestCase):
         )[0]
         self.assertIn("self.tax_review = tax_review", mapping)
         self.assertIn("review=self.tax_review", mapping)
-        self.assertIn("システム側のEvidence・対応待ち", tax)
+        self.assertIn("システム側の実機確認・対応待ち", tax)
         self.assertIn("if item.human_confirmable", tax)
         self.assertIn("item.reason", tax)
         self.assertIn("item.blocker_code", tax)

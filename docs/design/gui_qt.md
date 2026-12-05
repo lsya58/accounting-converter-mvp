@@ -45,7 +45,7 @@ runtime dependencyとして`PySide6>=6.8,<7`を追加する。network、telemetr
 
 ## Windows Packaging
 
-`scripts/build_windows.ps1`の既定entry pointはQt GUIであり、PyInstallerの`--collect-all PySide6`でQt platform plugins、styles、DLLを収集する。
+`scripts/build_windows.ps1`の既定entry pointはQt GUIであり、PySide6 は PyInstaller 標準のフックで、使っている Qt モジュールと platform plugins・styles・DLL だけを収集する（`--collect-all PySide6` は QtWebEngine・Qt3D・QML まで入り、数百MB増えるうえ、QML の `private` フォルダで verify_trial_package.ps1 が止まるため使わない。2026-12-05 に Linux での試しビルドで確認: 849MB → 274MB、起動OK）。pypdf は遅延 import のため `--collect-all pypdf` で収集する。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1

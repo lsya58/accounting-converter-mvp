@@ -260,7 +260,7 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
             "税区分 残り4",
         )
         self.assertIn("Humanが解決できる残り設定", dialog.summary_label.text())
-        self.assertIn("Evidence・実装対応待ち", dialog.summary_label.text())
+        self.assertIn("実機確認・実装対応待ち", dialog.summary_label.text())
 
     def test_description_candidate_is_prefilled_but_requires_confirmation(self) -> None:
         original = "髙橋"
