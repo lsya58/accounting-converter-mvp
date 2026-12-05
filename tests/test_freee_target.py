@@ -26,7 +26,7 @@ class FreeeTargetTest(unittest.TestCase):
         plans = fg.plan_entries(entries, ct.FREEE, accounts, amounts_include_tax=True)
         report = ft.render_report(plans)
         self.assertIn("仕訳 7 件のうち、変換できる仕訳 5 件・止まった仕訳 2 件", report)
-        self.assertIn("ファイルを作りません", report)
+        self.assertIn("すべてを1つのファイルにはしません", report)
         self.assertIn("科目対応の確認シート", report)
         self.assertIn("交通費/（1）", report)
         self.assertIn("0 円で登録してしまいます", report)

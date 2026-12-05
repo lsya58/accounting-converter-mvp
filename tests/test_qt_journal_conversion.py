@@ -22,6 +22,7 @@ try:
     from PySide6.QtWidgets import QApplication
 
     from accounting_converter.ui_qt import journal_conversion_dialog as jd
+    from accounting_converter.application import journal_conversion as jc
 
     PYSIDE6_AVAILABLE = True
 except ModuleNotFoundError:
@@ -130,6 +131,37 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
+
+    def test_ready_only_save_then_the_rest(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        sheet = self.dir / "sheet.csv"
+        self.saves = [sheet]
+        self.click(d.sheet_button)
+        partial_map = {k: v for k, v in JDL_MAP.items() if k != "7312 会議費"}
+        self.opens = [self.fill(sheet, partial_map)]
+        self.click(d.convert_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("2件変換できます・1件は確認が必要です", d.message.text())
+        out = self.dir / "freee.csv"
+        self.saves = [out]
+        self.click(d.partial_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(out.exists())
+        self.assertTrue(jc.stopped_list_path(out).exists())
+        self.assertFalse(d.partial_button.isEnabled())
+
+        self.opens = [jc.output_ids_path(out)]
+        self.click(d.already_button)
+        rest = self.dir / "rest.csv"
+        self.opens, self.saves = [self.fill(sheet, JDL_MAP)], [rest]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("前回出力済みの2件は除きました", d.report.toPlainText())
+        self.assertEqual(1, d.last_result.total)
 
     def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
         d = self.dialog

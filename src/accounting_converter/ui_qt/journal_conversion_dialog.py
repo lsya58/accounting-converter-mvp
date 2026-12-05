@@ -39,6 +39,7 @@ class JournalConversionDialog(QDialog):
         self.source_path: Path | None = None
         self.accounts_path: Path | None = None
         self.previous_path: Path | None = None
+        self.already_paths: list[Path] = []
         self.last_result: jc.ConversionResult | None = None
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -95,6 +96,13 @@ class JournalConversionDialog(QDialog):
             description="同じ顧問先で前に確定した科目対応シートを選ぶと、確定済みの科目を引き継ぎます（任意）")
         self.previous_button.clicked.connect(self._choose_previous)
         form.addRow("前回の確定シート（任意）", self._row(self.previous_label, self.previous_button))
+        self.already_label = QLabel("なし")
+        self.already_button = ui.make_button(
+            "前回の出力の記録を選ぶ…",
+            description="止まった仕訳を直して残りだけを変換するとき、前回の「出力済み仕訳」の記録を選びます。"
+                        "そこにある仕訳は除かれます（二重に取り込まないため）")
+        self.already_button.clicked.connect(self._choose_already)
+        form.addRow("前回の出力（残りだけ変換するとき）", self._row(self.already_label, self.already_button))
         layout.addLayout(form)
         self.hint = ui.WrappingLabel("")
         self.hint.setObjectName("muted")
@@ -109,8 +117,14 @@ class JournalConversionDialog(QDialog):
             "② 確定したシートで変換する…", "primary",
             description="記入済みの確認シートを選び、取込用CSVを作ります。止まった仕訳があればファイルは作りません")
         self.convert_button.clicked.connect(self._convert)
+        self.partial_button = ui.make_button(
+            "③ 変換できる分だけ保存…",
+            description="止まった仕訳を除いて、変換できる仕訳だけの取込用CSVを保存します。止まった仕訳の一覧も横に保存します")
+        self.partial_button.clicked.connect(self._save_partial)
+        self.partial_button.setEnabled(False)
         steps.addWidget(self.sheet_button)
         steps.addWidget(self.convert_button)
+        steps.addWidget(self.partial_button)
         steps.addStretch(1)
         layout.addLayout(steps)
         self.message = ui.MessageBar()
@@ -217,6 +231,12 @@ class JournalConversionDialog(QDialog):
             self.previous_path = path
             self.previous_label.setText(path.name)
 
+    def _choose_already(self) -> None:
+        path = self.ask_open("前回の「出力済み仕訳」の記録を選択", "出力済み仕訳の記録 (*.txt);;All files (*)")
+        if path is not None:
+            self.already_paths.append(path)
+            self.already_label.setText("、".join(item.name for item in self.already_paths))
+
     def _choose_accounts(self) -> None:
         path = self.ask_open("変換先の科目一覧を選択", "テキスト (*.txt *.csv);;All files (*)")
         if path is not None:
@@ -255,18 +275,25 @@ class JournalConversionDialog(QDialog):
         sheet = self.ask_open("記入済みの科目対応シートを選択", "CSV (*.csv);;All files (*)")
         if sheet is None:
             return
+        self.partial_button.setEnabled(False)
         try:
-            result = jc.convert(self.request(), jc.read_text(sheet))
+            already: frozenset[str] = frozenset()
+            for record in self.already_paths:
+                already |= jc.read_output_ids(record)
+            result = jc.convert(self.request(), jc.read_text(sheet), already_output=already)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
             return
         self.last_result = result
-        self.report.setPlainText(result.report)
+        self.report.setPlainText(result.summary() + "\n\n" + result.report)
         if not result.complete:
+            self.partial_button.setEnabled(result.partial_text is not None)
+            more = ("「③ 変換できる分だけ保存…」で、変換できる仕訳だけを先に保存できます（止まった仕訳の一覧も一緒に保存します）。"
+                    if result.partial_text is not None else "")
             self.message.show_message(
                 "warning",
-                f"{result.total - result.ready} 件の仕訳が止まったため、取込用CSVは作っていません。"
-                "下の「次にやること」を確認してください。",
+                f"{result.summary()}。すべてを1つのファイルにはしていません。{more}\n"
+                "止まった仕訳は、下の「次にやること」を確認してください。",
             )
             return
         label = jc.TARGETS[self.target]
@@ -276,9 +303,31 @@ class JournalConversionDialog(QDialog):
             return
         try:
             jc.write_output(path, result)
-        except (OSError, FileExistsError) as error:
+        except (OSError, FileExistsError, ValueError) as error:
             self.message.show_message("error", f"保存できませんでした: {error}")
             return
         self.message.show_message(
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
+        )
+
+    def _save_partial(self) -> None:
+        result = self.last_result
+        if result is None or result.partial_text is None:
+            return
+        label = jc.TARGETS[self.target]
+        path = self.ask_save(f"{label} 取込用CSV（変換できる分だけ）を保存", "CSV (*.csv)", ".csv")
+        if path is None:
+            return
+        try:
+            stopped, ids = jc.write_partial(path, result)
+        except (OSError, FileExistsError, ValueError) as error:
+            self.message.show_message("error", f"保存できませんでした。ファイルは作っていません。\n{error}")
+            return
+        self.partial_button.setEnabled(False)
+        self.message.show_message(
+            "success",
+            f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}\n"
+            f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
+            f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
+            f"{jc.IMPORT_SETTINGS[self.target]}",
         )

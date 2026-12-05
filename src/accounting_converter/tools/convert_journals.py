@@ -15,6 +15,12 @@
      python -m accounting_converter.tools.convert_journals convert --from jdl --to freee 元.csv \
          --target-accounts 変換先の科目一覧.txt --sheet 科目対応シート.csv --out 取込用.csv --jdl-tax-method 一括比例配分
    1件でも止まった仕訳があれば、理由と次にやることを表示し、ファイルは作りません。
+   --ready-only を付けると、止まった仕訳を除いて変換できる仕訳だけを出力し、横に
+   「<名前>_止まった仕訳.csv」（理由と次にやること）と「<名前>.csv.出力済み仕訳.txt」を作ります。
+
+3. 止まった仕訳を直したら、残りだけを変換する
+     ... convert ... --previous-output 取込用.csv.出力済み仕訳.txt --out 取込用_残り.csv
+   前回出力した仕訳は除かれます（二重に取り込まないため）。--first-number は前回と同じにしてください。
 
 変換先が MF のときは --mf-rounding（MF の事業者設定の端数処理。今は「切り捨て」だけ確認済み）が必要です。
 MF は取込時に税額を自分で計算し直すため、元の税額と MF の計算が一致する仕訳だけを通します。
@@ -69,14 +75,23 @@ def _convert(args: argparse.Namespace) -> int:
     _refuse_existing(args.out, args.report)
     if args.target == "mf" and not args.mf_rounding:
         raise ValueError("変換先が MF のときは --mf-rounding を指定してください（MF の事業者設定の端数処理）")
-    result = jc.convert(_request(args), jc.read_text(args.sheet))
+    already = frozenset()
+    for record in args.previous_output or ():
+        already |= jc.read_output_ids(record)
+    result = jc.convert(_request(args), jc.read_text(args.sheet), already_output=already)
+    print(result.summary())
     print(result.report, end="")
     if args.report:
         jc.write_new_file(args.report, result.report, bom=True)
+    label = TARGET_LABELS[args.target]
     if not result.complete:
+        if args.ready_only and result.partial_text is not None:
+            stopped, _ = jc.write_partial(args.out, result)
+            print(f"{label} 取込用CSVを、変換できる {result.ready} 仕訳だけで作りました: {args.out}")
+            print(f"止まった {result.stopped} 仕訳の一覧: {stopped}")
+            print(jc.IMPORT_SETTINGS[args.target])
         return 1
     jc.write_output(args.out, result)
-    label = TARGET_LABELS[args.target]
     print(f"{label} 取込用CSVを作りました: {args.out}")
     print(jc.IMPORT_SETTINGS[args.target])
     return 0
@@ -117,6 +132,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="実機で未確認の変換先（弥生）を、検証用データへの取込確認のために出力する",
     )
     convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
+    convert.add_argument(
+        "--ready-only", action="store_true",
+        help="止まった仕訳があっても、変換できる仕訳だけを出力する（止まった仕訳の一覧を横に作る）")
+    convert.add_argument(
+        "--previous-output", type=Path, action="append",
+        help="前回の「出力済み仕訳」の記録。そこにある仕訳を除いて変換する（複数指定可）")
     convert.set_defaults(func=_convert)
     verify = sub.add_parser("check-yayoi", help="弥生へ送った取込ファイルと、取込後の仕訳日記帳（汎用形式）を突き合わせる")
     verify.add_argument("--sent", type=Path, required=True, help="弥生に取り込んだファイル")
