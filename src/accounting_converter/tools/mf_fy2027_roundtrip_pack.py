@@ -392,7 +392,7 @@ def apply_docs(repo: Path, result: dict, record: dict, expected: Expected = FY20
     readme.write_text(new_readme, encoding="utf-8")
     log.write_text(new_log, encoding="utf-8")
     status.write_text(new_status, encoding="utf-8")
-    return [str(path.relative_to(repo)) for path in (readme, log, status)]
+    return [path.relative_to(repo).as_posix() for path in (readme, log, status)]
 
 
 def _repo_root() -> Path:
