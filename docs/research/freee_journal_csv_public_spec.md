@@ -573,7 +573,7 @@ E5B-06（70%）は、freeeが 2026-10-15 の取引日で70%の税区分を出さ
 - 出力期間: C1 は 2026-12-01〜12-07（7仕訳）、C2 は 2026-12-08〜12-10（3仕訳）。既存の仕訳（〜12-31の決算整理を除き 11-21 まで）は期間に入らない。12-31 の決算整理仕訳も期間外。
 - 出力画面の注記（観測）: 無料プランでは「1ファイル10件まで」。「CSV・PDFエクスポート」は「インボイス制度における経過措置の税区分は出力できません」とあり、インボイス制度後は「CSVテンプレートでエクスポート」を使うよう案内がある（E5B第1回の控80・控70の空欄と整合するが、CSVテンプレート側は今回取得していない）。メニュー名は E4 当時の「CSVエクスポート／CSV・PDFエクスポート(旧)」から「CSVテンプレートでエクスポート／CSV・PDFエクスポート」に変わっており、(新)CSV・(旧)CSV は後者のダイアログの中で選ぶ。
 - 文字コードを選べるのは (新)CSV・(旧)CSV だけで、選択肢は **Shift_JIS（既定）と UTF-8** の2つ（BOM の選択肢はない）。JDL・弥生・ミロク形式は選択肢なし。
-- 原本は freee の「出力した帳票一覧」にあり、ブラウザ上でバイト列の SHA-256 を計算した（下表）。原本には作成者（メールアドレス）と freee 内部ID が入るため、Git には入れない。**利用者のPCの `data/private/` への保存と `freee_journal_diagnose`／`freee_other_export_diagnose` での診断は未実施**（次の作業）。
+- 原本は freee の「出力した帳票一覧」にあり、ブラウザ上でバイト列の SHA-256 を計算した（下表）。原本には作成者（メールアドレス）と freee 内部ID が入るため、Git には入れない。同日、12本を利用者のPCの `data/private/freee_e5c_20261205/` にコピーし（コピー後も SHA-256 一致。取得記録は同フォルダの `acquisition_log.md`）、診断ツールで読んだ（§12.6）。
 
 | 回 | 形式 | 文字コード（先頭バイトで確認） | 行数（freee表示） | バイト数 | SHA-256 |
 |---|---|---|---|---|---|
@@ -590,7 +590,7 @@ E5B-06（70%）は、freeeが 2026-10-15 の取引日で70%の税区分を出さ
 | C2 | 弥生会計形式 | CP932 | 3 | 459 | `9426cbda40009229c69fe75cd196ec6f448de3fc73e38dd57cea9e4960807a7c` |
 | C2 | ミロク形式 | CP932 | 3 | 1,175 | `97e8e90828c654d5ca4e3ef1c47de41a37d9ba0d35d5cb7e9f6df2fe14ea5970` |
 
-貸借合計は C1 が 84,013円、C2 が 3,850円（freee の一覧表示。全形式で同じ）。改行はすべて LF。新CSV は97列・旧CSV は29列で、列名の並びは E4 と同じに見える（指紋の照合は診断ツールで行う。未実施）。**値は全列ダブルクォートで囲まれている**（E4 の記録には引用符の有無が書かれていないため、差かどうかは原本の比較で確認する）。
+貸借合計は C1 が 84,013円、C2 が 3,850円（freee の一覧表示。全形式で同じ）。改行はすべて LF。新CSV は97列・旧CSV は29列で、ヘッダー指紋は E4 と同じ（旧 `28cae031…`、新 `b0f895b3…`。§12.6）。**値は全列ダブルクォートで囲まれている**（E4 の記録には引用符の有無が書かれていないため、差かどうかは原本の比較で確認する）。
 
 ### 12.2 仕訳ごとの状態（§7.4 の区分）
 
@@ -635,6 +635,26 @@ JDL形式・ミロク形式の科目コードは、出力ダイアログの「�
 
 ### 12.5 次の作業
 
-1. 原本12本を利用者のPCの `data/private/freee_e5c_20261205/` に置き、上表の SHA-256 と照合して取得記録を書く。`freee_journal_diagnose`・`freee_other_export_diagnose` で読み、12.4 の予想どおりに止まるか確認する。
+1. （済、§12.6）原本の保存と診断。
 2. 観測を E5C1／E5C2 の Evidence として `OBSERVATIONS` に登録するかを判断する（税区分ごとの消費税の行、控除行のある取引、外税の内税外税の不一致は、既存の判定を広げずに別の配置として扱う）。
 3. 「CSVテンプレートでエクスポート」（経過措置の税区分が出る可能性がある出力口）の確認。
+
+### 12.6 診断ツールの結果（2026-12-05、利用者のPCで実行。読み取りのみ）
+
+`freee_journal_diagnose`・`freee_other_export_diagnose` を、このブランチのコードで `data/private/freee_e5c_20261205/` の原本に対して実行した。**正式READYは全ファイル0**（`ready_allowed` はすべて false）。ミロク形式は対応する診断ツールがないため保存のみ。
+
+| ファイル | 行→仕訳 | ヘッダー | 主な停止理由（件数） |
+|---|---|---|---|
+| C1 旧CSV（Shift_JIS・UTF-8。結果は同一） | 18→7、拒否0 | 29列、指紋 `28cae031…`（観測済み・未検証） | `FREEE_TAX_LINE_UNDETERMINABLE` 6、`FREEE_TAX_AMOUNT_ABSENT` 6、`FREEE_TAX_INCLUSION_UNKNOWN` 6、`FREEE_JOURNAL_SHAPE_UNOBSERVED` 3、`FREEE_VALUE_UNOBSERVED` 1、`HUMAN:FREEE_TAX_ACCOUNTING_METHOD_UNKNOWN` 7 ほか |
+| C2 旧CSV（UTF-8） | 6→3、拒否0 | 同上 | `FREEE_TAX_LINE_UNDETERMINABLE` 3、`FREEE_VALUE_UNOBSERVED` 2 ほか |
+| C1 新CSV（Shift_JIS・UTF-8。結果は同一） | 18→7、拒否0 | 97列、指紋 `b0f895b3…`（観測済み・未検証） | 消費税の行: 特定 3・特定できない 4・合算 1。`FREEE_TAX_LINE_UNIDENTIFIED` 4、`FREEE_TAX_LINE_JDL_UNVERIFIED` 3、`FREEE_TAX_LINE_AGGREGATED` 1、`FREEE_JOURNAL_SHAPE_UNOBSERVED` 3、`FREEE_VALUE_UNOBSERVED` 2、`HUMAN:ACCOUNT_DISPLAY_NAME_DIFFERS` 2 ほか |
+| C2 新CSV（UTF-8） | 6→3、拒否0 | 同上 | 消費税の行: 特定 3。`FREEE_TAX_LINE_JDL_UNVERIFIED` 3、`FREEE_VALUE_UNOBSERVED` 2 ほか |
+| C1 JDL形式 | 26行 | — | `BLANK_ACCOUNT_CODE` 2（口座の科目コード空欄）。課区/税区 0/0・11/10・13/0・31/10・31/9 |
+| C2 JDL形式 | 9行 | — | 問題0。課区/税区 0/0・31/10・32/10・33/10 |
+| C1 弥生形式 | 11行 | — | 問題0。課税側の税額あり10・空欄1 |
+| C2 弥生形式 | 3行 | — | 問題0。課税側の税額あり3 |
+
+- 新CSVで「特定できない」とされた理由: `SAME_SIDE_LINE_WITH_OTHER_TAX` 3、`SECOND_TAX_ACCOUNT_LINE` 2、`NO_BASE_LINE` 1、`NO_TAXED_LINE_UNOBSERVED` 1、`OTHER_SIDE_LINE_NOT_OUT_OF_SCOPE` 1。§12.4 の予想（税区分ごとの消費税の行・控除行のある取引・外税の行は止まる）と矛盾しない。
+- 旧CSVは経理方式の列がないため、消費税の行と同じ形の仕訳はすべて `FREEE_TAX_LINE_UNDETERMINABLE`（§10.4 の保守的な停止がそのまま働いた）。
+- 個別対応の税区分（`共対仕入10%`・`非対仕入10%`）は、税区分名の手がかりとしては共通対応・非課税売上対応と読まれるが、未観測の値として `FREEE_VALUE_UNOBSERVED` で止まる。
+- 新しい停止理由や拒否は出ておらず、誤って READY になったものはない。E5C の値・配置の登録（§12.5 の2）は未実施。
