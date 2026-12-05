@@ -66,6 +66,11 @@ class FreeeGenericImportError(RuntimeError):
     pass
 
 
+# Source 税計算区分 (Yayoi 仕訳日記帳 writes it per line). Same string as
+# adapters.input.yayoi.journal_report_parser.YAYOI_TAX_CALCULATION_KEY.
+SOURCE_TAX_CALCULATION_KEY = "yayoi_tax_calculation"
+
+
 def _integer(value: Decimal | None) -> int | None:
     if value is None or value != value.to_integral_value():
         return None
@@ -97,6 +102,12 @@ def _side(
     if tax is None or not tax.category:
         # A blank source 税区分 is not read as 対象外 (fail-closed).
         blockers.append("SYSTEM_EVIDENCE:FREEE_SOURCE_TAX_BLANK")
+        return empty
+    calculation = (tax.metadata or {}).get(SOURCE_TAX_CALCULATION_KEY)
+    if calculation not in (None, "", "内税"):
+        # The writer states 内税 amounts; a source line marked 外税/別記 has a
+        # tax-exclusive amount and would be imported with the wrong total.
+        blockers.append(f"SYSTEM_IMPLEMENTATION:FREEE_SOURCE_NOT_TAX_INCLUSIVE:{calculation}")
         return empty
     entry = ct.translate(source_vendor, tax.category, ct.FREEE, tax.invoice_classification)
     if entry is None:

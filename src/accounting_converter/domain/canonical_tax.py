@@ -111,9 +111,14 @@ class TaxNameEntry:
 
 MF = "moneyforward"
 FREEE = "freee"
+YAYOI = "yayoi"
 
 _MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
 _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
+# 弥生 仕訳日記帳 汎用形式 (source only). The parser composes 税区分｜請求書区分｜仕入税額控除
+# into one identity (yayoi_source_tax_identity); a purchase without 適格｜100% is a
+# different treatment (経過措置・控除不可) and is not in this table.
+_YAYOI_REPORT = "docs/design/yayoi_journal_report_source.md (real 仕訳日記帳 汎用形式, 2026-11)"
 
 TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
     MF: (
@@ -132,6 +137,14 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         # Full-width parentheses: the half-width spelling did not match on import.
         TaxNameEntry(FREEE, "課対仕入8%（軽）", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
         TaxNameEntry(FREEE, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+    ),
+    YAYOI: (
+        TaxNameEntry(YAYOI, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(YAYOI, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(YAYOI, "課対仕入10%｜適格｜100%", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
+        TaxNameEntry(
+            YAYOI, "課対仕入8%（軽）｜適格｜100%", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT,
+        ),
     ),
 }
 
