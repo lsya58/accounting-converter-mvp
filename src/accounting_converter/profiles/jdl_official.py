@@ -49,6 +49,28 @@ _DESCRIPTION_VERIFIED_SINGLE_BYTE = frozenset(
 ) | frozenset(chr(code) for code in range(0xFF61, 0xFFA0))
 
 
+# Real JDL 35.5 CSV Import + re-export in evidence company 0002 (2026-12-06, PC-3,
+# tests/evidence/coverage_jdl_pc3): 髙 (FBFC), 﨑 (FAB1) and ⅲ (FA42) were imported
+# without any warning but re-exported as "・". These are CP932 IBM extension bytes
+# (lead byte FA-FC). NEC-selected IBM extensions (lead byte ED-EE) were not tried:
+# fail-closed, they are treated the same. NEC row 13 (①㈱№Ⅱ) and ～－∥ were kept.
+JDL_VENDOR_EXTENSION_EVIDENCE_ID = "EVID-JDL-35-5-0002-PC3-CP932-IBM-EXTENSION-REPLACED-001"
+_CP932_VENDOR_EXTENSION_LEAD_BYTES = frozenset((0xED, 0xEE, 0xFA, 0xFB, 0xFC))
+
+
+def jdl_replaced_characters(value: str) -> tuple[str, ...]:
+    """Characters JDL 35.5 accepts but does not keep (silently becomes "・")."""
+    found = []
+    for character in value:
+        try:
+            encoded = character.encode("cp932", errors="strict")
+        except UnicodeEncodeError:
+            continue  # not encodable at all: the encoding checks stop it
+        if len(encoded) == 2 and encoded[0] in _CP932_VENDOR_EXTENSION_LEAD_BYTES:
+            found.append(character)
+    return tuple(dict.fromkeys(found))
+
+
 def jdl_description_fits(value: str) -> bool:
     """Whether JDL 35.5 keeps this 摘要 unchanged by length (characters themselves are checked elsewhere)."""
     if len(value) <= JDL_DESCRIPTION_CHAR_LIMIT:
