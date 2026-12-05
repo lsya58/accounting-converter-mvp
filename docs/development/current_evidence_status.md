@@ -121,6 +121,10 @@ Pilot-1（45行）・Pilot-2（48行）を実機E2E PASSにする条件は、税
 
 **2026-12-05 会社単位の許容（実装のみ。許容判断は未記録）**: 往復ごとの記録に加え、税理士が会社単位で一度だけ許容を記録できる経路を追加（`tools/jdl_description_trailing_space_company_policy.py` で記録し、`yayoi_roundtrip_check --company-policy` / `yayoi_migration_tracker final --company-policy` に渡す）。許容は会社ID・Evidenceのscope・**名前を挙げたEvidenceエントリとその空白の並び**に紐づき、後から追加したEvidenceは対象外（新しい判断が必要）。記録には記録者・税理士名・参照・日付・明示の確認フラグが必須で、自動では作られない。記録が無い、または内容が一致しない（他社・改ざん・範囲外）場合は従来どおり `NORMALIZATION_ACCEPTANCE_PENDING`。行単位の記録（`--record-out`）は往復ごとに従来どおり残す。Evidence・registry・正式READY・各判定は不変。
 
+## 網羅表（2026-12-05）
+
+MF・freee・JDL の論点ごとの取得状況（取れている／いま取れる／取れない）と、共通Probeセットでの取得計画は [evidence_coverage_matrix_20261205.md](evidence_coverage_matrix_20261205.md)。この文書の判定は変えていない。
+
 ## Evidence policy
 
 - 最高水準は、実JDL Importと同期間re-exportのstrict semantic comparison
