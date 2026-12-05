@@ -96,3 +96,19 @@ class JdlPartnerMasterToolTest(unittest.TestCase):
             self.assertIn('"0002","架空B","架空B",0,0,0,1,100.0,0.0,0.0,0.0,0,1,0,"",0\r\n', payable)
             with contextlib.redirect_stdout(_io.StringIO()), contextlib.redirect_stderr(_io.StringIO()):
                 self.assertEqual(2, tool.main(argv))
+
+
+class JdlPartnerMasterRoundTripTest(unittest.TestCase):
+    """T2: 書き出し器の出力を JDL（エビデンス用の会社 0002）に取り込み、もう一度書き出したファイルと比べる。"""
+
+    def test_written_rows_come_back_unchanged_except_padding(self) -> None:
+        t2 = Path(__file__).parent / "evidence" / "jdl_partner_master_t2"
+        cases = (
+            (pm.PartnerKind.RECEIVABLE, pm.Partner("3", "架空販売テスト", opening_balance=12000), "reexport_urikake_0002.csv"),
+            (pm.PartnerKind.PAYABLE, pm.Partner("2", "架空外注テスト", opening_balance=8000), "reexport_kaikake_0002.csv"),
+        )
+        for kind, partner, name in cases:
+            written = pm.render(kind, COMPANY, [partner]).decode("cp932").split("\r\n")
+            exported = (t2 / name).read_bytes().decode("cp932").split("\r\n")
+            self.assertEqual(exported[:3], written[:3])
+            self.assertIn(written[3], [line.replace(PAD, "") for line in exported[3:]])
