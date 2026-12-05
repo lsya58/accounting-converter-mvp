@@ -106,10 +106,14 @@ class EvidenceBindingTest(unittest.TestCase):
         self.assertTrue(jc.UNTAXED_TAX_EXCLUSIVE_JOURNAL_OBSERVED)
 
     def test_new_csv_columns_are_the_tax_exclusive_columns(self):
-        self.assertEqual(jc.E5C2_OBSERVATION.columns_with_values[FreeeJournalVariant.NEW_CSV],
-                         jc.E5B2B_OBSERVATION.columns_with_values[FreeeJournalVariant.NEW_CSV])
-        self.assertEqual(jc.E5C1_OBSERVATION.columns_with_values[FreeeJournalVariant.NEW_CSV]
-                         - jc.E5C2_OBSERVATION.columns_with_values[FreeeJournalVariant.NEW_CSV], {"取引ID"})
+        new, old = FreeeJournalVariant.NEW_CSV, FreeeJournalVariant.OLD_CSV
+        e5b2b = jc.E5B2B_OBSERVATION.columns_with_values
+        self.assertEqual(jc.E5C1_OBSERVATION.columns_with_values[new] - e5b2b[new], {"取引ID"})
+        self.assertEqual(jc.E5C1_OBSERVATION.columns_with_values[old], e5b2b[old])
+        # C2: no credit-side freee code was filled (checked against the originals).
+        self.assertEqual(e5b2b[new] - jc.E5C2_OBSERVATION.columns_with_values[new],
+                         {"貸方勘定科目ショートカット２（勘定科目コード）"})
+        self.assertEqual(e5b2b[old] - jc.E5C2_OBSERVATION.columns_with_values[old], {"貸方勘定科目コード"})
 
 
 class OuterTaxTest(unittest.TestCase):

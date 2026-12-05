@@ -443,8 +443,10 @@ E5C2_OBSERVATION = FreeeObservation(
              "旧/新CSV（UTF-8）・JDL9・弥生25・ミロク45。期間 2026-12-08〜2026-12-10",
     header_fingerprints=frozenset({header_fingerprint(OLD_CSV_29_HEADER), header_fingerprint(NEW_CSV_97_HEADER)}),
     columns_with_values={
-        FreeeJournalVariant.OLD_CSV: E5B2B_OBSERVATION.columns_with_values[FreeeJournalVariant.OLD_CSV],
-        FreeeJournalVariant.NEW_CSV: frozenset(_NEW_COLUMNS_TAX_EXCLUSIVE),
+        # The credit side (対象外 現金 etc.) carried no freee code in any C2 row.
+        FreeeJournalVariant.OLD_CSV: E5B2B_OBSERVATION.columns_with_values[FreeeJournalVariant.OLD_CSV]
+        - {"貸方勘定科目コード"},
+        FreeeJournalVariant.NEW_CSV: frozenset(_NEW_COLUMNS_TAX_EXCLUSIVE) - {"貸方勘定科目ショートカット２（勘定科目コード）"},
     },
     value_sets={
         "決算整理仕訳": frozenset({"0"}),
