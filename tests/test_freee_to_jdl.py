@@ -77,7 +77,7 @@ class FreeeSourceTest(FreeeToJdlCase):
 
 class FreeeToJdlTest(FreeeToJdlCase):
     def test_description_jdl_would_change_stops(self):
-        for memo, reason in (("あ" * 31, "全角30文字"), ("髙橋", "置き換える"), ("合成 ", "末尾に空白")):
+        for memo, reason in (("あ" * 33, "全角32文字"), ("髙橋", "置き換える"), ("合成 ", "末尾に空白")):
             with self.subTest(memo=memo):
                 rows = journal("7", "8800000107", [
                     {**side("借方", "合成仕入", "500", "課対仕入10%", "10", "610", memo), **side("貸方", "合成現金", "550", memo=memo)},

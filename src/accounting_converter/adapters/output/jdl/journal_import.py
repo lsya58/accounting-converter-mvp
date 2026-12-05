@@ -10,9 +10,9 @@ freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests
 - 科目はコードだけを書く（取扱説明書: コード・名称・正式名称のいずれか1つで取り込める）
 - 税: canonical_tax の JDL 表（「課区｜税区｜税入力方法」。MF→JDL の実機往復で取り込んだ組み合わせ）
 - 消費税は明示する。JDL の端数（切捨て）で計算し直した値と同じときだけ通す（違う値を JDL が保つかは未確認）
-- 摘要: 全角30文字（60バイト）まで。0002 の実機で長い摘要が先頭30文字に切り詰められ、髙・﨑・ⅲ が「・」に、
-  末尾の空白が削除された（tests/evidence/coverage_jdl_pc3 README §5）。そのため JIS 第1・第2水準（shift_jis）と
-  そのまま残った記号だけを通し、末尾の空白も止める。
+- 摘要: 長さは確認済みの規則（profiles.jdl_official.jdl_description_fits: 全角32文字・CP932 64バイトまで）。
+  0002 の実機（tests/evidence/coverage_jdl_pc3 README §5）で髙・﨑・ⅲ が「・」に、末尾の空白が削除されたため、
+  JIS 第1・第2水準（shift_jis）とそのまま残った記号だけを通し、末尾の空白も止める。
 
 止めるもの: 未確定の科目、補助・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
 課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
@@ -30,12 +30,14 @@ from accounting_converter.domain import canonical_tax as ct
 from accounting_converter.domain.journal import JournalEntry, JournalLine
 from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, journal_physical_rows
 from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTMENT_KEY
-from accounting_converter.profiles.jdl_official import jdl_ibex_cashbook_official_journal_import_spec
+from accounting_converter.profiles.jdl_official import (
+    jdl_description_fits,
+    jdl_ibex_cashbook_official_journal_import_spec,
+)
 
 COLUMN_COUNT = 30
 ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
 OBSERVED_ROUNDINGS = ("切捨て",)
-DESCRIPTION_LIMIT_BYTES = 60  # 全角30文字（0002 の実機で、それを超えた分が切り詰められた）
 # shift_jis（JIS X 0208）外でも、0002 の実機の取込・再Exportでそのまま残った文字
 KEPT_EXTRA_CHARACTERS = frozenset("①㈱№Ⅱ～－∥")
 
@@ -53,7 +55,7 @@ def description_problem(text: str) -> str | None:
             except UnicodeEncodeError:
                 return "HUMAN:JDL_DESCRIPTION_NOT_SHIFT_JIS"
             return "HUMAN:JDL_DESCRIPTION_CHARACTER_REPLACED"
-    if len(text.encode("cp932")) > DESCRIPTION_LIMIT_BYTES:
+    if not jdl_description_fits(text):
         return "HUMAN:JDL_DESCRIPTION_TOO_LONG"
     if text != text.rstrip():
         return "HUMAN:JDL_DESCRIPTION_TRAILING_SPACE"

@@ -223,7 +223,7 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "開発（実機確認）",
     ),
     "JDL_DESCRIPTION_TOO_LONG": BlockerText(
-        "摘要が JDL の長さ（全角30文字）を超えています。JDL は黙って切り詰めます。",
+        "摘要が JDL の長さ（全角32文字・半角64文字）を超えています。JDL は黙って切り詰めます。",
         "元のソフトで摘要を短くしてから出力し直してください。",
         "利用者",
     ),
