@@ -138,7 +138,10 @@ class PackTest(unittest.TestCase):
         self.assertIn("**FULL 482 REAL E2E COMPLETE**（FY2026-05 + FY2027-05）", status)
         self.assertNotIn(pack.STATUS_FY2027_PENDING, status)
         self.assertTrue(status.split("\n")[2].startswith("最終更新: 2026-12-10（MF FY2027-05 実機往復 PASS"))
-        self.assertTrue(status.split("\n")[3].startswith("前回: 2026-11-22"))
+        previous = next(
+            line for line in (REPO / DOCS[2]).read_text(encoding="utf-8").split("\n") if line.startswith("最終更新: ")
+        )[len("最終更新: "):]
+        self.assertTrue(status.split("\n")[3].startswith("前回: " + previous))
         log = (repo / DOCS[1]).read_text(encoding="utf-8").split("\n")
         index = next(i for i, line in enumerate(log) if line.startswith(pack.FY2026_LOG_ANCHOR))
         self.assertIn(pack.EVIDENCE_ID, log[index + 1])
