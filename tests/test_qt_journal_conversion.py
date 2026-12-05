@@ -202,6 +202,21 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("変換できる見込み", d.report.toPlainText())
         self.assertEqual(before, listing(self.dir))
 
+    def test_sample_runs_to_the_end_with_one_call(self) -> None:
+        d = self.dialog
+        sample = self.dir / "sample"
+        sample.mkdir()
+        d.sample_folder = lambda: sample
+        before = listing(self.dir)
+        d.run_sample()
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("5件変換できます", d.message.text())
+        self.assertIn("架空データ", d.report.toPlainText())
+        self.assertEqual("jdl", d.source)
+        self.assertTrue(d.check_button.isEnabled())
+        self.assertEqual(before, {k: v for k, v in listing(self.dir).items() if not k.startswith("sample")})
+        self.assertTrue(any(name.endswith("freee取込用.csv") for name in listing(sample)))
+
     def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
         d = self.dialog
         rows = jdl_rows()
