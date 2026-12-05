@@ -1,0 +1,108 @@
+"""JDL に科目・補助を追加する準備（予定表 → 手順書）と、追加後の照合（科目一覧PDF の前後比較）。
+
+1. 手順書を作る（予定表を確かめてから。問題があれば何も作らない）
+     python -m accounting_converter.tools.jdl_account_registration guide 予定表.csv --before 追加前.pdf --out 手順書.txt
+2. JDL で手順書どおりに追加し、「科目印刷」で追加後の PDF を保存する
+3. 照合する（PASS のときだけ終了コード 0）
+     python -m accounting_converter.tools.jdl_account_registration verify 予定表.csv --before 追加前.pdf --after 追加後.pdf
+
+予定表.csv の見出し: 種類,親科目コード,親科目名,名前,略名称,補助コード
+  種類は「科目」か「補助」。科目は 略名称 を空にすると名前の先頭4文字。補助は 補助コード（1〜9999）が必要。
+変換エンジンには何も手を入れない。照合が PASS しなくても、変換先の科目が完全に一致しなければ変換は止まる。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import sys
+from pathlib import Path
+
+from accounting_converter.application import jdl_account_registration as reg
+from accounting_converter.application.jdl_account_list_pdf import JdlAccountListPdfTextParser, JdlAccountListTextPage
+
+PLAN_HEADER = ("種類", "親科目コード", "親科目名", "名前", "略名称", "補助コード")
+
+
+def _text(path: Path) -> str:
+    data = path.read_bytes()
+    for encoding in ("utf-8-sig", "cp932"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError(f"文字コードを読めません: {path}")
+
+
+def read_plan(path: Path) -> tuple[list[reg.AccountRequest], list[reg.SubaccountRequest]]:
+    rows = list(csv.reader(io.StringIO(_text(path))))
+    if not rows or tuple(cell.strip() for cell in rows[0]) != PLAN_HEADER:
+        raise ValueError("予定表の1行目は「" + ",".join(PLAN_HEADER) + "」にしてください")
+    accounts, subs = [], []
+    for number, row in enumerate(rows[1:], start=2):
+        if not any(cell.strip() for cell in row):
+            continue
+        if len(row) != len(PLAN_HEADER):
+            raise ValueError(f"予定表の{number}行目: 列の数が違います")
+        kind, parent_code, parent_name, name, short, sub_code = (cell.strip() for cell in row)
+        if kind == "科目":
+            accounts.append(reg.AccountRequest(parent_code, parent_name, name, short))
+        elif kind == "補助":
+            subs.append(reg.SubaccountRequest(parent_code, parent_name, sub_code, name))
+        else:
+            raise ValueError(f"予定表の{number}行目: 種類は「科目」か「補助」にしてください")
+    return accounts, subs
+
+
+def read_master(pdf: Path):
+    from accounting_converter.infrastructure.jdl_account_pdf_draft import PypdfTextExtractor
+
+    pages = PypdfTextExtractor().extract_pages(pdf)
+    return JdlAccountListPdfTextParser().parse_pages(
+        tuple(JdlAccountListTextPage(index, text) for index, text in enumerate(pages, 1)),
+        source_sha256=hashlib.sha256(pdf.read_bytes()).hexdigest(),
+        acquisition_method="JDL 科目印刷 PDF（科目追加の照合）",
+        human_observed=True,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="JDL への科目・補助の追加の準備と照合")
+    sub = parser.add_subparsers(dest="command", required=True)
+    guide = sub.add_parser("guide")
+    guide.add_argument("plan", type=Path)
+    guide.add_argument("--before", type=Path, required=True)
+    guide.add_argument("--out", type=Path, required=True)
+    verify = sub.add_parser("verify")
+    verify.add_argument("plan", type=Path)
+    verify.add_argument("--before", type=Path, required=True)
+    verify.add_argument("--after", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        accounts, subs = read_plan(args.plan)
+        before = read_master(args.before)
+        if args.command == "guide":
+            problems = reg.check_requests(accounts, subs, before)
+            if problems:
+                print("予定表に直すところがあります。手順書は作りません。", file=sys.stderr)
+                for problem in problems:
+                    print(f"  - {problem}", file=sys.stderr)
+                return 1
+            if args.out.exists():
+                raise ValueError(f"同じ名前のファイルがあるため上書きしません: {args.out}")
+            args.out.write_text(reg.render_entry_guide(accounts, subs), encoding="utf-8-sig")
+            print(f"手順書を作りました: {args.out}（科目 {len(accounts)} 件・補助 {len(subs)} 件）")
+            return 0
+        result = reg.verify_registration(before, read_master(args.after), accounts, subs)
+        print(result.summary())
+        for problem in result.problems:
+            print(f"  - {problem}")
+        return 0 if result.passed else 1
+    except Exception as error:  # noqa: BLE001 - shown to the person, never hidden
+        print(f"エラー: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
