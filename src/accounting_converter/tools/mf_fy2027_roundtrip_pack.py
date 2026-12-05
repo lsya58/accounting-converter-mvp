@@ -261,7 +261,7 @@ def verify(work: Path, reexport: Path, expected: Expected = FY2027, *, now: date
     reexport_facts = inspect(reexport)
     comparison = e2e.compare(candidate, reexport)
     problems += acceptance_problems(comparison, reexport_facts, expected)
-    record = json.loads((work / RECORD_NAME).read_text(encoding="utf-8"))
+    record = json.loads((work / RECORD_NAME).read_text(encoding="utf-8-sig"))
     record_problems = _record_problems(record, work)
     normalizations = comparison["classification_counts"].get("EXPECTED_JDL_CANONICAL_NORMALIZATION", 0)
     verdict = "FAIL" if problems else ("PASS_RECORD_INCOMPLETE" if record_problems else "PASS")
@@ -428,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
                              "unexplained_differences": result["comparison"]["unexplained_differences"],
                              "canonical_normalizations": result["canonical_normalizations"]}
             if args.apply_docs and result["verdict"] == "PASS":
-                record = json.loads((args.work / RECORD_NAME).read_text(encoding="utf-8"))
+                record = json.loads((args.work / RECORD_NAME).read_text(encoding="utf-8-sig"))
                 out["updated"] = apply_docs(_repo_root(), result, record)
             elif args.apply_docs:
                 out["updated"] = []

@@ -45,7 +45,8 @@ class PackTest(unittest.TestCase):
                        "reexport_file_name": "reexport.csv", "jdl_period_label": "令和9年5月期"})
         record["checkpoints"] = {key: True for key in pack.CHECKPOINTS}
         record.update(override)
-        (self.work / pack.RECORD_NAME).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+        # PowerShell 5 Set-Content -Encoding UTF8 writes a BOM; the record must still be read.
+        (self.work / pack.RECORD_NAME).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8-sig")
         return record
 
     def test_constants_match_the_canonical_status(self):
