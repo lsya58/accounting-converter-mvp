@@ -12,6 +12,7 @@
 | **JDL（IBEX 出納帳 30列）→ freee** | 試行版。**このツールの出力を freee に取り込んで一致**（4仕訳・5行） | `tests/evidence/jdl_to_freee_t3/` |
 | **JDL → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（4仕訳5行） | `tests/evidence/mf_target_writer_t2/` |
 | **弥生 → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（3仕訳） | `tests/evidence/yayoi_to_mf_t3/` |
+| JDL・弥生 → 弥生 | **検証用（実機未確認）**。`--probe-unverified-target` を付けたときだけ弥生インポート形式を書き出す。根拠は弥生の公式説明のみ。変換画面にはまだ出さない | 下の「弥生への検証手順」 |
 | MF → freee | 止まる。MF のエクスポートに税額の列がなく、freee は税額空欄を 0 円で登録するため | `freee_target_import_t1` O5 |
 | freee → 各ソフト | 止まる。freee の読み取りは診断のみ（正式な対応前） | current_evidence_status.md |
 
@@ -66,5 +67,19 @@
 | --- | --- | --- |
 | freee | 元の税額をそのまま書く（freee は保持する） | 部門・取引先・決算整理・摘要1,024字超・課税行の税額なし・対象外の行の税額 |
 | MF | MF は税額を自分で計算し直す。**元の税額と MF の計算（端数 切り捨て）が一致する行だけ通す**。違えば「元○円→MF○円」と表示して止める | 補助科目・部門・取引先（未確認）、決算整理（MF が期末日に移す）、摘要200字超（MF が黙って切り詰める）、MF の科目一覧にない科目、切り捨て以外の端数設定 |
+| 弥生（検証用） | 元の税額をそのまま書く（弥生インポート形式の税抜経理では税額は自動計算されない、と公式説明にある）。税区分名は公式説明の「課税売上内10%」「課対仕入内10%適格」など5種だけ。`--yayoi-accounting 税抜経理` が必須（税込経理は未対応） | 部門・取引先（列がない）・決算整理・摘要が半角64文字超またはShift_JISで表せない文字・課税行の税額なし／範囲外・0以下や小数の金額 |
 
 税理士の判断が必要なもの（税額の違いを受け入れるか等）は、ツールが決めずに止めます。
+
+## 弥生への検証手順（PC で1回だけ。テスト用の事業所で）
+
+弥生への取込はまだ実機で確かめていないため、変換先「弥生」は検証用です。次の手順で一致を確かめたら、試行版にして変換画面にも出します。
+
+1. クラウド側で検証用ファイルを作る（架空の仕訳だけ）:
+   `python -m accounting_converter.tools.convert_journals convert --from jdl --to yayoi JDL.csv --target-accounts 弥生科目.txt --jdl-tax-method 一括比例配分 --sheet シート.csv --yayoi-accounting 税抜経理 --probe-unverified-target --out yayoi_import.txt`
+2. 弥生会計の**テスト用事業所**（税抜経理）で ファイル → インポート → 弥生インポート形式 で `yayoi_import.txt` を取り込む。
+3. 取り込んだ月の 仕訳日記帳 を 汎用形式 で書き出す（`yayoi_back.txt`）。
+4. 突き合わせる: `python -m accounting_converter.tools.convert_journals check-yayoi --sent yayoi_import.txt --reexport yayoi_back.txt`
+   「結果: 一致」なら合格。不一致なら違う仕訳が日本語で出ます（何も書き換えません）。
+
+顧問先の事業所では行わないでください。

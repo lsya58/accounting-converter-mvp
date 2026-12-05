@@ -44,6 +44,8 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         jdl_tax_method=args.jdl_tax_method,
         mf_rounding=getattr(args, "mf_rounding", None),
         first_number=getattr(args, "first_number", 1),
+        yayoi_accounting=args.yayoi_accounting,
+        probe=getattr(args, "probe_unverified_target", False),
     )
 
 
@@ -73,11 +75,19 @@ def _convert(args: argparse.Namespace) -> int:
         jc.write_new_file(args.report, result.report, bom=True)
     if not result.complete:
         return 1
-    jc.write_new_file(args.out, result.output_text or "")
+    jc.write_output(args.out, result)
     label = TARGET_LABELS[args.target]
     print(f"{label} 取込用CSVを作りました: {args.out}")
     print(jc.IMPORT_SETTINGS[args.target])
     return 0
+
+
+def _check_yayoi(args: argparse.Namespace) -> int:
+    from accounting_converter.application.yayoi_target_check import check
+
+    result = check(args.sent, args.reexport)
+    print(result.text(), end="")
+    return 0 if result.passed else 1
 
 
 def _common(parser: argparse.ArgumentParser) -> None:
@@ -88,6 +98,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
+    parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,8 +112,16 @@ def build_parser() -> argparse.ArgumentParser:
     _common(convert)
     convert.add_argument("--sheet", type=Path, required=True)
     convert.add_argument("--first-number", type=int, default=1, help="取込用CSVの伝票番号（取引No）の始まり")
+    convert.add_argument(
+        "--probe-unverified-target", action="store_true",
+        help="実機で未確認の変換先（弥生）を、検証用データへの取込確認のために出力する",
+    )
     convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
     convert.set_defaults(func=_convert)
+    verify = sub.add_parser("check-yayoi", help="弥生へ送った取込ファイルと、取込後の仕訳日記帳（汎用形式）を突き合わせる")
+    verify.add_argument("--sent", type=Path, required=True, help="弥生に取り込んだファイル")
+    verify.add_argument("--reexport", type=Path, required=True, help="取込後に弥生から書き出した仕訳日記帳（汎用形式）")
+    verify.set_defaults(func=_check_yayoi)
     return parser
 
 

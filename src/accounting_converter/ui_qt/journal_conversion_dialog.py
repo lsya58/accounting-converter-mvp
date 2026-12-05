@@ -62,8 +62,8 @@ class JournalConversionDialog(QDialog):
             self.source_combo.addItem(label, key)
         self.target_combo = QComboBox()
         self.target_combo.setAccessibleName("変換先")
-        for key, label in jc.TARGETS.items():
-            self.target_combo.addItem(label, key)
+        for key in jc.VERIFIED_TARGETS:  # 実機で確かめた変換先だけ（弥生は検証用のコマンドのみ）
+            self.target_combo.addItem(jc.TARGETS[key], key)
         self.jdl_method_combo = QComboBox()
         self.jdl_method_combo.setAccessibleName("JDL の仕入税額控除の方式")
         self.jdl_method_combo.setToolTip(JDL_METHOD_NOTE)
@@ -275,7 +275,7 @@ class JournalConversionDialog(QDialog):
             self.message.show_message("info", "すべての仕訳を変換できます。保存はしていません。")
             return
         try:
-            jc.write_new_file(path, result.output_text or "")
+            jc.write_output(path, result)
         except (OSError, FileExistsError) as error:
             self.message.show_message("error", f"保存できませんでした: {error}")
             return

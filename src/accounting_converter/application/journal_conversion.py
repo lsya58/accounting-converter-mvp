@@ -12,6 +12,7 @@ from typing import Sequence
 
 from accounting_converter.adapters.output.freee import generic_import as fg
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
+from accounting_converter.adapters.output.yayoi import import_format as yif
 from accounting_converter.application import freee_target as ft
 from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
@@ -24,7 +25,11 @@ SOURCES: dict[str, tuple[str, str]] = {
     "yayoi": (ct.YAYOI, "弥生（仕訳日記帳 汎用形式）"),
     "jdl": (ct.JDL, "JDL（IBEX 出納帳 30列CSV）"),
 }
-TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF"}
+TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生"}
+# 実機の取込で確かめた変換先。それ以外は検証用（probe）でしか出力しない。
+VERIFIED_TARGETS = ("freee", "mf")
+OUTPUT_ENCODING = {"freee": "utf-8", "mf": "utf-8", "yayoi": "cp932"}
+YAYOI_ACCOUNTINGS = yif.ACCEPTED_ACCOUNTING
 JDL_TAX_METHODS = ACCEPTED_TAX_METHODS
 MF_ROUNDINGS = mfi.OBSERVED_ROUNDINGS
 IMPORT_SETTINGS = {
@@ -32,6 +37,8 @@ IMPORT_SETTINGS = {
              "税額の扱いは「全ての金額が内税(税込) ※税額自動計算なし」を選びます。"
              "普通預金など口座で管理する科目は、マッピング画面の「補助科目」タブで口座を選びます。",
     "mf": "MF での取込: 仕訳帳 → インポート → 仕訳帳（CSV）。取込後、消費税の集計で税額を確かめてください。",
+    "yayoi": "【検証用】弥生への取込は実機で未確認です。検証用の弥生データにだけ取り込んでください。"
+             "弥生での取込: 仕訳日記帳 → ファイル → インポート（弥生インポート形式）。",
 }
 
 
@@ -48,6 +55,8 @@ class ConversionRequest:
     jdl_tax_method: str | None = None
     mf_rounding: str | None = None
     first_number: int = 1
+    yayoi_accounting: str | None = None
+    probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
 
 
 @dataclass(frozen=True)
@@ -64,6 +73,7 @@ class ConversionResult:
     report: str
     output_text: str | None  # None when any journal stopped
     new_accounts: tuple[str, ...] = ()  # 変換先の科目一覧にない科目（freee が取込時に作る）
+    encoding: str = "utf-8"
 
     @property
     def complete(self) -> bool:
@@ -119,6 +129,15 @@ def load_entries(request: ConversionRequest) -> list[JournalEntry]:
     return list(parsed.entries)
 
 
+def write_output(path: Path, result: ConversionResult) -> None:
+    """取込用ファイルを、変換先が読む文字コードで書く（既存のファイルは上書きしない）."""
+    if result.output_text is None:
+        raise JournalConversionError("止まった仕訳があるため、取込用ファイルは作りません")
+    if path.exists():
+        raise FileExistsError(f"同じ名前のファイルがあるため上書きしません。別の名前を指定してください: {path}")
+    path.write_bytes(result.output_text.encode(result.encoding))
+
+
 def _allow_new(target: str) -> bool:
     # freee は取込時に知らない科目を作れる（人が「はい」と書いた行だけ）。MF は未確認なので一覧にある科目だけ。
     return target == "freee"
@@ -166,6 +185,11 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
             "変換先が MF のときは、MF の事業者設定の端数処理を確かめて選んでください"
             f"（確認済み: {'、'.join(MF_ROUNDINGS)}）"
         )
+    if request.target == "yayoi" and request.yayoi_accounting not in YAYOI_ACCOUNTINGS:
+        raise JournalConversionError(
+            "変換先が弥生のときは、弥生の事業所設定の経理方式を確かめて選んでください"
+            f"（対応: {'、'.join(YAYOI_ACCOUNTINGS)}）"
+        )
     entries = load_entries(request)
     label = TARGETS[request.target]
     mapping = ft.load_account_sheet(
@@ -180,6 +204,12 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
             entries, vendor, mapping, amounts_include_tax=True, first_voucher_number=request.first_number
         )
         render = fg.render
+    elif request.target == "yayoi":
+        plans = yif.plan_entries(
+            entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=request.probe,
+            first_voucher_number=request.first_number,
+        )
+        render = yif.render
     else:
         plans = mfi.plan_entries(
             entries, vendor, mapping, rounding=request.mf_rounding or "", first_transaction_number=request.first_number
@@ -193,7 +223,7 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
     extra = new_account_lines(new_accounts, request.target)
     if extra:
         report = report.rstrip("\n") + "\n\n" + extra
-    return ConversionResult(len(plans), ready, report, output, new_accounts)
+    return ConversionResult(len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target])
 
 
 def write_new_file(path: Path, text: str, *, bom: bool = False) -> None:

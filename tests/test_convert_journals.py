@@ -294,5 +294,100 @@ class MfTargetTest(ToolCase):
         self.assertIn("200 文字", report)
 
 
+class YayoiTargetTest(ToolCase):
+    """→ 弥生（弥生インポート形式）: 公式の記述形式だけが根拠。検証用（probe）のときだけ出力する."""
+
+    def run_jdl_to_yayoi(self, *extra: str, rows=None):
+        source = self.dir / "jdl.csv"
+        source.write_bytes(jdl_text(rows or jdl_rows()))
+        accounts = self.accounts("現金", "消耗品費", "会議費", "売上高")
+        sheet = self.dir / "sheet.csv"
+        common = ("--from", "jdl", "--to", "yayoi", str(source), "--target-accounts", str(accounts),
+                  "--jdl-tax-method", "一括比例配分")
+        self.run_tool("sheet", *common, "--out", str(sheet))
+        filled = self.fill(sheet, JDL_MAP)
+        out = self.dir / "yayoi.txt"
+        if out.exists():
+            out.unlink()
+        code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(out), *extra)
+        return code, report, err, out
+
+    def test_not_written_without_probe(self) -> None:
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理")
+        self.assertEqual(1, code, err)
+        self.assertFalse(out.exists())
+        self.assertIn("弥生への取込は、まだ実機で確認していません", report)
+
+    def test_accounting_method_is_required(self) -> None:
+        code, _, err, out = self.run_jdl_to_yayoi("--probe-unverified-target")
+        self.assertEqual(2, code)
+        self.assertIn("経理方式", err)
+
+    def test_probe_output_follows_the_official_layout(self) -> None:
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        self.assertEqual(0, code, report + err)
+        raw = out.read_bytes()
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.reader(io.StringIO(raw.decode("cp932"))))
+        self.assertTrue(all(len(row) == 25 for row in rows))
+        self.assertEqual(4, len(rows))  # ヘッダーなし、4物理行
+        self.assertEqual(["2000", "1", "", "2026/11/10", "消耗品費", "", "", "課対仕入内10%適格", "1099", "99",
+                          "現金", "", "", "対象外", "1099", "0"], rows[0][:16])
+        self.assertEqual(["課税売上内10%", "3300", "300"], rows[1][13:16])
+        self.assertEqual(["2110", "2101"], [rows[2][0], rows[3][0]])
+        self.assertEqual(["3", "3"], [rows[2][19], rows[3][19]])
+        self.assertEqual(["課対仕入内軽減8%適格", "1080", "80"], rows[3][7:10])
+        self.assertEqual(["", "", "", "対象外", "0", "0"], rows[3][10:16])
+        self.assertEqual(["0", "0", "no"], rows[0][22:25])
+        # 既存の弥生インポート形式の読み取り（実データで観測した形）で読み戻せ、金額・税額・税区分・行の並びが保たれる
+        from accounting_converter.adapters.input.yayoi.import_format_parser import YayoiImportFormatParser
+
+        parsed = YayoiImportFormatParser().diagnose(out)
+        self.assertTrue(parsed.ok, parsed.issues)
+        self.assertEqual(3, len(parsed.entries))
+        back = [(line.account, line.amount, line.tax_info.category if line.tax_info else None,
+                 line.tax_info.tax_amount if line.tax_info else None)
+                for entry in parsed.entries for line in entry.lines]
+        self.assertIn(("会議費", Decimal("1080"), "課対仕入内軽減8%適格", Decimal("80")), back)
+        self.assertIn(("売上高", Decimal("3300"), "課税売上内10%", Decimal("300")), back)
+
+    def test_long_description_stops(self) -> None:
+        rows = jdl_rows()
+        rows[0][23] = "あ" * 33  # 全角33文字 = 66バイト
+        code, report, _, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target", rows=rows)
+        self.assertEqual(1, code)
+        self.assertFalse(out.exists())
+        self.assertIn("半角64文字", report)
+
+    def reexport(self, *, sales_tax=300):
+        rows = build([
+            detail("令和08年11月10日", 1, debit=("消耗品費", "", "課対仕入10%", 1099, 99), credit=("現金", "", "対象外", 1099, None),
+                   description="架空 文具", number=1, invoice="適格", credit_ratio="100%"),
+            detail("令和08年11月10日", 2, debit=("現金", "", "対象外", 3300, None), credit=("売上高", "", "課税売上10%", 3300, sales_tax),
+                   description="架空 売上", number=2),
+            detail("令和08年11月11日", 3, debit=("消耗品費", "", "課対仕入10%", 1100, 100), credit=("現金", "", "対象外", 2180, None),
+                   description="架空 複合1", number=3, invoice="適格", credit_ratio="100%"),
+            detail("令和08年11月11日", 3, debit=("会議費", "", "課対仕入8%（軽）", 1080, 80), description="架空 複合2", number=4,
+                   invoice="適格", credit_ratio="100%"),
+        ], period=("令和08年11月01日", "令和08年11月30日"))
+        return write(self.dir, rows, name="yayoi_back.txt")
+
+    def test_check_yayoi_passes_when_reexport_matches(self) -> None:
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        self.assertEqual(0, code, report + err)
+        code, text, err = self.run_tool("check-yayoi", "--sent", str(out), "--reexport", str(self.reexport()))
+        self.assertEqual(0, code, text + err)
+        self.assertIn("結果: 一致", text)
+        self.assertIn("送った仕訳 3 件、弥生の書き出しで見つかった仕訳 3 件", text)
+
+    def test_check_yayoi_reports_changed_tax(self) -> None:
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        self.assertEqual(0, code, report + err)
+        code, text, err = self.run_tool("check-yayoi", "--sent", str(out), "--reexport", str(self.reexport(sales_tax=299)))
+        self.assertEqual(1, code, text + err)
+        self.assertIn("結果: 不一致", text)
+        self.assertIn("弥生に見つからない仕訳", text)
+
+
 if __name__ == "__main__":
     unittest.main()
