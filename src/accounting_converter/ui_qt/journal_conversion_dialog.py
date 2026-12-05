@@ -12,14 +12,15 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QScrollArea,
-    QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
+    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from accounting_converter.application import client_memory as cm
 from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import sample_data as sd
+from accounting_converter.application import sheet_choices as sc
 from accounting_converter.application import work_saved as ws
 from accounting_converter.application import journal_conversion as jc
 
@@ -165,11 +166,48 @@ class JournalConversionDialog(QDialog):
             description="止まった仕訳を除いて、変換できる仕訳だけの取込用CSVを保存します。止まった仕訳の一覧も横に保存します")
         self.partial_button.clicked.connect(self._save_partial)
         self.partial_button.setEnabled(False)
-        steps.addWidget(self.sheet_button)
-        steps.addWidget(self.convert_button)
+        # 画面で決める（Excel を使わない）: ① 表を出す → ② この内容で変換
+        self.decide_button = ui.make_button(
+            "① 科目の対応を画面で決める", "primary",
+            description="元のファイルの科目を表にします。変換先の科目をプルダウンで選び、そのまま変換できます（Excel は不要です）")
+        self.decide_button.clicked.connect(self._show_choices)
+        self.convert_choices_button = ui.make_button(
+            "② この内容で変換する",
+            description="表で選んだ内容で取込用CSVを作ります。選んでいない科目の仕訳は止まります（自動では決めません）")
+        self.convert_choices_button.clicked.connect(self._convert_choices)
+        self.convert_choices_button.setEnabled(False)
+        self.convert_button.setText("② 確定したシートで変換する（Excel で記入した場合）…")
+        self.sheet_button.setText("① 確認シートを作る（Excel で記入する場合）…")
+        steps.addWidget(self.decide_button)
+        steps.addWidget(self.convert_choices_button)
         steps.addWidget(self.partial_button)
         steps.addStretch(1)
         layout.addLayout(steps)
+        excel_steps = QHBoxLayout()
+        excel_steps.addWidget(self.sheet_button)
+        excel_steps.addWidget(self.convert_button)
+        excel_steps.addStretch(1)
+        layout.addLayout(excel_steps)
+
+        self.choices_note = ui.WrappingLabel(
+            "候補は、名前の近さと以前に確定した内容から決まった規則で出しています（AI は使いません）。選ぶまでは空欄で、"
+            "空欄の科目の仕訳は変換されずに止まります。科目を選んでも、税区分は元のまま変わりません。")
+        self.choices_note.setObjectName("muted")
+        self.choices_note.setVisible(False)
+        layout.addWidget(self.choices_note)
+        self.choices_table = QTableWidget(0, 5)
+        self.choices_table.setAccessibleName("科目の対応を決める表")
+        self.choices_table.setHorizontalHeaderLabels(
+            ["元の科目", "行数", "元の税区分（変わりません）", "変換先の科目", "元の科目名を摘要に残す"])
+        self.choices_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.choices_table.horizontalHeader().setStretchLastSection(True)
+        self.choices_table.verticalHeader().setVisible(False)
+        self.choices_table.setMinimumHeight(200)
+        self.choices_table.setVisible(False)
+        layout.addWidget(self.choices_table)
+        self.choices_sheet: str | None = None
+        self.choices_rows: list[sc.SheetRow] = []
+        self.choice_widgets: list[tuple[QComboBox, QCheckBox]] = []
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
         self.report = QPlainTextEdit()
@@ -228,6 +266,14 @@ class JournalConversionDialog(QDialog):
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
         self.sheet_button.setEnabled(not sheet_missing)
+        self.decide_button.setEnabled(not convert_missing)
+        # 入力が変わったら、前に出した表は使わない（もう一度 ① から）
+        if getattr(self, "choices_table", None) is not None and self.choices_sheet is not None:
+            self.choices_sheet = None
+            self.choices_table.setRowCount(0)
+            self.choices_table.setVisible(False)
+            self.choices_note.setVisible(False)
+            self.convert_choices_button.setEnabled(False)
         check_missing = [item for item in convert_missing if item != "変換先の科目一覧"]
         self.check_button.setEnabled(not check_missing)
         self.convert_button.setEnabled(not convert_missing)
@@ -325,12 +371,20 @@ class JournalConversionDialog(QDialog):
         sheet = self.ask_open("記入済みの科目対応シートを選択", "CSV (*.csv);;All files (*)")
         if sheet is None:
             return
+        try:
+            sheet_text = jc.read_text(sheet)
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
+            return
+        self._run_conversion(sheet_text)
+
+    def _run_conversion(self, sheet_text: str) -> None:
+        """確定したシート（ファイルでも画面で決めたものでも同じ）で変換し、保存まで進める."""
         self.partial_button.setEnabled(False)
         try:
             already: frozenset[str] = frozenset()
             for record in self.already_paths:
                 already |= jc.read_output_ids(record)
-            sheet_text = jc.read_text(sheet)
             result = jc.convert(self.request(), sheet_text, already_output=already)
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
@@ -410,6 +464,98 @@ class JournalConversionDialog(QDialog):
         if self.client_combo.findText(self.client_name) < 0:
             self.client_combo.addItem(self.client_name)
         return f"\n顧問先「{self.client_name}」の科目対応を覚えました。次回は自動で引き継ぎ、新しく出た科目だけ確認すれば済みます。"
+
+    # ------------------------------------------------------------------ 画面で決める
+    KEEP_DEFAULT_KEY = "journal_conversion/keep_name_default"
+
+    def keep_default(self) -> bool:
+        """「元の科目名を摘要に残す」の最初の状態（前回この画面で使った状態を覚える）."""
+        from .review_layout import app_settings
+
+        return str(app_settings().value(self.KEEP_DEFAULT_KEY, "true")).lower() == "true"
+
+    def _remember_keep_default(self, value: bool) -> None:
+        from .review_layout import app_settings
+
+        app_settings().setValue(self.KEEP_DEFAULT_KEY, "true" if value else "false")
+
+    NEW_ITEM = "（新しく作る）"
+
+    def _show_choices(self) -> None:
+        self.message.clear_message()
+        try:
+            request = self.request()
+            previous, remembered = self._previous_sheet()
+            text = jc.build_sheet(request, previous)
+            usage = sc.tax_usage(jc.load_entries(request))
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"科目の表を作れませんでした。ファイルは作っていません。\n{error}")
+            return
+        targets = list(request.target_accounts)
+        allow_new = self.target == "freee"
+        keep_default = self.keep_default()
+        self.choices_sheet = text
+        self.choices_rows = sc.read_rows(text)
+        self.choice_widgets = []
+        table = self.choices_table
+        table.setRowCount(len(self.choices_rows))
+        for position, row in enumerate(self.choices_rows):
+            table.setItem(position, 0, QTableWidgetItem(row.label))
+            table.setItem(position, 1, QTableWidgetItem(row.count))
+            table.setItem(position, 2, QTableWidgetItem(usage.get((row.source, row.source_sub), "")))
+            combo = QComboBox()
+            combo.setAccessibleName(f"{row.label} の変換先の科目")
+            combo.addItem("（選んでください）", "")
+            listed = [name for name in row.candidates if name in targets]
+            for name in listed:
+                combo.addItem(f"候補: {name}", name)
+            for name in targets:
+                if name not in listed:
+                    combo.addItem(name, name)
+            if allow_new:
+                combo.addItem(self.NEW_ITEM, self.NEW_ITEM)
+            if row.create_new:
+                combo.setCurrentIndex(combo.findData(self.NEW_ITEM))
+            elif row.target:
+                combo.setCurrentIndex(max(combo.findData(row.target), 0))
+            keep = QCheckBox()
+            keep.setAccessibleName(f"{row.label} の元の科目名を摘要に残す")
+            keep.setChecked(row.keep_name if row.decided else keep_default)
+            keep.toggled.connect(self._remember_keep_default)
+            table.setCellWidget(position, 3, combo)
+            table.setCellWidget(position, 4, keep)
+            self.choice_widgets.append((combo, keep))
+        table.setVisible(True)
+        self.choices_note.setVisible(True)
+        self.convert_choices_button.setEnabled(True)
+        undecided = cm.undecided_accounts(text)
+        lead = f"顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render() if remembered else (
+            f"{len(self.choices_rows)} 科目のうち、まだ決まっていない科目は {len(undecided.names)} 件です。")
+        self.message.show_message("info", lead + "\n変換先の科目を選んで「② この内容で変換する」を押してください。")
+
+    def current_choices_sheet(self) -> str:
+        assert self.choices_sheet is not None
+        choices = {}
+        for row, (combo, keep) in zip(self.choices_rows, self.choice_widgets):
+            value = combo.currentData() or ""
+            choices[row.index] = sc.Choice(
+                target="" if value == self.NEW_ITEM else value,
+                keep_name=keep.isChecked(),
+                create_new=value == self.NEW_ITEM,
+            )
+        return sc.apply_choices(
+            self.choices_sheet, choices, self.request().target_accounts, allow_new=self.target == "freee")
+
+    def _convert_choices(self) -> None:
+        self.message.clear_message()
+        if self.choices_sheet is None:
+            return
+        try:
+            text = self.current_choices_sheet()
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"変換できませんでした。ファイルは作っていません。\n{error}")
+            return
+        self._run_conversion(text)
 
     def _merged_accounts(self) -> int:
         """今回のシートで、変換先の科目一覧にある「名前が違う科目」にまとめた科目の数（新しく作る科目は数えない）."""

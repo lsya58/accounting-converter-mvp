@@ -1571,6 +1571,11 @@ _SUBACCOUNT_STATUS_HELP = {
 }
 
 
+# 科目の表で「JDLに新しく登録する」を選んだ行（保存はしない。登録の手順書に載せる）
+REGISTER_SELECTION = "__JDL_REGISTER__"
+REGISTER_LABEL = "JDLに新しく登録する（手順書に載せる）"
+
+
 def _set_confirmation_text(checkbox: QCheckBox, selection) -> None:
     """Short label in the table; the full meaning stays in the tooltip."""
     # The column header says 確認; the state column says what is confirmed.
@@ -2621,6 +2626,8 @@ class CompanyMappingUpdateDialog(QDialog):
         self.description_controls: dict[str, tuple[QLineEdit, QCheckBox]] = {}
         self._row_filters: list = []
         self._subaccount_rows: list[tuple[object, QComboBox, QCheckBox, QTableWidgetItem]] = []
+        self.register_items: dict[str, tuple[object, QComboBox]] = {}
+        self.register_button: QPushButton | None = None
         self.tax_completed = not bool(review.observed_tax_categories or review.tax_categories)
         if tax_review is not None:
             self.tax_completed = not bool(tax_review.items)
@@ -2740,6 +2747,13 @@ class CompanyMappingUpdateDialog(QDialog):
                 "この画面の未保存の変更は残り、診断には含まれません")
             self.readiness_button.clicked.connect(self._open_resolution_center)
             actions.addWidget(self.readiness_button)
+        if self.register_items:
+            self.register_button = QPushButton("JDLに登録する科目の手順書を作る…")
+            self.register_button.setToolTip(
+                "「JDLに新しく登録する」を選んだ科目について、JDLの「科目追加」の手順書を保存します。"
+                "設定は保存しません。登録後に科目一覧（PDF）を読み直すと、その科目を対応先に選べます")
+            self.register_button.clicked.connect(self._save_registration_guide)
+            actions.addWidget(self.register_button)
         actions.addWidget(cancel)
         actions.addWidget(self.save_button)
         layout.addWidget(footer, 0)
@@ -2952,6 +2966,15 @@ class CompanyMappingUpdateDialog(QDialog):
                 )
             if item.mapping_type == "SUBACCOUNT" and item.parent_only_available:
                 target.addItem("親科目のみで変換する", PARENT_ONLY_SELECTION)
+            if item.mapping_type == "ACCOUNT" and kind == "accounts":
+                # まとめる（上の科目を選ぶ）か、JDL に登録するかを同じ表で選ぶ
+                target.addItem(REGISTER_LABEL, REGISTER_SELECTION)
+                target.setItemData(
+                    target.count() - 1,
+                    "JDLの「科目追加」で登録する手順書に載せます。登録して科目一覧を読み直すと、その科目を選べます",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
+                self.register_items[item.source_value] = (item, target)
             if (
                 target.count() == 1
                 and item.blocker_reason
@@ -3157,6 +3180,8 @@ class CompanyMappingUpdateDialog(QDialog):
     def _update_mapping_status(combo, checkbox, status_cell) -> None:
         if combo.currentData() is None:
             text = "未選択"
+        elif combo.currentData() == REGISTER_SELECTION:
+            text = "JDLに登録が必要（手順書へ）"
         elif combo.currentData() == PARENT_ONLY_SELECTION:
             # Explicit: the subaccount information is not carried into JDL.
             text = "親科目のみ（補助を引き継がない）・" + ("確認済み" if checkbox.isChecked() else "要確認")
@@ -3173,7 +3198,8 @@ class CompanyMappingUpdateDialog(QDialog):
 
     def _mapping_target_changed(self, combo, checkbox, item, status_cell=None) -> None:
         checkbox.setChecked(False)
-        checkbox.setEnabled(combo.currentData() is not None)
+        # 「JDLに登録する」は保存しない（登録して科目一覧を読み直してから選ぶ）
+        checkbox.setEnabled(combo.currentData() not in (None, REGISTER_SELECTION))
         _set_confirmation_text(checkbox, combo.currentData())
         if status_cell is not None:
             self._update_mapping_status(combo, checkbox, status_cell)
@@ -3787,7 +3813,9 @@ class CompanyMappingUpdateDialog(QDialog):
             parent_cell = self.subaccount_parent_cells.get(item.key)
             if parent_cell is not None:
                 parent_label = (
-                    str(parent_target)
+                    "親科目をJDLに登録してから選んでください"
+                    if parent_target == REGISTER_SELECTION
+                    else str(parent_target)
                     if parent_target is not None
                     else "親科目を先に確認してください"
                 )
@@ -3853,7 +3881,52 @@ class CompanyMappingUpdateDialog(QDialog):
             _set_confirmation_text(checkbox, combo.currentData())
         self._update_action()
 
+    def registration_requests(self) -> list:
+        """「JDLに新しく登録する」を選んだ科目（親科目は一番上の候補。候補がなければ空欄で、手順書で選んでもらう）."""
+        from accounting_converter.application.jdl_account_registration import AccountRequest
+
+        requests = []
+        for source_value, (item, combo) in self.register_items.items():
+            if combo.currentData() != REGISTER_SELECTION:
+                continue
+            candidates = tuple(getattr(item, "candidates", ()))
+            parent = candidates[0] if candidates else None
+            requests.append(AccountRequest(
+                parent.code if parent else "", parent.name if parent else "", source_value))
+        return requests
+
+    def registration_guide_text(self) -> str:
+        from accounting_converter.application.jdl_account_registration import render_entry_guide
+
+        return render_entry_guide(self.registration_requests(), [], parent_is_suggestion=True)
+
+    def ask_guide_path(self) -> Path | None:
+        """手順書の保存先（テストは置き換える）."""
+        from .file_dialogs import choose_new_file
+
+        path, existing = choose_new_file(self, "JDLに登録する科目の手順書を保存", "テキスト (*.txt)", suffix=".txt")
+        if path is not None and existing:
+            QMessageBox.warning(self, "保存できません", "同じ名前のファイルがあります。別の名前を選んでください。")
+            return None
+        return path
+
+    def _save_registration_guide(self) -> None:
+        if not self.registration_requests():
+            return
+        path = self.ask_guide_path()
+        if path is None:
+            return
+        try:
+            with path.open("x", encoding="utf-8-sig", newline="") as handle:  # 既存のファイルは上書きしない
+                handle.write(self.registration_guide_text())
+        except OSError as error:
+            QMessageBox.warning(self, "保存できません", f"手順書を保存できませんでした: {error}")
+            return
+        self.progress_label.setText(f"手順書を保存しました: {path.name}（{len(self.registration_requests())}科目）")
+
     def _update_action(self, *_args) -> None:
+        if self.register_button is not None:
+            self.register_button.setEnabled(bool(self.registration_requests()))
         queue = build_company_review_work_queue(
             self.review,
             self.tax_review,
@@ -4232,7 +4305,7 @@ class CompanyMappingUpdateDialog(QDialog):
         confirmed = {
             key
             for key, combo, check in self.controls
-            if combo.currentData() is not None and check.isChecked()
+            if combo.currentData() not in (None, REGISTER_SELECTION) and check.isChecked()
         }
         selections = {
             key: str(combo.currentData())

@@ -134,6 +134,46 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 1件", d.message.text())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
+    def test_decide_on_screen_then_convert_without_excel(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        before = listing(self.dir)
+        self.click(d.decide_button)
+        self.assertEqual(before, listing(self.dir))  # 表を出すだけ。ファイルは作らない
+        self.assertTrue(d.choices_table.isVisible())
+        self.assertIn("AI は使いません", d.choices_note.text())
+        labels = [d.choices_table.item(i, 0).text() for i in range(d.choices_table.rowCount())]
+        self.assertIn("7311 消耗品費", labels)
+        self.assertTrue(all(combo.currentData() == "" for combo, _keep in d.choice_widgets))  # 自動では選ばない
+        taxes = [d.choices_table.item(i, 2).text() for i in range(d.choices_table.rowCount())]
+        self.assertTrue(any("仕入 10% 内税" in text for text in taxes))
+        combo_texts = [d.choice_widgets[0][0].itemText(i) for i in range(d.choice_widgets[0][0].count())]
+        self.assertIn("（新しく作る）", combo_texts)  # freee は取込時に作れる
+
+        # 会議費だけ選ばない → 止まる
+        for label, (combo, _keep) in zip(labels, d.choice_widgets):
+            if label != "7312 会議費":
+                combo.setCurrentIndex(combo.findData(JDL_MAP[label]))
+        self.click(d.convert_choices_button)
+        self.assertEqual("warning", d.message.level)
+        self.assertFalse(d.last_result.complete)
+
+        combo = d.choice_widgets[labels.index("7312 会議費")][0]
+        combo.setCurrentIndex(combo.findData("会議費"))
+        out = self.dir / "freee_screen.csv"
+        self.saves = [out]
+        self.click(d.convert_choices_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertTrue(out.exists())
+
+        # 入力が変わったら表は消える（古い表で変換しない）
+        self.select(d.target_combo, "mf")
+        self.assertFalse(d.choices_table.isVisible())
+        self.assertFalse(d.convert_choices_button.isEnabled())
+
     def test_ready_only_save_then_the_rest(self) -> None:
         d = self.dialog
         self.select(d.source_combo, "jdl")
