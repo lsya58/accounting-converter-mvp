@@ -355,7 +355,7 @@ class QtTest(unittest.TestCase):
     def test_ready_only_is_a_separate_button_and_only_when_part_is_ready(self):
         class WithReadyOnly(FakeController):
             def plan_yayoi_ready_only(self, company_id, source):
-                raise AssertionError("the plan is computed only when the user opens READYのみ変換")
+                raise AssertionError("the plan is computed only when the user opens 変換できる仕訳だけの変換")
 
         dialog = self._own(ResolutionCenterDialog(WithReadyOnly(self._report()), "c", Path("s"), {}, None))
         self.assertFalse(dialog.ready_only_button.isHidden())
@@ -617,7 +617,7 @@ class QtTest(unittest.TestCase):
         saved = self._own(ResolutionCenterDialog(WithBoth(self._report()), "c", Path("s"), {}, None))
         self.assertFalse(saved.ready_only_button.isHidden())
         self.assertTrue(saved.unsaved_note.isHidden())
-        self.assertIn("READYの仕訳だけを出力", saved.ready_only_button.text())
+        self.assertIn("変換できる仕訳だけを出力", saved.ready_only_button.text())
         self.assertEqual(saved.migration_button.text(), "税理士の判断・未移行の仕訳を開く…")
         self.assertEqual(saved.windowTitle(), "変換診断（理由別）")
         unsaved = self._own(ResolutionCenterDialog(WithBoth(self._report()), "c", Path("s"), {}, None,

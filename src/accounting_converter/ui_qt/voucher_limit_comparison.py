@@ -28,7 +28,7 @@ class VoucherLimitComparisonDialog(QDialog):
         layout = QVBoxLayout(self)
         total = len(report.journals)
         label = QLabel(
-            f"保存中の設定: {report.saved_limit or '未確認'}行 / 正式READY {report.formal.ready_journals}/{total}件\n"
+            f"保存中の設定: {report.saved_limit or '未確認'}行 / 正式診断で変換できる {report.formal.ready_journals}/{total}件\n"
             "保存済みの確認結果による比較です。画面上の未保存の変更は含みません。\n"
             "異なる設定の結果は条件付き試算です。実際のJDL設定との一致確認が必要です。\n"
             "16行は既存の保守的判定、64行は借方・貸方の多い側の明細数で判定します。")
@@ -39,7 +39,7 @@ class VoucherLimitComparisonDialog(QDialog):
         self.summary = QTableWidget(5 + len(codes), 3)
         self.summary.setHorizontalHeaderLabels(["判定", "16行", "64行"])
         self.summary.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        names = ["READY", "BLOCK", "上限超過（分割等の対応が必要）", "分割候補", "分割承認待ち"]
+        names = ["変換できる", "止まる", "上限超過（分割等の対応が必要）", "分割候補", "分割承認待ち"]
         for row, name in enumerate(names):
             self.summary.setItem(row, 0, QTableWidgetItem(name))
         for col, trial in enumerate(report.trials, 1):
@@ -62,12 +62,12 @@ class VoucherLimitComparisonDialog(QDialog):
         layout.addWidget(self.summary, 2)
         released64 = sum(bool(j.blockers16) and not j.blockers64 for j in report.journals)
         released16 = sum(bool(j.blockers64) and not j.blockers16 for j in report.journals)
-        counts = QLabel(f"64行のみREADY: {released64}件 / 16行のみREADY: {released16}件 / "
-                        f"両設定でBLOCK: {report.both_blocked}件\nBLOCK理由・分割関連の件数は重複を含みます。")
+        counts = QLabel(f"64行のときだけ変換できる: {released64}件 / 16行のときだけ変換できる: {released16}件 / "
+                        f"どちらの設定でも止まる: {report.both_blocked}件\n止まっている理由・分割関連の件数は重複を含みます。")
         counts.setWordWrap(True)
         layout.addWidget(counts)
         self.filter = QComboBox()
-        self.filter.addItems(["全仕訳", "設定でREADYが変わる仕訳", "両設定でBLOCK"])
+        self.filter.addItems(["全仕訳", "設定で変換できるかが変わる仕訳", "どちらの設定でも止まる"])
         self.filter.currentIndexChanged.connect(self._populate)
         layout.addWidget(self.filter)
         self.table = QTableWidget(0, 6)

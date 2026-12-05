@@ -571,7 +571,7 @@ class ResolutionPanel(QWidget):
         else:
             self.alternative.setVisible(True)
             self.alternative.setText(
-                f"<b>{alt.limit}行の条件付き試算: READY {alt.ready:,} / {report.total:,}件</b>　"
+                f"<b>{alt.limit}行の条件付き試算: 変換できる {alt.ready:,} / {report.total:,}件</b>　"
                 f"新たに変換できる {len(alt.released)}件 / 逆に止まる {len(alt.lost)}件 / 止まったまま {alt.still_blocked}件。"
                 "JDL側の設定確認とアプリ設定の保存が必要です。")
         self.compare_button.setVisible(alt is not None)
@@ -636,7 +636,7 @@ class ResolutionPanel(QWidget):
             f"<p><b>担当・場所</b>: {escape(where_text(item))}<br>"
             f"{escape(' / '.join(tags))}</p>",
             f"<p><b>この対応だけでは残る条件</b>: "
-            f"{escape(' / '.join(dict.fromkeys(remaining)) if remaining else 'ほかのBLOCKは現在の診断で検出されていません')}"
+            f"{escape(' / '.join(dict.fromkeys(remaining)) if remaining else 'ほかの止まる理由は現在の診断で検出されていません')}"
             f"<br>この項目だけで止まっている仕訳: {item.only_this}件 / "
             f"ほかの条件もある仕訳: {len(item.journals) - item.only_this}件。"
             "保存後に正式診断をやり直します。</p>",
@@ -707,9 +707,9 @@ class ResolutionCenterDialog(QDialog):
         "item_list", "detail_scroll", "detail_page", "detail_layout", "detail_text", "context_toggle", "context_text",
         "tax_detail_toggle", "tax_detail", "action_button", "why_no_button", "show_details", "details")
 
-    READY_ONLY_LABEL = "READYの仕訳だけを出力…（全件移行ではありません）"
+    READY_ONLY_LABEL = "変換できる仕訳だけを出力…（全件移行ではありません）"
     MIGRATION_LABEL = "税理士の判断・未移行の仕訳を開く…"
-    UNSAVED_READY_ONLY = ("未保存の変更があるため、READYの仕訳だけの出力はここでは行いません。"
+    UNSAVED_READY_ONLY = ("未保存の変更があるため、変換できる仕訳だけの出力はここでは行いません。"
                           "保存してから「出力・照合」ページで行ってください。")
 
     def __init__(self, controller, company_id: str, source_path, callbacks: dict | None = None, parent=None,

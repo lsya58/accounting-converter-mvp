@@ -545,7 +545,7 @@ class QtGuiContractTests(unittest.TestCase):
         )[0]
         self.assertIn("self.tax_review = tax_review", mapping)
         self.assertIn("review=self.tax_review", mapping)
-        self.assertIn("システム側のEvidence・対応待ち", tax)
+        self.assertIn("システム側の実機確認・対応待ち", tax)
         self.assertIn("if item.human_confirmable", tax)
         self.assertIn("item.reason", tax)
         self.assertIn("item.blocker_code", tax)
