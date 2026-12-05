@@ -187,6 +187,21 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertTrue(jc.changes_path(out).exists())
 
+    def test_quick_check_needs_no_account_list_and_writes_nothing(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.assertFalse(d.check_button.isEnabled())
+        self.opens = [self.source]
+        self.click(d.source_button)
+        before = listing(self.dir)
+        self.click(d.check_button)
+        self.assertEqual("info", d.message.level, d.message.text())
+        self.assertIn("何も保存していません", d.message.text())
+        self.assertIn("変換できる見込み", d.report.toPlainText())
+        self.assertEqual(before, listing(self.dir))
+
     def test_mf_tax_change_is_reported_and_nothing_written(self) -> None:
         d = self.dialog
         rows = jdl_rows()

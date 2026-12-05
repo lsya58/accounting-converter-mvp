@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import journal_conversion as jc
 
@@ -42,6 +43,7 @@ class JournalConversionDialog(QDialog):
         self.previous_path: Path | None = None
         self.already_paths: list[Path] = []
         self.last_result: jc.ConversionResult | None = None
+        self.last_check: cc.CheckResult | None = None
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -124,6 +126,12 @@ class JournalConversionDialog(QDialog):
         layout.addWidget(self.hint)
 
         steps = QHBoxLayout()
+        self.check_button = ui.make_button(
+            "まず変換チェック（保存しません）",
+            description="元のファイルを読むだけで、何件変換できそうか・決める必要がある科目・止まる理由を表示します。"
+                        "ファイルは作りません")
+        self.check_button.clicked.connect(self._check)
+        steps.addWidget(self.check_button)
         self.sheet_button = ui.make_button(
             "① 科目対応の確認シートを作る…",
             description="元のファイルの科目を一覧にし、候補を添えた確認シート（CSV）を保存します")
@@ -200,6 +208,8 @@ class JournalConversionDialog(QDialog):
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
         self.sheet_button.setEnabled(not sheet_missing)
+        check_missing = [item for item in convert_missing if item != "変換先の科目一覧"]
+        self.check_button.setEnabled(not check_missing)
         self.convert_button.setEnabled(not convert_missing)
         hints = []
         if convert_missing:
@@ -210,13 +220,13 @@ class JournalConversionDialog(QDialog):
             hints.append(MF_ROUNDING_NOTE)
         self.hint.setText("\n".join(hints))
 
-    def request(self) -> jc.ConversionRequest:
-        assert self.source_path is not None and self.accounts_path is not None
+    def request(self, *, accounts_optional: bool = False) -> jc.ConversionRequest:
+        assert self.source_path is not None and (accounts_optional or self.accounts_path is not None)
         return jc.ConversionRequest(
             source=self.source,
             target=self.target,
             source_path=self.source_path,
-            target_accounts=jc.read_account_list(self.accounts_path),
+            target_accounts=jc.read_account_list(self.accounts_path) if self.accounts_path is not None else (),
             jdl_tax_method=self.jdl_method_combo.currentData(),
             mf_rounding=self.mf_rounding_combo.currentData(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
@@ -346,4 +356,21 @@ class JournalConversionDialog(QDialog):
             f"止まった {result.stopped} 仕訳の一覧: {stopped.name}\n"
             f"直したら、「前回の出力の記録を選ぶ…」で {ids.name} を選んで変換し直すと、残りの仕訳だけが出ます。\n"
             f"{jc.IMPORT_SETTINGS[self.target]}",
+        )
+
+    def _check(self) -> None:
+        """読むだけ。ファイルは作らない."""
+        self.message.clear_message()
+        try:
+            result = cc.check(self.request(accounts_optional=True))
+        except (ValueError, OSError) as error:
+            self.message.show_message("error", f"変換チェックができませんでした。\n{error}")
+            return
+        self.last_check = result
+        self.report.setPlainText(result.render())
+        note = "" if self.accounts_path is not None else "（変換先の科目一覧を選ぶと、同じ名前の科目を数えます）"
+        self.message.show_message(
+            "info",
+            f"{result.total:,}件のうち、科目を決めれば{result.ready_if_accounts_decided:,}件変換できる見込みです。"
+            f"決める必要がある科目は{len(result.to_decide):,}件です{note}。何も保存していません。",
         )
