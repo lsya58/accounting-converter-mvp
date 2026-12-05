@@ -499,7 +499,7 @@ E5B-06（70%）は、freeeが 2026-10-15 の取引日で70%の税区分を出さ
 
 | 項目 | 状態 |
 |---|---|
-| 消費税の行をJDLでどう表すか | 未決定（Human判断＋JDL実機Evidence）。`FREEE_TAX_LINE_JDL_UNVERIFIED` |
+| 消費税の行をJDLでどう表すか | **2026-12-05 Reo 判断: 本体の行に戻す**（金額＝本体＋消費税の行、消費税＝消費税の行の金額、内税）。変換ツールの検証用経路（`application/freee_source.py` → `adapters/output/jdl/journal_import.py`）で実装。JDL実機Evidenceは未取得のため、診断の `FREEE_TAX_LINE_JDL_UNVERIFIED` と正式READY 0 は変えない |
 | 合算された消費税 | 按分しない。`FREEE_TAX_LINE_AGGREGATED` |
 | 旧CSVの税抜経理 | 区別する情報がない（上記）。`FREEE_TAX_LINE_UNDETERMINABLE` と `FREEE_TAX_ACCOUNTING_METHOD_UNKNOWN`。保守的な停止で、解除しない |
 | 本体の税額 | 税金額の列が空欄。計算しない（`FREEE_TAX_AMOUNT_ABSENT`） |

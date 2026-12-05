@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Collection, Sequence
 
 from accounting_converter.adapters.output.freee import generic_import as fg
+from accounting_converter.adapters.output.jdl import journal_import as jdi
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.adapters.output.yayoi import import_format as yif
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import freee_target as ft
+from accounting_converter.application.freee_source import load_freee_entries
 from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
 from accounting_converter.application.yayoi_sources import REPORT, detect_format
@@ -27,14 +29,16 @@ SOURCES: dict[str, tuple[str, str]] = {
     # key: (canonical vendor, 画面に出す名前)
     "yayoi": (ct.YAYOI, "弥生（仕訳日記帳 汎用形式）"),
     "jdl": (ct.JDL, "JDL（IBEX 出納帳 30列CSV）"),
+    "freee": (ct.FREEE, "freee（仕訳帳 新しいCSV形式・税抜経理）"),
 }
-TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生"}
+TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生", "jdl": "JDL"}
 # 実機の取込で確かめた変換先。それ以外は検証用（probe）でしか出力しない。
 VERIFIED_TARGETS = ("freee", "mf")
-OUTPUT_ENCODING = {"freee": "utf-8", "mf": "utf-8", "yayoi": "cp932"}
+OUTPUT_ENCODING = {"freee": "utf-8", "mf": "utf-8", "yayoi": "cp932", "jdl": "cp932"}
 YAYOI_ACCOUNTINGS = yif.ACCEPTED_ACCOUNTING
 JDL_TAX_METHODS = ACCEPTED_TAX_METHODS
 MF_ROUNDINGS = mfi.OBSERVED_ROUNDINGS
+JDL_ROUNDINGS = jdi.OBSERVED_ROUNDINGS
 IMPORT_SETTINGS = {
     "freee": "freee での取込: 振替伝票 → インポート → 他社会計ソフト仕訳のインポート。"
              "税額の扱いは「全ての金額が内税(税込) ※税額自動計算なし」を選びます。"
@@ -42,6 +46,9 @@ IMPORT_SETTINGS = {
     "mf": "MF での取込: 仕訳帳 → インポート → 仕訳帳（CSV）。取込後、消費税の集計で税額を確かめてください。",
     "yayoi": "【検証用】弥生への取込は実機で未確認です。検証用の弥生データにだけ取り込んでください。"
              "弥生での取込: 仕訳日記帳 → ファイル → インポート（弥生インポート形式）。",
+    "jdl": "JDL での取込: データ管理・選択 の CSV 入力（仕訳データ）。取込前に出納帳ファイルの退避をおすすめします"
+           "（JDL は1件でもエラーがあるとファイル全体を取り込みません）。補助科目を設定している科目には、この経路ではまだ書き出せません。"
+           "取込後、データ管理・選択 → CSV出力 → 仕訳データ で書き出し、check-jdl で照合できます。",
 }
 
 
@@ -59,6 +66,7 @@ class ConversionRequest:
     mf_rounding: str | None = None
     first_number: int = 1
     yayoi_accounting: str | None = None
+    jdl_rounding: str | None = None
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
 
@@ -167,15 +175,19 @@ def _check(request: ConversionRequest) -> None:
         raise JournalConversionError(f"入力元「{request.source}」には対応していません")
     if request.target not in TARGETS:
         raise JournalConversionError(f"変換先「{request.target}」には対応していません")
-    if request.source == "jdl" and request.jdl_tax_method not in JDL_TAX_METHODS:
+    if request.source == request.target:
+        raise JournalConversionError("入力元と変換先が同じです")
+    if "jdl" in (request.source, request.target) and request.jdl_tax_method not in JDL_TAX_METHODS:
         raise JournalConversionError(
-            "入力元が JDL のときは、JDL の会社の仕入税額控除の方式を選んでください"
+            "入力元か変換先が JDL のときは、JDL の会社の仕入税額控除の方式を選んでください"
             f"（対応: {'、'.join(JDL_TAX_METHODS)}。個別対応方式は未対応）"
         )
 
 
 def load_entries(request: ConversionRequest) -> list[JournalEntry]:
     _check(request)
+    if request.source == "freee":
+        return load_freee_entries(request.source_path)
     if request.source == "jdl":
         return load_jdl_entries(request.source_path, tax_method=request.jdl_tax_method or "")
     source_format = detect_format(request.source_path)
@@ -290,6 +302,11 @@ def convert(
             "変換先が弥生のときは、弥生の事業所設定の経理方式を確かめて選んでください"
             f"（対応: {'、'.join(YAYOI_ACCOUNTINGS)}）"
         )
+    if request.target == "jdl" and request.jdl_rounding not in JDL_ROUNDINGS:
+        raise JournalConversionError(
+            "変換先が JDL のときは、JDL の会社の消費税の端数処理を確かめて選んでください"
+            f"（確認済み: {'、'.join(JDL_ROUNDINGS)}）"
+        )
     entries = load_entries(request)
     label = TARGETS[request.target]
     mapping = ft.load_account_sheet(
@@ -306,6 +323,12 @@ def convert(
             entries, vendor, mapping, amounts_include_tax=True, first_voucher_number=request.first_number
         )
         render = fg.render
+    elif request.target == "jdl":
+        plans = jdi.plan_entries(
+            entries, vendor, mapping, tax_method=request.jdl_tax_method or "", rounding=request.jdl_rounding or "",
+            probe=request.probe,
+        )
+        render = jdi.render
     elif request.target == "yayoi":
         plans = yif.plan_entries(
             entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=request.probe,

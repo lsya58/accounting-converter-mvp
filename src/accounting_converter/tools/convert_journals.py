@@ -3,6 +3,8 @@
 対応している矢印（入力元 → 変換先）:
   弥生（仕訳日記帳 汎用形式） → freee / MF
   JDL（IBEX 出納帳 30列CSV）  → freee / MF
+  freee（新CSV・税抜経理） → JDL（試行版。JDL の照合は check-jdl）
+  検証用（実機未確認。--probe-unverified-target のときだけ出力）: 弥生・JDL → 弥生
 
 使い方は2段階です（元ファイルは読むだけで、変更しません）。
 
@@ -57,6 +59,7 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         mf_rounding=getattr(args, "mf_rounding", None),
         first_number=getattr(args, "first_number", 1),
         yayoi_accounting=args.yayoi_accounting,
+        jdl_rounding=args.jdl_rounding,
         probe=getattr(args, "probe_unverified_target", False),
         format_fixes=frozenset(
             fix for fix, flag in ((ff.FIX_NEWLINES, "fix_description_newlines"),
@@ -108,11 +111,20 @@ def _convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _check_jdl(args: argparse.Namespace) -> int:
+    from accounting_converter.application.jdl_target_check import check
+
+    result = check(args.sent, args.reexport)
+    print(result.text(), end="")
+    return 0 if result.passed else 1
+
+
 def _quick_check(args: argparse.Namespace) -> int:
     request = jc.ConversionRequest(
         source=args.source_vendor, target=args.target, source_path=args.source,
         target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
         jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
+        jdl_rounding=args.jdl_rounding,
     )
     print(cc.check(request).render(), end="")
     return 0
@@ -134,6 +146,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
+    parser.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS, help="JDL の会社の消費税の端数処理（変換先が JDL のとき）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
 
 
@@ -151,6 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--target-accounts", type=Path, help="変換先の勘定科目名（1行に1つ。任意）")
     quick.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS)
     quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
+    quick.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS)
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
     quick.set_defaults(func=_quick_check)
     convert = sub.add_parser("convert", help="確定済みのシートで変換する")
@@ -159,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--first-number", type=int, default=1, help="取込用CSVの伝票番号（取引No）の始まり")
     convert.add_argument(
         "--probe-unverified-target", action="store_true",
-        help="実機で未確認の変換先（弥生）を、検証用データへの取込確認のために出力する",
+        help="実機で未確認の変換先（弥生・JDL）を、検証用データへの取込確認のために出力する",
     )
     convert.add_argument("--report", type=Path, help="変換結果の説明をテキストでも保存する")
     convert.add_argument(
@@ -179,6 +193,10 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--sent", type=Path, required=True, help="弥生に取り込んだファイル")
     verify.add_argument("--reexport", type=Path, required=True, help="取込後に弥生から書き出した仕訳日記帳（汎用形式）")
     verify.set_defaults(func=_check_yayoi)
+    verify_jdl = sub.add_parser("check-jdl", help="JDL へ送った取込用CSVと、取込後に JDL から書き出した仕訳データを突き合わせる")
+    verify_jdl.add_argument("--sent", type=Path, required=True, help="JDL に取り込んだファイル")
+    verify_jdl.add_argument("--reexport", type=Path, required=True, help="取込後に JDL から書き出した仕訳データ（30列CSV）")
+    verify_jdl.set_defaults(func=_check_jdl)
     return parser
 
 

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from accounting_converter.adapters.output.freee import generic_import as fg
+from accounting_converter.adapters.output.jdl import journal_import as jdi
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.adapters.output.yayoi import import_format as yif
 from accounting_converter.application import freee_target as ft
@@ -80,6 +81,9 @@ def _plans(request: jc.ConversionRequest, entries, mapping) -> Sequence:
     vendor = jc.SOURCES[request.source][0]
     if request.target == "freee":
         return fg.plan_entries(entries, vendor, mapping, amounts_include_tax=True)
+    if request.target == "jdl":
+        return jdi.plan_entries(entries, vendor, mapping, tax_method=request.jdl_tax_method or "",
+                                rounding=request.jdl_rounding or "")
     if request.target == "yayoi":
         return yif.plan_entries(entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=True)
     return mfi.plan_entries(entries, vendor, mapping, rounding=request.mf_rounding or "")
@@ -93,6 +97,9 @@ def check(request: jc.ConversionRequest) -> CheckResult:
     if request.target == "yayoi" and request.yayoi_accounting not in jc.YAYOI_ACCOUNTINGS:
         raise jc.JournalConversionError(
             f"変換先が弥生のときは、経理方式を選んでください（対応: {'、'.join(jc.YAYOI_ACCOUNTINGS)}）")
+    if request.target == "jdl" and request.jdl_rounding not in jc.JDL_ROUNDINGS:
+        raise jc.JournalConversionError(
+            f"変換先が JDL のときは、JDL の会社の消費税の端数処理を選んでください（確認済み: {'、'.join(jc.JDL_ROUNDINGS)}）")
     entries = jc.load_entries(request)
     label = jc.TARGETS[request.target]
     by_name = {normalize(name): name for name in request.target_accounts}
