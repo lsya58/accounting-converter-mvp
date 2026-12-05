@@ -119,6 +119,36 @@ _TAX_ROUTES = {
 }
 
 
+_NAME_LIMIT = 10
+
+
+def _names(values: list[str]) -> str:
+    shown = "、".join(values[:_NAME_LIMIT])
+    return shown + (f" ほか {len(values) - _NAME_LIMIT} 件" if len(values) > _NAME_LIMIT else "")
+
+
+def _account_reasons(accounts, saved: frozenset[str]) -> list[str]:
+    """科目の未確認を、名前つきで言う。会社設定にまだない科目は「今月新しく出た科目」として言う."""
+    pending = [
+        item.source_value for item in accounts
+        if item.requires_confirmation or item.current_mapping_status is not MappingStatus.USER_CONFIRMED
+    ]
+    new = [value for value in pending if value not in saved]
+    other = [value for value in pending if value in saved]
+    carried = len(accounts) - len(pending)
+    reasons: list[str] = []
+    if new and carried:
+        reasons.append(
+            f"前回の科目対応を {carried} 科目引き継ぎました。"
+            f"今月新しく出た科目 {len(new)} 件: {_names(new)}（この科目の対応を確認してください）"
+        )
+    elif new:
+        other = new + other
+    if other:
+        reasons.append(f"科目の確認が必要です（{len(other)} 件: {_names(other)}）。")
+    return reasons
+
+
 class MoneyForwardConversionWorkflow:
     """Exact CompanySetting-gated MF observed CSV to JDL workflow."""
 
@@ -204,7 +234,7 @@ class MoneyForwardConversionWorkflow:
             if item.requires_confirmation
             or item.current_mapping_status is not MappingStatus.USER_CONFIRMED
         )
-        reasons = list(self._mapping_reasons(requirements))
+        reasons = list(self._mapping_reasons(requirements, frozenset(profile.account_mappings)))
         reasons.extend(
             self._trade_partner_reason(item.rule_id)
             for item in trade_partner_result.validation_results
@@ -329,10 +359,10 @@ class MoneyForwardConversionWorkflow:
         return prepared.conversion_service.convert(prepared.request)
 
     @staticmethod
-    def _mapping_reasons(requirements) -> tuple[str, ...]:
+    def _mapping_reasons(requirements, saved_accounts: frozenset[str] = frozenset()) -> tuple[str, ...]:
         reasons: list[str] = []
+        reasons.extend(_account_reasons(requirements.accounts, saved_accounts))
         groups = (
-            (requirements.accounts, "科目の確認が必要です。"),
             (requirements.subaccounts, "補助科目の確認が必要です。"),
             (requirements.departments, "部門を含む仕訳は現在の正式変換範囲外です。"),
             (requirements.tax_categories, "税区分の確認が必要です。"),
