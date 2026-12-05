@@ -127,6 +127,8 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 
 2026-12-05 夜: 共通Probeセットを freee（37仕訳）と MF（無料枠の上限で3仕訳のみ登録、残りは読み込み可否まで）に取り込んだ。結果は [evidence_collection_20261205_freee_mf.md](evidence_collection_20261205_freee_mf.md)。変換先 freee の税区分 5 つ（共対・非対・控80・控70・非課仕入）を実機確認済みにし、freee・MF への書き出しは摘要の改行で止めるようにした。MF→JDL・弥生→JDL・JDL の判定は変えていない。
 
+同日夜: freee の2つ目のテスト事業所（税込経理・簡易課税）でも同じプローブを確認した。税込経理でも明示した税額はそのまま 1 行に入り、簡易課税の事業所でも本則の税区分名が黙って受け付けられる（事業区分は運べない）。結果は [evidence_collection_20261205_freee_taxincl_simplified.md](evidence_collection_20261205_freee_taxincl_simplified.md)。判定は変えていない。
+
 ## Evidence policy
 
 - 最高水準は、実JDL Importと同期間re-exportのstrict semantic comparison
