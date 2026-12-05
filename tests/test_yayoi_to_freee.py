@@ -82,7 +82,7 @@ class YayoiToFreeeTest(unittest.TestCase):
         code, out, _ = self.run_tool("convert", str(source), "--freee-accounts", str(self.accounts),
                                      "--sheet", str(sheet), "--out", str(target))
         self.assertEqual(1, code)
-        self.assertIn("ファイルを作りません", out)
+        self.assertIn("すべてを1つのファイルにはしません", out)
         self.assertFalse(target.exists())
         # 人が確定すると変換できる。
         filled = self.confirm_all(sheet)

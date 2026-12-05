@@ -6,13 +6,16 @@
 """
 from __future__ import annotations
 
+import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Collection, Sequence
 
 from accounting_converter.adapters.output.freee import generic_import as fg
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.adapters.output.yayoi import import_format as yif
+from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import freee_target as ft
 from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
@@ -57,6 +60,7 @@ class ConversionRequest:
     first_number: int = 1
     yayoi_accounting: str | None = None
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
+    format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
 
 
 @dataclass(frozen=True)
@@ -74,10 +78,70 @@ class ConversionResult:
     output_text: str | None  # None when any journal stopped
     new_accounts: tuple[str, ...] = ()  # 変換先の科目一覧にない科目（freee が取込時に作る）
     encoding: str = "utf-8"
+    # 変換できる仕訳だけの出力（止まった仕訳が1件以上・変換できる仕訳が1件以上のとき）。止まった仕訳は含まない
+    partial_text: str | None = None
+    stopped_csv: str = ""                   # 止まった仕訳の一覧（仕訳・理由・担当・次にやること）
+    output_ids: tuple[str, ...] = ()        # 出力に入る仕訳の ID（次回の重複取込を防ぐ記録に使う）
+    excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
+    format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
 
     @property
     def complete(self) -> bool:
         return self.output_text is not None
+
+    @property
+    def stopped(self) -> int:
+        return self.total - self.ready
+
+    def summary(self) -> str:
+        """画面の最初に出す一文（例: 98件変換できます・2件は確認が必要です）."""
+        parts = [f"{self.ready:,}件変換できます"]
+        if self.stopped:
+            parts.append(f"{self.stopped:,}件は確認が必要です")
+        if self.excluded_already_output:
+            parts.append(f"前回出力済みの{self.excluded_already_output:,}件は除きました")
+        return "・".join(parts)
+
+
+OUTPUT_IDS_SUFFIX = ".出力済み仕訳.txt"
+STOPPED_LIST_SUFFIX = "_止まった仕訳.csv"
+STOPPED_LIST_HEADER = ("仕訳", "止まった理由", "担当", "次にやること")
+
+
+def output_ids_path(output: Path) -> Path:
+    """出力ファイルと対になる「出力済み仕訳」の記録（次回、同じ仕訳を二重に取り込まないため）."""
+    return output.with_name(output.name + OUTPUT_IDS_SUFFIX)
+
+
+def stopped_list_path(output: Path) -> Path:
+    return output.with_name(output.stem + STOPPED_LIST_SUFFIX)
+
+
+CHANGES_SUFFIX = "_摘要を直した行.csv"
+
+
+def changes_path(output: Path) -> Path:
+    """利用者の選択で直した摘要の記録（元の摘要 → 直した摘要）."""
+    return output.with_name(output.stem + CHANGES_SUFFIX)
+
+
+def _write_changes(path: Path, result: "ConversionResult") -> None:
+    if result.format_changes:
+        changes_path(path).write_text("\ufeff" + ff.changes_csv(result.format_changes), encoding="utf-8", newline="")
+
+
+def read_output_ids(path: Path) -> frozenset[str]:
+    """前回の「出力済み仕訳」の記録を読む（1行に1つの仕訳 ID。# で始まる行は説明）."""
+    lines = [line.strip() for line in read_text(path).splitlines()]
+    return frozenset(line for line in lines if line and not line.startswith("#"))
+
+
+def _output_ids_text(result: "ConversionResult", output_name: str) -> str:
+    header = (
+        f"# {output_name} に出力した仕訳の ID です（{len(result.output_ids)} 件）。\n"
+        "# 止まった仕訳を直して変換し直すときは、この記録を「前回の出力」として選ぶと、ここにある仕訳は除かれます。\n"
+    )
+    return header + "".join(f"{entry_id}\n" for entry_id in result.output_ids)
 
 
 def read_text(path: Path) -> str:
@@ -129,13 +193,43 @@ def load_entries(request: ConversionRequest) -> list[JournalEntry]:
     return list(parsed.entries)
 
 
+def _refuse_existing(*paths: Path) -> None:
+    existing = [path.name for path in paths if path.exists()]
+    if existing:
+        raise FileExistsError(
+            "同じ名前のファイルがあるため上書きしません。別の名前を指定してください: " + "、".join(existing))
+
+
 def write_output(path: Path, result: ConversionResult) -> None:
-    """取込用ファイルを、変換先が読む文字コードで書く（既存のファイルは上書きしない）."""
+    """取込用ファイルを、変換先が読む文字コードで書く（既存のファイルは上書きしない）.
+
+    出力した仕訳の ID の記録（<出力ファイル名>.出力済み仕訳.txt）も一緒に書く。
+    """
     if result.output_text is None:
         raise JournalConversionError("止まった仕訳があるため、取込用ファイルは作りません")
-    if path.exists():
-        raise FileExistsError(f"同じ名前のファイルがあるため上書きしません。別の名前を指定してください: {path}")
+    ids = output_ids_path(path)
+    _refuse_existing(path, ids, *((changes_path(path),) if result.format_changes else ()))
     path.write_bytes(result.output_text.encode(result.encoding))
+    ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
+    _write_changes(path, result)
+
+
+def write_partial(path: Path, result: ConversionResult) -> tuple[Path, Path]:
+    """変換できる仕訳だけを書き、止まった仕訳の一覧と、出力した仕訳の記録を横に置く.
+
+    止まった仕訳は1件も出力に入らない（仕訳の途中で切ることはない）。3つのうち1つでも同じ名前があれば、何も書かない。
+    戻り値: (止まった仕訳の一覧, 出力済み仕訳の記録)
+    """
+    if result.partial_text is None:
+        raise JournalConversionError(
+            "変換できる仕訳だけの出力はありません（すべて変換できるか、変換できる仕訳が0件です）")
+    stopped, ids = stopped_list_path(path), output_ids_path(path)
+    _refuse_existing(path, stopped, ids, *((changes_path(path),) if result.format_changes else ()))
+    path.write_bytes(result.partial_text.encode(result.encoding))
+    stopped.write_text("\ufeff" + result.stopped_csv, encoding="utf-8", newline="")
+    ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
+    _write_changes(path, result)
+    return stopped, ids
 
 
 def _allow_new(target: str) -> bool:
@@ -179,7 +273,13 @@ def new_account_lines(new_accounts: Sequence[str], target: str) -> str:
     )
 
 
-def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
+def convert(
+    request: ConversionRequest, sheet_text: str, *, already_output: Collection[str] = ()
+) -> ConversionResult:
+    """already_output: 前回までに出力した仕訳の ID（read_output_ids）。その仕訳は今回の対象から外す.
+
+    伝票番号は元のファイルの順で決まるので、外しても残りの仕訳の番号は変わらない（同じ最初の番号を使うこと）。
+    """
     if request.target == "mf" and request.mf_rounding not in MF_ROUNDINGS:
         raise JournalConversionError(
             "変換先が MF のときは、MF の事業者設定の端数処理を確かめて選んでください"
@@ -197,6 +297,8 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
     )
     # 独自科目を既存の科目にまとめた行は、元の科目名を摘要の先頭に残す（シートで「はい」とした科目だけ）
     entries = with_source_account_notes(entries, ft.load_keep_names(sheet_text, target=label))
+    # 形式だけの理由（摘要の改行・長さ）は、利用者が選んだときだけ直す。金額・税・科目には触れない
+    entries, format_changes = ff.apply_format_fixes(entries, request.target, request.format_fixes)
     vendor = SOURCES[request.source][0]
     plans: Sequence
     if request.target == "freee":
@@ -215,15 +317,49 @@ def convert(request: ConversionRequest, sheet_text: str) -> ConversionResult:
             entries, vendor, mapping, rounding=request.mf_rounding or "", first_transaction_number=request.first_number
         )
         render = mfi.render
-    ready = sum(plan.ready for plan in plans)
-    output = render(plans) if ready == len(plans) else None
+    done = set(already_output)
+    excluded = sum(plan.entry_id in done for plan in plans)
+    if done:
+        if not excluded:
+            raise JournalConversionError(
+                "選んだ「前回の出力」の記録に、このファイルの仕訳が1件もありません。別の顧問先・別の期間の記録ではないか確かめてください")
+        plans = [plan for plan in plans if plan.entry_id not in done]
+    ready_plans = [plan for plan in plans if plan.ready]
+    ready = len(ready_plans)
+    output = render(plans) if plans and ready == len(plans) else None
+    partial = render(ready_plans) if 0 < ready < len(plans) else None
     known = set(request.target_accounts)
     new_accounts = tuple(sorted({choice.account for choice in mapping.values() if choice.account not in known}))
     report = ft.render_report(plans, label)
     extra = new_account_lines(new_accounts, request.target)
     if extra:
         report = report.rstrip("\n") + "\n\n" + extra
-    return ConversionResult(len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target])
+    if format_changes:
+        kinds = "、".join(sorted({change.kind for change in format_changes}))
+        report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を {len(format_changes)} 行直しました（{kinds}）。"
+                  "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n")
+    return ConversionResult(
+        len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target],
+        partial_text=partial,
+        stopped_csv=stopped_list_csv(plans, label),
+        output_ids=tuple(plan.entry_id for plan in ready_plans),
+        excluded_already_output=excluded,
+        format_changes=format_changes,
+    )
+
+
+def stopped_list_csv(plans: Sequence, target: str) -> str:
+    """止まった仕訳を1行に1つの理由で並べる（仕訳・止まった理由・担当・次にやること）."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(STOPPED_LIST_HEADER)
+    for plan in plans:
+        for blocker in plan.blockers:
+            text = ft.describe_blocker(blocker, target)
+            detail = ft.blocker_detail(blocker)
+            reason = f"{text.reason}（{detail}）" if detail else text.reason
+            writer.writerow((plan.entry_id, reason, text.owner, text.next_action))
+    return buffer.getvalue()
 
 
 def write_new_file(path: Path, text: str, *, bom: bool = False) -> None:

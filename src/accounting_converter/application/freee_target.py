@@ -243,6 +243,11 @@ def _code_of(blocker: str) -> tuple[str, str]:
     return blocker, ""
 
 
+def blocker_detail(blocker: str) -> str:
+    """理由に付いた対象（科目名など）。無ければ空."""
+    return _code_of(blocker)[1]
+
+
 def describe_blocker(blocker: str, target: str = "freee") -> BlockerText:
     code, _ = _code_of(blocker)
     text = BLOCKER_TEXTS.get(code)
@@ -263,7 +268,8 @@ def render_report(plans: Sequence[FreeeEntryPlan], target: str = "freee") -> str
     if not blocked:
         lines.append("  すべての仕訳を変換できます。")
         return "\n".join(lines) + "\n"
-    lines.append("  1件でも止まっている間は、ファイルを作りません（一部だけの取込を防ぐため）。")
+    lines.append("  すべてを1つのファイルにはしません。止まった仕訳を除いた「変換できる仕訳だけ」のファイルは作れます"
+                 "（止まった仕訳は一覧に出し、直してから残りだけを変換できます）。")
     lines.append("")
     grouped: "OrderedDict[str, list[tuple[str, str]]]" = OrderedDict()
     for plan in blocked:
