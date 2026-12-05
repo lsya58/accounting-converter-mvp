@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -19,6 +20,7 @@ from accounting_converter.diagnostics.jdl_csv.observed_schemas import (
 )
 
 
+UTF8_ENV = {**os.environ, "PYTHONIOENCODING": "utf-8"}
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "jdl"
 
 
@@ -142,7 +144,8 @@ class JdlCsvDiagnosticsIntegrationTests(unittest.TestCase):
                 "jdl-ibex-cashbook-35.5",
             ],
             check=True,
-            text=True,
+            encoding="utf-8",  # the child writes UTF-8 (PYTHONIOENCODING); Windows default is cp932
+            env=UTF8_ENV,
             capture_output=True,
         )
 
@@ -164,7 +167,8 @@ class JdlCsvDiagnosticsIntegrationTests(unittest.TestCase):
                 "json",
             ],
             check=True,
-            text=True,
+            encoding="utf-8",  # the child writes UTF-8 (PYTHONIOENCODING); Windows default is cp932
+            env=UTF8_ENV,
             capture_output=True,
         )
 
@@ -232,7 +236,8 @@ class JdlCsvDiagnosticsIntegrationTests(unittest.TestCase):
                 "json",
             ],
             check=True,
-            text=True,
+            encoding="utf-8",  # the child writes UTF-8 (PYTHONIOENCODING); Windows default is cp932
+            env=UTF8_ENV,
             capture_output=True,
         )
 
@@ -276,7 +281,8 @@ class JdlCsvDiagnosticsIntegrationTests(unittest.TestCase):
                 "json",
             ],
             check=True,
-            text=True,
+            encoding="utf-8",  # the child writes UTF-8 (PYTHONIOENCODING); Windows default is cp932
+            env=UTF8_ENV,
             capture_output=True,
         )
 
