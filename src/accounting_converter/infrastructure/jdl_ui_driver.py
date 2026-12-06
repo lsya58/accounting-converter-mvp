@@ -48,6 +48,43 @@ class _Win32:
         self._wintypes = wintypes
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._imm32 = ctypes.WinDLL("imm32")
+        self._advapi = ctypes.WinDLL("advapi32")
+        self._declare()
+
+    def _declare(self) -> None:
+        """64bit の Python では、型を指定しないとハンドル（GetCurrentProcess の -1 など）が 32bit に切られる。
+        2026-12-06 実機: 自分の権限が読めず「JDL が管理者で動いている」と誤って止まった。すべて型を指定する。"""
+        ctypes, w = self._ctypes, self._wintypes
+        k, u, i, a = self._kernel32, self._user32, self._imm32, self._advapi
+        k.GetCurrentProcess.restype = w.HANDLE
+        k.GetCurrentProcess.argtypes = []
+        k.OpenProcess.restype = w.HANDLE
+        k.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+        k.CloseHandle.argtypes = [w.HANDLE]
+        k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+        k.IsWow64Process.argtypes = [w.HANDLE, ctypes.POINTER(w.BOOL)]
+        u.GetForegroundWindow.restype = w.HWND
+        u.GetAncestor.restype = w.HWND
+        u.GetAncestor.argtypes = [w.HWND, w.UINT]
+        u.GetWindowThreadProcessId.restype = w.DWORD
+        u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+        u.GetKeyboardLayout.restype = ctypes.c_void_p
+        u.GetKeyboardLayout.argtypes = [w.DWORD]
+        u.SendMessageW.restype = ctypes.c_ssize_t
+        u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        i.ImmGetDefaultIMEWnd.restype = w.HWND
+        i.ImmGetDefaultIMEWnd.argtypes = [w.HWND]
+        i.ImmGetDescriptionW.argtypes = [ctypes.c_void_p, w.LPWSTR, w.UINT]
+        a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+        a.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+        a.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+        a.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+        a.GetSidSubAuthority.restype = ctypes.POINTER(w.DWORD)
+        a.GetSidSubAuthority.argtypes = [ctypes.c_void_p, w.DWORD]
+
+    def own_integrity(self) -> int | None:
+        return self._integrity(self._kernel32.GetCurrentProcess())
 
     def foreground(self) -> int:
         return int(self._user32.GetForegroundWindow() or 0)
@@ -69,7 +106,7 @@ class _Win32:
                 ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT),
             ]
 
-        thread_id = self._user32.GetWindowThreadProcessId(wintypes.HWND(self.foreground()), None)
+        thread_id = self._user32.GetWindowThreadProcessId(self.foreground(), None)
         info = GUITHREADINFO(cbSize=self._ctypes.sizeof(GUITHREADINFO))
         if not self._user32.GetGUIThreadInfo(thread_id, self._ctypes.byref(info)):
             return 0
@@ -82,8 +119,7 @@ class _Win32:
         focus = self.focus()
         if not focus:
             return False
-        imm32 = self._ctypes.WinDLL("imm32")
-        ime_window = imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus))
+        ime_window = self._imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus))
         if not ime_window:
             return True  # 日本語入力が付いていない欄
         WM_IME_CONTROL, IMC_GETOPENSTATUS, IMC_SETOPENSTATUS = 0x0283, 0x0005, 0x0006
@@ -141,7 +177,7 @@ class _Win32:
             self._kernel32.CloseHandle(handle)
 
     def _integrity(self, process_handle) -> int | None:
-        advapi = self._ctypes.WinDLL("advapi32")
+        advapi = self._advapi
         token = self._wintypes.HANDLE()
         if not advapi.OpenProcessToken(process_handle, 0x0008, self._ctypes.byref(token)):  # TOKEN_QUERY
             return None
@@ -152,17 +188,13 @@ class _Win32:
             if not advapi.GetTokenInformation(token, 25, buffer, needed, self._ctypes.byref(needed)):
                 return None
             sid = self._ctypes.cast(buffer, self._ctypes.POINTER(self._ctypes.c_void_p))[0]
-            count = advapi.GetSidSubAuthorityCount
-            count.restype = self._ctypes.POINTER(self._ctypes.c_ubyte)
-            last = advapi.GetSidSubAuthority
-            last.restype = self._ctypes.POINTER(self._wintypes.DWORD)
-            return int(last(self._ctypes.c_void_p(sid), count(self._ctypes.c_void_p(sid))[0] - 1)[0])
+            return int(advapi.GetSidSubAuthority(sid, advapi.GetSidSubAuthorityCount(sid)[0] - 1)[0])
         finally:
             self._kernel32.CloseHandle(token)
 
     def runs_with_higher_privilege(self, pid: int) -> bool:
         """JDL のプロセスが自分より高い整合性レベルか。読めなければ「高い」とみなす（止まる側）。"""
-        own = self._integrity(self._kernel32.GetCurrentProcess())
+        own = self.own_integrity()
         handle = self._kernel32.OpenProcess(0x1000, False, pid)
         if not handle:
             return True
@@ -190,19 +222,18 @@ class _Win32:
             return 0
 
     def ime_and_layout(self, hwnd: int) -> tuple[str, str]:
-        thread_id = self._user32.GetWindowThreadProcessId(self._wintypes.HWND(hwnd), None)
+        thread_id = self._user32.GetWindowThreadProcessId(hwnd, None)
         layout = self._user32.GetKeyboardLayout(thread_id) or 0
-        imm32 = self._ctypes.WinDLL("imm32")
         buffer = self._ctypes.create_unicode_buffer(256)
-        imm32.ImmGetDescriptionW(self._ctypes.c_void_p(layout), buffer, 256)
-        return buffer.value, f"{int(layout) & 0xFFFFFFFF:08x}"
+        self._imm32.ImmGetDescriptionW(layout, buffer, 256)
+        return buffer.value, f"{int(layout or 0) & 0xFFFFFFFF:08x}"
 
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
 
     def process_id(self, hwnd: int) -> int:
         pid = self._wintypes.DWORD()
-        self._user32.GetWindowThreadProcessId(self._wintypes.HWND(hwnd), self._ctypes.byref(pid))
+        self._user32.GetWindowThreadProcessId(hwnd, self._ctypes.byref(pid))
         return int(pid.value)
 
     def process_name(self, pid: int) -> str:

@@ -167,15 +167,13 @@ def _autoinput(args, accounts, subs, before) -> int:
             file=sys.stderr,
         )
         return 1
-    log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
-    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
 
-    driver_for_check = JdlUiDriver()
-    if not _environment_ok(driver_for_check, args.company):
-        log[run_key].update(status="stopped: environment")
-        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 環境の確認は JDL に何も打たないので、実行記録より前に行う（ここで止まっても、同じ組でやり直せる）
+    if not _environment_ok(JdlUiDriver(), args.company):
         return 1
+    log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print("これから JDL に入力します。終わるまで、マウスとキーボードに触らないでください（確認の Enter だけ押してください）。")
     print("入力中は、ほかの人もこの会社の科目設定を触らないでください。")
 

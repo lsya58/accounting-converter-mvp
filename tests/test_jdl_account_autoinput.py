@@ -317,6 +317,8 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertEqual([], self.calls)
         self.assertIn("手順書", err.getvalue())
+        # 環境で止まったときは実行記録を残さない（JDL に何も打っていないので、同じ組でやり直せる）
+        self.assertFalse(self.plan.with_name(self.plan.name + ".autoinput_log.json").exists())
 
     def test_stop_shows_recovery_and_blocks_rerun(self) -> None:
         import contextlib
@@ -331,6 +333,19 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("verify", err.getvalue())
         self.assertEqual(1, len(self.calls))
 
+
+
+
+@unittest.skipUnless(__import__("sys").platform == "win32", "Windows だけ")
+class Win32ReadTest(unittest.TestCase):
+    def test_own_integrity_is_readable(self) -> None:
+        from accounting_converter.infrastructure.jdl_ui_driver import _Win32
+
+        win32 = _Win32()
+        self.assertIsNotNone(win32.own_integrity())
+        import os
+
+        self.assertFalse(win32.runs_with_higher_privilege(os.getpid()))
 
 
 class EnvironmentTest(unittest.TestCase):
