@@ -244,6 +244,7 @@ class JdlAccountPdfDraftStore:
                     "normal_balance": item.normal_balance,
                     "enabled": item.enabled,
                     "has_observed_setting_values": item.has_observed_setting_values,
+                    "setting_text": item.setting_text,
                 }
                 for item in observation.printed_accounts
             ],

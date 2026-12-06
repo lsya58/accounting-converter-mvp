@@ -56,6 +56,8 @@ class JdlAccountRegistrationTest(unittest.TestCase):
         self.assertTrue(result.passed, result.problems)
         self.assertEqual((("8622", "テスト追加科目０１"),), result.added_accounts)
         self.assertIn("科目 1 件・補助 1 件", result.summary())
+        # 課区などの印字が前後とも空なら、黙って PASS にせず「照合していない」と添える
+        self.assertIn("照合していません", result.summary())
 
     def test_verify_fails_on_any_unplanned_change(self) -> None:
         cases = {
@@ -88,6 +90,53 @@ class JdlAccountRegistrationTest(unittest.TestCase):
         result = reg.verify_registration(before, after, [REQUEST], [])
         self.assertFalse(result.passed)
         self.assertIn("略名称が「消耗品費」", "\n".join(result.problems))
+
+
+class JdlInheritedSettingsVerifyTest(unittest.TestCase):
+    """自動入力が書いたものは、PDF に印字されるかぎり全部照合する（2026-12-06 全体レビュー）。"""
+
+    SETTINGS = "仕入 内税 固定 椅子・机などの少額な物品に支出した費用"
+
+    def _master(self, *rows):
+        return JdlMasterObservation(
+            accounts=(), departments=(), sources=(),
+            printed_accounts=tuple(JdlPrintedAccount(c, n, a, "DEBIT", True, True, t) for c, n, a, t in rows),
+            subaccounts=(),
+        )
+
+    def setUp(self) -> None:
+        self.parent = ("8621", "消耗品費", "消耗品", self.SETTINGS)
+        self.other = ("8461", "外注費", "外注費", "仕入 外税 変動")
+        self.before = self._master(self.parent, self.other)
+
+    def test_pass_when_inherited_settings_equal_parent(self) -> None:
+        after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", self.SETTINGS))
+        result = reg.verify_registration(self.before, after, [REQUEST], [])
+        self.assertTrue(result.passed, result.problems)
+        self.assertNotIn("照合していません", result.summary())
+
+    def test_fail_when_inherited_settings_differ(self) -> None:
+        after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", "売上 内税 固定 椅子・机などの少額な物品に支出した費用"))
+        result = reg.verify_registration(self.before, after, [REQUEST], [])
+        self.assertFalse(result.passed)
+        self.assertIn("親科目 8621 と違います", "\n".join(result.problems))
+
+    def test_fail_when_existing_account_short_name_or_settings_change(self) -> None:
+        added = ("8622", "テスト追加科目０１", "テスト追", self.SETTINGS)
+        for changed in (("8461", "外注費", "外注", "仕入 外税 変動"), ("8461", "外注費", "外注費", "仕入 内税 変動")):
+            after = self._master(self.parent, changed, added)
+            result = reg.verify_registration(self.before, after, [REQUEST], [])
+            self.assertFalse(result.passed, changed)
+            self.assertIn("科目 8461 の略名称か設定の印字", "\n".join(result.problems))
+
+
+    def test_old_draft_without_printed_settings_asks_to_reread_pdf(self) -> None:
+        old_draft = master([("8621", "消耗品費", True), ("8461", "外注費", True)])
+        after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", self.SETTINGS))
+        result = reg.verify_registration(old_draft, after, [REQUEST], [])
+        self.assertFalse(result.passed)
+        self.assertEqual(1, len(result.problems))
+        self.assertIn("PDF から読み直して", result.problems[0])
 
 
 class JdlDefaultDuplicateNamesTest(unittest.TestCase):

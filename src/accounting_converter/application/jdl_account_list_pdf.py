@@ -236,6 +236,7 @@ class JdlAccountListPdfTextParser:
             normal_balance=("DEBIT" if abbreviation.startswith("借") else "CREDIT"),
             enabled=match.group("use") == "○",
             has_observed_setting_values=bool(match.group("tail")[:32].strip()),
+            setting_text=" ".join(match.group("tail").split()),
         )
 
     @staticmethod

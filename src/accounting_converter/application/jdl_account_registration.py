@@ -154,10 +154,12 @@ class RegistrationCheck:
     problems: tuple[str, ...]
     added_accounts: tuple[tuple[str, str], ...]  # (コード, 名前)
     added_subaccounts: int = 0
+    notes: tuple[str, ...] = ()  # PASS でも利用者に伝えること（照合できなかった項目など）
 
     def summary(self) -> str:
         if self.passed:
-            return f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件・補助 {self.added_subaccounts} 件）。ほかの変化はありません。"
+            text = f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件・補助 {self.added_subaccounts} 件）。ほかの変化はありません。"
+            return "\n".join((text, *self.notes))
         return "照合 FAIL: " + "／".join(self.problems)
 
 
@@ -212,6 +214,22 @@ def verify_registration(
             problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
     if not _same_duplicates(before, after):
         problems.append("追加の前後で、同じ名前・同じコードの重なりが変わりました。照合できません")
+    # 古い形式の下書き（設定の印字を持たない）と新しく読んだ PDF を比べると、全科目が「変わった」と出てしまう
+    printed_before = any(item.setting_text for item in before.printed_accounts)
+    printed_after = any(item.setting_text for item in after.printed_accounts)
+    if printed_before != printed_after:
+        return RegistrationCheck(
+            False,
+            ("追加の前か後の一覧が古い形式の下書きで、課区などの印字を持っていません。両方とも科目一覧の PDF から読み直して照合してください",),
+            (),
+            0,
+        )
+    # 名前・使用のほかに、略名称と設定の印字（課区・入力方法・固変・説明など）も、もとからある科目では変わっていないこと
+    before_accounts = {item.code: item for item in before.printed_accounts}
+    for code, old in before_accounts.items():
+        new = after_accounts.get(code)
+        if new is not None and (old.abbreviation, old.setting_text) != (new.abbreviation, new.setting_text):
+            problems.append(f"予定にない変化があります（科目 {code} の略名称か設定の印字が変わりました）")
     names_added = {name: code for code, name in added.items()}
     matched: list[tuple[str, str]] = []
     for request in accounts:
@@ -226,6 +244,15 @@ def verify_registration(
         if saved_abbreviation != request.saved_short_name:
             problems.append(
                 f"科目「{request.saved_name}」（{code}）の略名称が「{saved_abbreviation}」です（予定は「{request.saved_short_name}」）"
+            )
+        # 親科目から引き継ぐ値（課区・税区・入力方法・固変・比率・説明など、PDF に印字されるもの）が親と同じこと
+        parent = after_accounts.get(request.parent_code)
+        if parent is None:
+            problems.append(f"科目「{request.saved_name}」の親科目 {request.parent_code} が、追加後の一覧にありません")
+        elif after_accounts[code].setting_text != parent.setting_text:
+            problems.append(
+                f"科目「{request.saved_name}」（{code}）の課区・入力方法などの印字が、親科目 {request.parent_code} と違います"
+                f"（追加: 「{after_accounts[code].setting_text}」／親: 「{parent.setting_text}」）"
             )
         matched.append((code, request.saved_name))
     for name, code in names_added.items():
@@ -242,7 +269,8 @@ def verify_registration(
             )
     for parent, code in sorted(added_subs):
         problems.append(f"予定にない補助 {parent}-{code} が追加されています")
-    return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0)
+    notes = () if printed_after else ("注意: 課区・入力方法などの印字が読めなかったので、親科目から引き継いだ値は照合していません。",)
+    return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0, notes)
 
 
 # ---------------------------------------------------------------- 科目対応シートから予定表を作る
