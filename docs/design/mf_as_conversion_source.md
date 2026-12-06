@@ -6,7 +6,7 @@
 
 - MF の仕訳は、データ取込の「仕訳データを選ぶ」（移行の画面）から **JDL へだけ** 変換できる。482件の実データで JDL への往復が一致している（[Current Evidence Status](../development/current_evidence_status.md)）。
 - 変換画面（「freee・MF・JDL 向けに変換する…」）の入力元は 弥生・JDL・freee だけ。MF はない。
-- MF→freee・MF→弥生 は止まる。**MF の仕訳帳 CSV には税額の列がない** ため（[convert_journals.md](../operator/convert_journals.md)、`freee_target_import_t1` O5）。freee は税額が空欄だと 0 円で登録し、弥生の税抜経理のインポートも税額を自動計算しない。
+- MF→freee・MF→弥生 は選べない（変換画面に MF の入力元がない）。**MF の仕訳帳 CSV には税額の列がない** ため（[convert_journals.md](../operator/convert_journals.md)、`freee_target_import_t1` O5）。freee は税額が空欄だと 0 円で登録し、弥生の税抜経理のインポートも税額を自動計算しない。
 - 2026-12-07: 画面（データ取込のカード・変換画面の説明）と docs（対応状況・制限事項・convert_journals.md）に「MF は移行の画面から JDL へ」と書いた。
 
 ## 選択肢
