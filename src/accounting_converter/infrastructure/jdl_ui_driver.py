@@ -356,6 +356,7 @@ class JdlUiDriver:
         self,
         title_pattern: str = ".*出納帳.*",
         confirm: Callable[[str], bool] = _refuse,
+        confirm_save: Callable[[str], bool] | None = None,
         process_names: frozenset[str] = JDL_PROCESS_NAMES,
         win32=None,
         image_dir: Path | None = None,
@@ -363,6 +364,8 @@ class JdlUiDriver:
         self.title_pattern = title_pattern
         self.image_dir = image_dir  # 確定の前の画面の写しを置く場所（この PC の中だけ）
         self.confirm = confirm  # 既定は「拒否」。渡さなければ1手も打たない（fail-closed）
+        # 取り消せない確定・実行の前の確認（CLI では Enter だけでなく y を打たせる）。渡さなければ confirm を使う
+        self.confirm_save = confirm_save or confirm
         self.process_names = process_names
         self._win32 = win32
         self.pause = time.sleep
@@ -434,9 +437,9 @@ class JdlUiDriver:
             question = (
                 f"{number + 1}. {save.describe()}\n"
                 f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
-                "  予定どおりなら Enter。違っていたら q（キャンセルで閉じて止めます。何も保存しません）"
+                "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
             )
-            if not self._ask(number + 1, question):
+            if not self._ask(number + 1, question, save=True):
                 self._cancel(dialog_title)
                 print(f"{number + 1} 手目（{dialog_title}）の前で、キャンセルして止めました。この1件は保存していません。")
                 return number
@@ -444,13 +447,13 @@ class JdlUiDriver:
             self._step(number, save)
         return len(plan.actions)
 
-    def _ask(self, number: int, prompt: str) -> bool:
+    def _ask(self, number: int, prompt: str, save: bool = False) -> bool:
         """端末で確認を受ける。確認のあいだは端末が前面になるので、確認のあとに JDL の窓を前に戻す。"""
         reason = foreground_problem(self.win32, self._main_handle, self._main_pid)
         if reason:
             raise RuntimeError(f"{number} 手目の確認の前: {reason}")
         jdl_front = self._expected_front or self.win32.foreground()
-        if not self.confirm(prompt):
+        if not (self.confirm_save if save else self.confirm)(prompt):
             return False
         self.win32.set_foreground(jdl_front)
         self.pause(0.3)
@@ -654,9 +657,18 @@ class JdlUiDriver:
         2026-12-06 G2 の5回目: 略名称の最後の1文字が変換の途中のまま残り、確定で捨てられて親の略名称のまま保存された
         （JDL は欄に移ると少し遅れて日本語入力を ON にする）。欄に移ってから少し待って OFF にし、OFF のままかを
         読み直してから打つ。打ったあとも OFF のままか確かめ、ON になっていれば確定の前に止める。"""
+        # 2026-12-06 G2 の6回目: 検索のコード欄で、待ったあとの1回目の OFF が効かず止まった（5回目は待たずに通っていた）。
+        # 読み直して OFF になるまで、少し間をおいて数回試す（OFF を読み直せたときだけ進む）。だめなら理由を書き分けて止める
         self.pause(0.3)
-        if not self.win32.ime_off_for_focus():
-            raise RuntimeError("入力欄の日本語入力を OFF にできません（文字が未確定のまま残るおそれ）。何もしないで止めます。")
+        for _attempt in range(5):
+            if self.win32.ime_off_for_focus():
+                break
+            self.pause(0.2)
+        else:
+            why = "入力位置が取れません" if not self.win32.focus() else "OFF にしても読み直すと ON のままです"
+            raise RuntimeError(
+                f"入力欄の日本語入力を OFF にできません（{why}。文字が未確定のまま残るおそれ）。{self._where()}何もしないで止めます。"
+            )
         self.pause(0.3)
         if self.win32.ime_open_for_focus() is not False:
             raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた ON になりました（文字が未確定のまま残るおそれ）。何もしないで止めます。")

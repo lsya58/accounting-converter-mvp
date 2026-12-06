@@ -177,29 +177,79 @@ def _autoinput(args, accounts, subs, before) -> int:
         log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
         log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    print("これから JDL に入力します。終わるまで、マウスとキーボードに触らないでください（確認の Enter だけ押してください）。")
-    print("入力中は、ほかの人もこの会社の科目設定を触らないでください。")
+    _enable_console_colors()
+    print("これから JDL に入力します。Enter を押すのは「いま Enter を押してください」と出たときだけです。")
+    print("それ以外のときは、マウスとキーボードに触らないでください。ほかの人もこの会社の科目設定を触らないでください。")
+    print(BUSY_BANNER)
 
     def ask(prompt: str) -> bool:
-        return input(f"{prompt}\n  Enter で進める、q で止める: ").strip().lower() != "q"
+        # 待っているあいだに押されたキーは捨てる（先に押した Enter が、次の確認の「はい」に使われないように）
+        _discard_pending_keys()
+        print(f"\n{prompt}\n{ASK_BANNER}")
+        answer = input("  Enter で進める、q で止める: ").strip().lower() != "q"
+        print(BUSY_BANNER if answer else "")
+        return answer
+
+    def ask_save(prompt: str) -> bool:
+        # 取り消せない確定・実行は、Enter だけでは進めない（うっかりの Enter で目視を飛ばさないため）。y を打ったときだけ
+        _discard_pending_keys()
+        print(f"\n{prompt}\n{SAVE_BANNER}")
+        answer = input("  予定どおりなら y と Enter、違っていれば q と Enter: ").strip().lower() == "y"
+        print(BUSY_BANNER if answer else "")
+        return answer
 
     try:
-        done = JdlUiDriver(confirm=ask, image_dir=args.plan.parent / "確定前の画面").run(plan, step=args.step, evidence_only=True, on_started=started)
+        done = JdlUiDriver(confirm=ask, confirm_save=ask_save, image_dir=args.plan.parent / "確定前の画面").run(plan, step=args.step, evidence_only=True, on_started=started)
     except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
         if run_key in log:
             log[run_key].update(status=f"stopped: {error}")
             log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(DONE_BANNER)
         print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
         return 2
     log.setdefault(run_key, {"plan": args.plan.name, "company": args.company, "total": len(plan.actions)})
     log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(DONE_BANNER)
     print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
     print("（入力前の自己点検では何も保存していません。照合で「予定にない変化」が出たら、退避から戻してください。）")
     if done != len(plan.actions):
         print(RECOVERY_STEPS)
         return 1
     return 0
+
+
+# 「いま押す」と「いまは触らない」を、ひと目で分かるように分ける（2026-12-06 G2: いつ押してよいか分からない、と Reo）
+ASK_BANNER = "\033[30;42m ■■■ いま Enter を押してください（違っていれば q） ■■■ \033[0m\a"
+SAVE_BANNER = "\033[30;43m ■■■ JDL の画面を見てから、y を押して Enter（保存します。取り消せません） ■■■ \033[0m\a"
+BUSY_BANNER = "\033[37;41m ▶▶▶ 入力中です。マウスとキーボードに触らないでください ◀◀◀ \033[0m"
+DONE_BANNER = "\033[30;47m ●●● 終わりました（止まりました）。もう触って大丈夫です ●●● \033[0m"
+
+
+def _enable_console_colors() -> None:
+    """Windows の古いコンソールでも色付きの表示が出るようにする（失敗しても文字は出る）。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+    except Exception:  # noqa: BLE001 - 色が出ないだけ
+        pass
+
+
+def _discard_pending_keys() -> None:
+    """待っているあいだに押されたキーを捨てる（Windows のコンソールだけ。ほかでは何もしない）。"""
+    try:
+        import msvcrt
+    except ImportError:
+        return
+    while msvcrt.kbhit():
+        msvcrt.getwch()
 
 
 if __name__ == "__main__":
