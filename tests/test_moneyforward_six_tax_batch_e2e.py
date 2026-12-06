@@ -164,7 +164,7 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
             standard_taxation_confirmed=False, individual_credit_method_confirmed=False,
             taxation_method=JdlTaxationMethod.SIMPLIFIED)
         self.assertFalse(Setup._tax_context_compatible(excluded_simplified))
-        self.assertIn("他の会計ソフト向けに変換", unverified_company_reason(excluded_simplified))
+        self.assertIn("まだ対応していません", unverified_company_reason(excluded_simplified))
 
     def test_simplified_company_writes_sales_by_business_category(self) -> None:
         # 0008（簡易・税込・第一種）: 売一種〜売六種は通り、「売　上」は拒否された

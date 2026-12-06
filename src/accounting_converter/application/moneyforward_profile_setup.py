@@ -53,7 +53,6 @@ from accounting_converter.profiles.known_formats import (
 )
 
 
-
 def unverified_company_reason(context: JdlTargetContext) -> str:
     """JDL の会社設定が確認済みでも、移行の書き出し（MF→JDL）がまだ実機で確かめていない組み合わせなら、その理由.
 
@@ -69,8 +68,7 @@ def unverified_company_reason(context: JdlTargetContext) -> str:
     mode = context.tax_processing_mode
     method = context.effective_taxation_method
     if mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.SIMPLIFIED:
-        return ("税抜経理・簡易課税の会社への移行の書き出しは、まだ対応していません"
-                "（freee・JDL の仕訳なら「他の会計ソフト向けに変換」から書き出せます）")
+        return "税抜経理・簡易課税の会社へ MF の仕訳を書き出すことには、まだ対応していません（実機で確かめてから対応します）"
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.STANDARD
             and context.effective_input_tax_credit_method is not JdlInputTaxCreditMethod.PROPORTIONAL):
         return "税抜経理・原則課税の会社は、一括比例配分方式の会社でしか実機で確かめていません（ほかの控除方式は未確認）"
@@ -81,6 +79,7 @@ def unverified_company_reason(context: JdlTargetContext) -> str:
             and context.simplified_business_category is None):
         return "簡易課税の会社は、会社の設定で主たる事業区分を確かめてください"
     return ""
+
 
 class MoneyForwardProfileSetupError(ValueError):
     pass
@@ -584,6 +583,7 @@ class MoneyForwardProfileSetupService:
 
     @staticmethod
     def _tax_context_compatible(context: JdlTargetContext) -> bool:
+        from accounting_converter.adapters.output.jdl.models import JdlInputTaxCreditMethod
         from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
 
         if (
@@ -601,7 +601,7 @@ class MoneyForwardProfileSetupService:
             is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED
             and context.standard_taxation_confirmed
             # 出力の検査（preflight）と同じく、実際の控除方式で見る（個別対応を明示した会社も含める）
-            and context.effective_input_tax_credit_method.value == "INDIVIDUAL"
+            and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.INDIVIDUAL
             and context.no_fuzzy_matching
             and context.no_automatic_replacement
         )
