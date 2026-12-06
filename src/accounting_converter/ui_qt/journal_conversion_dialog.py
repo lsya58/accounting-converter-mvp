@@ -26,6 +26,7 @@ from accounting_converter.application import journal_conversion as jc
 
 from . import components as ui
 from .file_dialogs import choose_new_file
+from .widgets import WheelSafeComboBox
 
 TITLE = "他の会計ソフト向けに変換（試行版）"
 CHOOSE = "（選んでください）"
@@ -92,7 +93,7 @@ class JournalConversionDialog(QDialog):
 
         form = QFormLayout()
         # 顧問先名: 入れておくと、確定した科目対応をこのPCに覚え、翌月は自動で引き継ぐ
-        self.client_combo = QComboBox()
+        self.client_combo = WheelSafeComboBox()
         self.client_combo.setEditable(True)
         self.client_combo.setAccessibleName("顧問先名")
         self.client_combo.setToolTip(
@@ -103,27 +104,27 @@ class JournalConversionDialog(QDialog):
             self.client_combo.addItem(name)
         self.client_combo.lineEdit().setPlaceholderText("例: 架空商事（任意・覚えておくときだけ）")
         form.addRow("顧問先名（任意）", self.client_combo)
-        self.source_combo = QComboBox()
+        self.source_combo = WheelSafeComboBox()
         self.source_combo.setAccessibleName("入力元")
         for key, (_, label) in jc.SOURCES.items():
             self.source_combo.addItem(label, key)
-        self.target_combo = QComboBox()
+        self.target_combo = WheelSafeComboBox()
         self.target_combo.setAccessibleName("変換先")
         for key in jc.VERIFIED_TARGETS:  # 実機で確かめた変換先だけ（弥生は検証用のコマンドのみ）
             self.target_combo.addItem(jc.TARGETS[key], key)
-        self.jdl_method_combo = QComboBox()
+        self.jdl_method_combo = WheelSafeComboBox()
         self.jdl_method_combo.setAccessibleName("JDL の仕入税額控除の方式")
         self.jdl_method_combo.setToolTip(JDL_METHOD_NOTE)
         self.jdl_method_combo.addItem(CHOOSE, None)
         for method in jc.JDL_TAX_METHODS:
             self.jdl_method_combo.addItem(method, method)
-        self.jdl_rounding_combo = QComboBox()
+        self.jdl_rounding_combo = WheelSafeComboBox()
         self.jdl_rounding_combo.setAccessibleName("JDL の端数処理")
         self.jdl_rounding_combo.setToolTip(JDL_ROUNDING_NOTE)
         self.jdl_rounding_combo.addItem(CHOOSE, None)
         for rounding in jc.JDL_ROUNDINGS:
             self.jdl_rounding_combo.addItem(rounding, rounding)
-        self.mf_rounding_combo = QComboBox()
+        self.mf_rounding_combo = WheelSafeComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
         self.mf_rounding_combo.addItem(CHOOSE, None)
@@ -269,8 +270,7 @@ class JournalConversionDialog(QDialog):
         layout.addWidget(self.report, 1)
         # 結果が出たら、下へスクロールしなくても見えるようにする（メッセージと結果の先頭まで動かす）
         # 保存の窓を閉じた直後は画面の高さが変わり続けるので、少し待ってからもう一度合わせる
-        self.report.textChanged.connect(lambda: QTimer.singleShot(0, self._reveal_result))
-        self.report.textChanged.connect(lambda: QTimer.singleShot(200, self._reveal_result))
+        self.report.textChanged.connect(self._reveal_soon)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -366,6 +366,11 @@ class JournalConversionDialog(QDialog):
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
+
+    def _reveal_soon(self) -> None:
+        # 保存の窓を閉じた直後や、お知らせが長くなった直後は画面の高さが変わり続けるので、少し待ってからもう一度合わせる
+        QTimer.singleShot(0, self._reveal_result)
+        QTimer.singleShot(200, self._reveal_result)
 
     def _reveal_result(self) -> None:
         if not self.report.toPlainText():
@@ -498,11 +503,13 @@ class JournalConversionDialog(QDialog):
                 f"{result.summary()}。すべてを1つのファイルにはしていません。{more}\n"
                 "止まった仕訳は、下の「次にやること」を確認してください。" + fix_note,
             )
+            self._reveal_soon()
             return
         label = jc.TARGETS[self.target]
         path = self.ask_save(f"{label} 取込用CSVを保存", "CSV (*.csv)", ".csv")
         if path is None:
             self.message.show_message("info", "すべての仕訳を変換できます。保存はしていません。")
+            self._reveal_soon()
             return
         try:
             jc.write_output(path, result)
@@ -513,6 +520,7 @@ class JournalConversionDialog(QDialog):
             "success", f"{label} 取込用CSVを保存しました: {path.name}（{result.total} 仕訳）\n{jc.IMPORT_SETTINGS[self.target]}"
             + self._fixed_note(result) + self._remember() + self._work_saved(result.total)
         )
+        self._reveal_soon()  # 保存のあとはお知らせが長くなるので、お知らせ枠を上端に合わせ直す
 
     def _save_partial(self) -> None:
         result = self.last_result
@@ -536,6 +544,7 @@ class JournalConversionDialog(QDialog):
             f"{jc.IMPORT_SETTINGS[self.target]}" + self._fixed_note(result) + self._remember()
             + self._work_saved(result.ready),
         )
+        self._reveal_soon()
 
     # ------------------------------------------------------------------ 顧問先ごとの記憶
     @property
@@ -601,7 +610,7 @@ class JournalConversionDialog(QDialog):
             table.setItem(position, 0, QTableWidgetItem(row.label))
             table.setItem(position, 1, QTableWidgetItem(row.count))
             table.setItem(position, 2, QTableWidgetItem(usage.get((row.source, row.source_sub), "")))
-            combo = QComboBox()
+            combo = WheelSafeComboBox()
             combo.setAccessibleName(f"{row.label} の変換先の科目")
             combo.addItem("（選んでください）", "")
             listed = [name for name in row.candidates if name in targets]
@@ -648,6 +657,8 @@ class JournalConversionDialog(QDialog):
         self.choices_lead = (f"顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render()
                              if remembered else "")
         self._show_undecided()
+        # 表の下のお知らせ（まだ決まっていない科目の数）が画面の下で切れないようにする
+        QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(self.message, 0, 16))
 
     def undecided_count(self) -> int:
         return sum(1 for combo, _keep in self.choice_widgets if not combo.currentData())
@@ -738,7 +749,8 @@ class JournalConversionDialog(QDialog):
         """読むだけ。ファイルは作らない."""
         self.message.clear_message()
         try:
-            result = cc.check(self.request(accounts_optional=True))
+            request = self.request(accounts_optional=True)
+            result = cc.check(request, self.screen_decisions(request))
         except (ValueError, OSError) as error:
             self.message.show_message("error", f"変換チェックができませんでした。\n{error}")
             return
@@ -746,6 +758,13 @@ class JournalConversionDialog(QDialog):
         self.report.setPlainText(result.render())
         note = "" if self.accounts_path is not None else "（変換先の科目一覧を選ぶと、同じ名前の科目を数えます）"
         self.message.show_message("info", check_message(result, note))
+        self._reveal_soon()
+
+    def screen_decisions(self, request: jc.ConversionRequest) -> dict:
+        """画面の表で選んだ科目（表を出していなければ空）。変換と同じ読み方をする."""
+        if self.choices_sheet is None or not self.choice_widgets or self.choices_table.isHidden():
+            return {}
+        return jc.confirmed_accounts(request, self.current_choices_sheet())
 
     # ------------------------------------------------------------------ sample (架空データ)
     def sample_folder(self) -> Path:

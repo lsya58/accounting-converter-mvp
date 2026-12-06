@@ -277,6 +277,14 @@ def _allow_new(target: str) -> bool:
     return target == "freee"
 
 
+def confirmed_accounts(request: ConversionRequest, sheet_text: str) -> dict:
+    """確認シート（画面の表で決めたものも同じ形）から、人が確定した科目だけを読む（変換と同じ読み方）."""
+    return ft.load_account_sheet(
+        sheet_text, request.target_accounts, target=TARGETS[request.target],
+        allow_new_accounts=_allow_new(request.target)
+    )
+
+
 def build_sheet(request: ConversionRequest, previous_sheet: str | None = None) -> str:
     entries = load_entries(request)
     label = TARGETS[request.target]
