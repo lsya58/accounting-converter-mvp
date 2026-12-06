@@ -85,6 +85,9 @@ def driver_with(window, win32=None, confirm=None, done=None):
         if action.kind == "expect_dialog":  # 本物と同じく、開いた画面（ここでは今の前面）を入力の画面として覚える
             driver._expected_front = driver.win32.foreground()
 
+    driver.cancelled = []
+    driver._cancel = lambda title: driver.cancelled.append(title)  # type: ignore[method-assign]
+    driver._capture = lambda _dialog, _number: None  # type: ignore[method-assign]
     driver._do = fake_do if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
     return driver
 
@@ -155,10 +158,56 @@ class JdlAccountAutoInputTest(unittest.TestCase):
 
     def test_driver_stops_when_person_declines(self) -> None:
         done: list = []
-        driver = driver_with(FakeWindow(), confirm=lambda _p: len(done) < 2, done=done)
+        driver = driver_with(FakeWindow(), confirm=lambda _p: False, done=done)
         plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
-        self.assertEqual(2, driver.run(plan, step=True, evidence_only=True))
-        self.assertEqual(2, len(done))
+        self.assertEqual(0, driver.run(plan, step=True, evidence_only=True))
+        self.assertEqual([], done)
+
+    def test_confirms_once_per_item_and_again_just_before_save(self) -> None:
+        """1件ぶんは1回の確認のあと続けて打ち（端末との行き来をしない）、確定・実行の直前にもう1回確認する。"""
+        done: list = []
+        prompts: list = []
+
+        def confirm(prompt):
+            prompts.append((len(done), prompt))
+            return True
+
+        driver = driver_with(FakeWindow(), confirm=confirm, done=done)
+        plan = auto.build_actions([REQUEST], [SUB], BEFORE, "0002")
+        self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+        self.assertEqual(4, len(prompts))  # 科目: 1件+確定前、補助: 1件+実行前
+        saves = [i for i, a in enumerate(plan.actions) if a.kind == "press_dialog_button"]
+        self.assertEqual([0, saves[0], saves[0] + 1, saves[1]], [count for count, _ in prompts])
+        self.assertIn("目で確かめて", prompts[1][1].replace("確かめてください", "目で確かめて"))
+        self.assertIn("テスト追加科目０１", prompts[0][1])
+
+    def test_decline_just_before_save_cancels_and_does_not_save(self) -> None:
+        done: list = []
+        prompts: list = []
+
+        def confirm(prompt):
+            prompts.append(prompt)
+            return len(prompts) < 2  # 1件の確認は OK、確定の前の目視で「違う」
+
+        driver = driver_with(FakeWindow(), confirm=confirm, done=done)
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        self.assertEqual(len(plan.actions) - 1, driver.run(plan, step=True, evidence_only=True))
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
+        self.assertEqual(["科目追加"], driver.cancelled)
+
+    def test_subaccount_execute_also_gets_a_look_before(self) -> None:
+        done: list = []
+        prompts: list = []
+
+        def confirm(prompt):
+            prompts.append(prompt)
+            return len(prompts) < 2
+
+        driver = driver_with(FakeWindow(), confirm=confirm, done=done)
+        plan = auto.build_actions([], [SUB], BEFORE, "0002")
+        driver.run(plan, step=True, evidence_only=True)
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
+        self.assertEqual(["補助追加"], driver.cancelled)
 
     def test_driver_refuses_by_default_without_confirm(self) -> None:
         done: list = []
@@ -232,6 +281,9 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         named = [("確定(改行)", ok), ("キャンセル", cancel)]
         self.assertEqual(ok, pick_dialog_button(named, "確定", dialog))
         self.assertEqual(ok, pick_dialog_button([("実行(改行)", ok), ("キャンセル", cancel)], "実行", dialog))
+        # キャンセル（目視で「違う」のとき）: 名前があればそれ、科目追加の名前のない2つなら右
+        self.assertEqual(cancel, pick_dialog_button(named, "キャンセル", dialog))
+        self.assertEqual(cancel, pick_dialog_button(unnamed, "キャンセル", dialog))
         # 実行は名前で見つからなければ止める（位置では決めない）
         self.assertIsInstance(pick_dialog_button(unnamed, "実行", dialog), str)
         # 3つ・高さ違い・上の方にあると止める
@@ -244,16 +296,36 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         win32 = FakeWin32()
         done: list = []
 
-        def confirm(_prompt):
-            if len(done) == 3:  # 「8621」を打ったあと、人が同じ画面の中をクリックした
-                win32._focus = 42
-            return True
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+        original = driver._step
 
-        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        def step(number, action):
+            if number == 4:  # 「8621」を打ったあと（次の手の前に）、人が同じ画面の中をクリックした
+                win32._focus = 42
+            original(number, action)
+
+        driver._step = step  # type: ignore[method-assign]
         plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
         with self.assertRaisesRegex(RuntimeError, "入力中の欄"):
             driver.run(plan, step=True, evidence_only=True)
         self.assertEqual(3, len(done))
+
+    def test_focus_drift_before_save_stops_without_saving(self) -> None:
+        """G2 の4回目と同じ形: 確定の前に入力位置が変わっていたら、目視で OK でも確定を押さない。"""
+        win32 = FakeWin32()
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+        original = driver._step
+
+        def step(number, action):
+            if action.kind == "press_dialog_button":
+                win32._focus = 43  # 略名称のあと、入力位置が先の欄（説明）へずれていた
+            original(number, action)
+
+        driver._step = step  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "入力中の欄"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
 
     def test_driver_runs_self_check_before_any_action(self) -> None:
         done: list = []
@@ -339,7 +411,7 @@ class AutoInputCliTest(unittest.TestCase):
         test = self
 
         class FakeDriver:
-            def __init__(self, confirm=None):
+            def __init__(self, confirm=None, image_dir=None):
                 pass
 
             def run(self, plan, *, step, evidence_only, on_started=None):
