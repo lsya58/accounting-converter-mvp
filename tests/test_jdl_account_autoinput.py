@@ -396,6 +396,50 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         driver._type_text("テスト自", lambda text, **_kw: sent.append(text))
         self.assertEqual(["テスト自"], sent)
 
+    def test_terminal_is_brought_to_front_before_every_question(self) -> None:
+        """確認のたびに、始めた端末の窓を前に出す（JDL の画面で Enter を押させない）。確認のあとは JDL に戻す。"""
+        TERMINAL = 999
+
+        class Win(FakeWin32):
+            def __init__(self):
+                super().__init__(foreground=TERMINAL, owner=MAIN)
+                self.calls = []
+
+            def process_id(self, hwnd):
+                return 55 if hwnd == TERMINAL else PID
+
+            def set_foreground(self, hwnd):
+                self.calls.append(hwnd)
+                self._foreground = hwnd
+
+        win32 = Win()
+        fronts: list = []
+
+        def confirm(prompt):
+            fronts.append((win32.foreground(), "黒い窓をクリック" in prompt))
+            return True
+
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        original = driver._do
+
+        def do(window, action):
+            original(window, action)
+            if action.kind == "expect_dialog":
+                win32._foreground = 200
+                driver._expected_front = 200
+
+        driver._do = do  # type: ignore[method-assign]
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        driver.run(plan, step=True, evidence_only=True)
+        self.assertEqual([(TERMINAL, False), (TERMINAL, False)], fronts)
+
+    def test_question_says_click_terminal_when_it_cannot_come_front(self) -> None:
+        prompts: list = []
+        driver = driver_with(FakeWindow(), confirm=lambda p: prompts.append(p) or False, done=[])
+        driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertIn("黒い窓をクリックしてから", prompts[0])
+
     def test_pick_dialog_button(self) -> None:
         from collections import namedtuple
 
