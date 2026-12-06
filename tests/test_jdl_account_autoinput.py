@@ -48,6 +48,13 @@ class FakeWin32:
     def is_window(self, _hwnd):
         return True
 
+    def root(self, hwnd):
+        # 入力位置は、いま前面にある窓（開いている画面）の中にある、とみなす
+        return getattr(self, "_root", None) or self._foreground
+
+    def class_name(self, _hwnd):
+        return "TestClass"
+
 
 class FakeWindow:
     handle = MAIN
@@ -183,7 +190,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
 
             def __init__(self):
                 super().__init__(foreground=200, owner=MAIN)
-                self.pids = {200: PID, 999: 55}
+                self.pids = {MAIN: PID, 200: PID, 999: 55}
 
             def process_id(self, hwnd):
                 return self.pids[hwnd]
@@ -201,6 +208,16 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
         plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
         self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+
+    def test_keys_stop_when_focus_is_outside_the_dialog(self) -> None:
+        win32 = FakeWin32(foreground=200, owner=MAIN)
+        win32._root = 300  # 前面は入力の画面だが、入力位置は別の窓の中
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        with self.assertRaisesRegex(RuntimeError, "入力位置がありません"):
+            driver.run(plan, step=True, evidence_only=True)
+        self.assertNotIn("type_text", [a.kind for a in done])
 
     def test_pick_dialog_button(self) -> None:
         from collections import namedtuple
@@ -325,13 +342,17 @@ class AutoInputCliTest(unittest.TestCase):
             def __init__(self, confirm=None):
                 pass
 
-            def run(self, plan, *, step, evidence_only):
+            def run(self, plan, *, step, evidence_only, on_started=None):
                 test.calls.append(plan)
+                if test.fail_in_self_check:
+                    raise RuntimeError(test.fail_in_self_check)  # 自己点検で止まる（on_started は呼ばれない）
+                on_started()
                 if test.fail_with:
                     raise RuntimeError(test.fail_with)
                 return len(plan.actions)
 
         self.fail_with = ""
+        self.fail_in_self_check = ""
         FakeDriver.fingerprint = lambda self: FINGERPRINT  # type: ignore[attr-defined]
         driver_patch = mock.patch("accounting_converter.infrastructure.jdl_ui_driver.JdlUiDriver", FakeDriver)
         driver_patch.start()
@@ -385,6 +406,21 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("キャンセル", err.getvalue())
         self.assertIn("verify", err.getvalue())
         self.assertEqual(1, len(self.calls))
+
+    def test_self_check_stop_leaves_no_log_and_allows_rerun(self) -> None:
+        import contextlib
+        import io
+
+        self.fail_in_self_check = "自己点検: 科目追加の画面が ESC で閉じません。"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(2, self.cli.main(self.args("--run", "--step")))
+        self.assertIn("キャンセル", err.getvalue())
+        # 自己点検は何も保存しないので、記録を残さず、同じ予定表と PDF の組でやり直せる
+        self.assertFalse(self.plan.with_name(self.plan.name + ".autoinput_log.json").exists())
+        self.fail_in_self_check = ""
+        self.assertEqual(0, self.cli.main(self.args("--run", "--step")))
+        self.assertEqual(2, len(self.calls))
 
 
 
