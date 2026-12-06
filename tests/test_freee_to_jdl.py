@@ -318,10 +318,10 @@ class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
         out_path = self.dir / "jdl.csv"
         code, report, err = self.run_tool("convert", *common, "--drop-freee-reference-number", "--sheet", str(filled),
                                           "--out", str(out_path), "--ready-only")
-        self.assertIn("管理番号を外した仕訳 6 件", report + err)
+        self.assertIn("管理番号を外した仕訳 7 件", report + err)
         record = (self.dir / "jdl_管理番号を外した仕訳.csv").read_text(encoding="utf-8-sig").splitlines()
         self.assertEqual("仕訳,外した管理番号", record[0])
-        self.assertEqual(6, len(record) - 1)  # 出力に入った仕訳だけ
+        self.assertEqual(7, len(record) - 1)  # 出力に入った仕訳だけ
 
 
 class JdlSubaccountTest(FreeeToJdlCase):
@@ -430,3 +430,33 @@ class JdlMoreTaxCategoriesTest(FreeeToJdlCase):
     def test_wrong_transitional_tax_stops(self):
         plans = self.plans(_transitional("課対仕入（控80）10%", "1000", "100"))
         self.assertIn("HUMAN:JDL_TAX_WOULD_CHANGE:100→80", plans[0].blockers)
+
+
+EXPORT_EVIDENCE = Path(__file__).parent / "evidence" / "jdl_export_sales_t1"
+
+
+class JdlExportSalesTest(FreeeToJdlCase):
+    """輸出売上（2026-12-06 0002 で実機取込・再Export一致、tests/evidence/jdl_export_sales_t1）."""
+
+    def test_writer_output_is_the_imported_file(self):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        export = journal("31", "8800000131", day="2026-11-22", rows=[
+            {**side("借方", "合成預金", "50000", memo="EXP-01 輸出売上（架空）"),
+             **side("貸方", "合成売上", "50000", "輸出売上", "0", "500", "EXP-01 輸出売上（架空）")},
+        ])
+        entries = load_freee_entries(self.source(export))
+        accounts = {("合成預金", None): FreeeAccount("1311 普通預金", None),
+                    ("合成売上", None): FreeeAccount("6121 売上高", None)}
+        plans = jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て")
+        self.assertEqual([], plans[0].blockers)
+        sent = (EXPORT_EVIDENCE / "jdl_export_sales_probe_cp932.csv").read_bytes()
+        self.assertEqual(sent, jdi.render(plans).encode("cp932"))
+
+    def test_reexport_matches(self):
+        code, report, err = self.run_tool(
+            "check-jdl", "--sent", str(EXPORT_EVIDENCE / "jdl_export_sales_probe_cp932.csv"),
+            "--reexport", str(EXPORT_EVIDENCE / "reexport_20261122.csv"))
+        self.assertEqual(0, code, report + err)
+        self.assertIn("一致", report)

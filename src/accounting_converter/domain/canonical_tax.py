@@ -146,6 +146,8 @@ _JDL_INDIVIDUAL = "tests/evidence/coverage_jdl_pc3_more/0007 (real JDL import + 
 # U-T09 10%免80（1,100／80）、U-T10 10%免70（1,100／70）を取込・再Export して、どれも送った値のまま戻った
 # (tests/evidence/coverage_jdl_pc3 README, 2026-12-06)。免80・免70 の消費税は控除できる額（10%税額の80%・70%）。
 _JDL_0002 = "tests/evidence/coverage_jdl_pc3 (real JDL import + re-export in 0002, 税抜・一括比例, 2026-12-06)"
+# 0002 に 課区「輸出売」（税区・税入力方法 空欄、消費税 0）の架空1仕訳を取り込み、再Exportで同じ値が戻った。
+_JDL_0002_EXPORT = "tests/evidence/jdl_export_sales_t1 (real JDL import + re-export in 0002, 2026-12-06)"
 
 # 弥生 support page_id=18111 / 18545 (retrieved 2026-12-05): 税抜経理 writes 内税 as
 # 課税売上内10% / 課対仕入内10%, 軽減 as 課…内軽減8%, the invoice as a suffix (適格).
@@ -170,6 +172,8 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         # Full-width parentheses: the half-width spelling did not match on import.
         TaxNameEntry(FREEE, "課対仕入8%（軽）", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
         TaxNameEntry(FREEE, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        # Probe U-T08: matched without a pick (no tax amount).
+        TaxNameEntry(FREEE, "輸出売上", CanonicalTax(Direction.SALES, Taxability.EXPORT_EXEMPT), EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205),
         # Probe U-T02: matched without a pick, 10,800 with explicit 800 came back unchanged.
         TaxNameEntry(FREEE, "課税売上8%（軽）", sales("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205),
         TaxNameEntry(
@@ -227,7 +231,8 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(JDL, "仕　入｜軽減8%｜内税", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         TaxNameEntry(JDL, "売　上｜10%｜外税", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         # Not here: 売　上｜10%｜内税 (also imported in 0002) would give sales 10% two JDL names, and
-        # target_entry needs exactly one; 輸出売 has evidence only from 会社A's scoped copy, not 0002.
+        # target_entry needs exactly one.
+        TaxNameEntry(JDL, "輸出売｜｜", CanonicalTax(Direction.SALES, Taxability.EXPORT_EXEMPT), EvidenceLevel.OBSERVED_EXPORT, _JDL_0002_EXPORT),
         TaxNameEntry(JDL, "売　上｜軽減8%｜内税", sales("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_0002),
         TaxNameEntry(
             JDL, "非売上｜｜", CanonicalTax(Direction.SALES, Taxability.NON_TAXABLE),
