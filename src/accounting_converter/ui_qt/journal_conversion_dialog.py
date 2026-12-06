@@ -316,7 +316,7 @@ class JournalConversionDialog(QDialog):
         for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.jdl_rounding_combo,
                       self.jdl_company_combo,
                       self.mf_rounding_combo):
-            combo.currentIndexChanged.connect(lambda _index: self._refresh())
+            combo.currentIndexChanged.connect(lambda _index: self._settings_changed())
         self._refresh()
         ui.fit_to_screen(self, 860, 720)
 
@@ -360,6 +360,33 @@ class JournalConversionDialog(QDialog):
             items.append("MF の端数処理")
         return items
 
+    def blocked_reason(self) -> str:
+        """設定の組み合わせだけで先に進めない理由（なければ空）。押してから止まるより、選んだ時点で知らせる."""
+        if self.source and self.source == self.target:
+            return "入力元と変換先が同じソフトです。変換先を選び直してください。"
+        if self.target == "jdl" and self.jdl_company_combo.currentData() is not None:
+            try:
+                jc.check_jdl_company(jc.ConversionRequest(
+                    source=self.source, target="jdl", source_path=Path("."), target_accounts=(),
+                    jdl_company=self.jdl_company_combo.currentData()))
+            except jc.JournalConversionError as error:
+                return str(error)
+        return ""
+
+    def _settings_changed(self) -> None:
+        """設定を変えたら、前の結果は消し（別の設定の結果を残さない）、選べていれば中身を見直す."""
+        self._refresh()
+        self.message.clear_message()
+        self.report.clear()
+        self.open_folder_button.setVisible(False)
+        self.partial_button.setEnabled(False)
+        self.fix_retry_button.setVisible(False)
+        reason = self.blocked_reason()
+        if reason:
+            self.message.show_message("warning", reason)
+            return
+        self._auto_check()
+
     def _refresh(self) -> None:
         self.jdl_method_combo.setEnabled(self.uses_jdl)
         self.jdl_rounding_combo.setEnabled(self.target == "jdl")
@@ -385,6 +412,9 @@ class JournalConversionDialog(QDialog):
         self.convert_choices_button.setText(step2_label(label))
         self.convert_choices_button.setMinimumWidth(self.convert_choices_button.sizeHint().width())
         self.convert_button.setEnabled(not convert_missing)
+        if getattr(self, "jdl_company_combo", None) is not None and self.blocked_reason():
+            for button in (self.sheet_button, self.decide_button, self.check_button, self.convert_button):
+                button.setEnabled(False)  # 理由はお知らせに出す
         hints = []
         if convert_missing:
             hints.append("まだ選ばれていないもの: " + "、".join(convert_missing))
@@ -831,7 +861,7 @@ class JournalConversionDialog(QDialog):
 
     def _auto_check(self) -> None:
         """元のファイルを選んだら、中身を自動で見る（読むだけ。設定が足りなければ何もしない）."""
-        if self.source_path is not None and self.check_button.isEnabled():
+        if self.source_path is not None and self.check_button.isEnabled() and not self.blocked_reason():
             self._check()
 
     def screen_decisions(self, request: jc.ConversionRequest) -> dict:

@@ -152,12 +152,27 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertFalse(d.convert_button.isEnabled())  # JDL の端数処理が未選択
         self.assertIn("JDL の端数処理", d.hint.text())
         self.select(d.jdl_rounding_combo, "切捨て")
+        # 最後の設定を選んだ時点で中身を見る（ファイルを選び直さなくてよい）
+        self.select(d.jdl_company_combo, "簡易課税（税抜・税込とも）")
+        self.assertEqual("warning", d.message.level)
+        self.assertIn("まだ対応していません", d.message.text())
+        self.assertFalse(d.decide_button.isEnabled())  # 止まると分かっている先へは進ませない
+        self.assertFalse(d.convert_button.isEnabled())
         self.select(d.jdl_company_combo, "税抜経理・原則課税")
+        self.assertEqual("info", d.message.level, d.message.text())  # 前の止まった知らせは残さない
+        self.assertIn("変換できる見込み", d.report.toPlainText())
+        self.assertTrue(d.decide_button.isEnabled())
         out = self.dir / "jdl_import.csv"
         self.opens, self.saves = [evidence / "freee_to_jdl_sheet_0002.csv"], [out]
         self.click(d.convert_button)
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertEqual((evidence / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
+        # 保存のあとで変換先を変えたら、前の変換先の結果は消す。同じソフト同士は選んだ時点で知らせる
+        self.select(d.target_combo, "freee")
+        self.assertIn("同じソフト", d.message.text())
+        self.assertNotIn("保存のくわしい内容", d.report.toPlainText())
+        self.assertFalse(d.open_folder_button.isVisible())
+        self.assertFalse(d.decide_button.isEnabled())
 
     def test_freee_reference_number_box_only_for_freee(self) -> None:
         d = self.dialog
