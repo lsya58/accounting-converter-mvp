@@ -11,6 +11,8 @@ from accounting_converter.adapters.input.moneyforward import MoneyForwardInputAd
 from accounting_converter.adapters.output.jdl import (
     TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
     included_sales_scope,
+    simplified_included_context,
+    TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
     JdlAccountIdentity,
     JdlOutputRuntimeFactory,
     JdlTargetContext,
@@ -555,6 +557,14 @@ class MoneyForwardProfileSetupService:
     def _tax_context_compatible(context: JdlTargetContext) -> bool:
         from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
 
+        if (
+            simplified_included_context(context)
+            and context.product == "JDL IBEX 出納帳"
+            and context.version == "35.5"
+            and context.no_fuzzy_matching
+            and context.no_automatic_replacement
+        ):
+            return True  # 簡易課税・税込（主たる事業区分を確認済み。0008 実機確認）
         return tax_excluded_proportional_context_verified(context) or bool(
             context.product == "JDL IBEX 出納帳"
             and context.version == "35.5"
@@ -611,7 +621,17 @@ class MoneyForwardProfileSetupService:
             "非課税売上": ("", "非課税売上", "非売上", "EVID-JDL-MF-TAX-NONTAXABLE-SALES-SUBACCOUNT-ROUNDTRIP-001"),
                 "対象外": ("", "対象外", "", "EVID-JDL-MF-TAX-OUT-OF-SCOPE-SUBACCOUNT-ROUNDTRIP-001"),
             }
-            if included_sales_scope(context) != "売一種":
+            if simplified_included_context(context):
+                # 簡易課税の会社: 売上は主たる事業区分の「売N種」（0008 実機）。事業区分は仕訳ごとの税務判断なので、
+                # 表示で主たる事業区分を使うことを示し、人が確認してから使う（自動では決めない）
+                scope = included_sales_scope(context)
+                for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
+                    specs[name] = (label, f"売上 / {label}（{scope}＝主たる事業区分）", scope,
+                                   TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID)
+                for name in ("非課税仕入", "非課税売上", "対象外", MF_PURCHASE_TAX_10, "課税仕入 (軽)8%"):
+                    value, display, jdl_scope, _evidence = specs[name]
+                    specs[name] = (value, display, jdl_scope, TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID)
+            elif included_sales_scope(context) != "売一種":
                 # 原則課税と明示して確かめた会社は売上の課区「売　上」（0003 実機。「売一種」はファイルごと拒否された）
                 for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
                     specs[name] = (label, f"売上 / {label}", included_sales_scope(context),
