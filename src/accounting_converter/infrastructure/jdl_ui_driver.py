@@ -1,7 +1,7 @@
 """JDL IBEX 出納帳の画面を操作して、自動入力の操作の列を実行する（Windows・試作）.
 
 pywinauto が必要（Windows だけ。パッケージの依存には入れていない）。
-実行は必ず人が PC の前にいるときに行う。試作のあいだは1手ずつ人の確認を待つ（step 必須）。
+実行は必ず人が PC の前にいるときに行う。試作のあいだは人の確認を待つ（step 必須。1件ごとに1回と、確定・実行の直前に画面を見てもう1回）。
 
 止める条件（どれか1つでも当てはまれば、その手を打たずに止める）:
 - JDL のウィンドウが1つに決まらない（見出しとプロセス名の両方で探す）
@@ -15,6 +15,7 @@ pywinauto が必要（Windows だけ。パッケージの依存には入れて�
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Callable
 
 from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company
@@ -315,6 +316,7 @@ def pick_dialog_button(items, prefix: str, dialog_rect):
     if len(named) > 1:
         return f"ボタン「{prefix}」が {len(named)} 個あります"
     if prefix != "確定":
+        # キャンセルは位置で決めない（並びが違えば確定を押してしまう。人が「違う」と言った件を保存することになる）
         return f"ボタン「{prefix}」が見つかりません"
     unnamed = {(rect.left, rect.top, rect.right, rect.bottom): rect for text, rect in items if text == JDL_UNNAMED_BUTTON}
     if len(unnamed) != 2:
@@ -326,6 +328,19 @@ def pick_dialog_button(items, prefix: str, dialog_rect):
     return left
 
 
+def _item_groups(actions):
+    """操作の列を、1件（科目・補助）ごとに分ける。各組は確定・実行のボタン（press_dialog_button）で終わる。"""
+    groups, current = [], []
+    for action in actions:
+        current.append(action)
+        if action.kind == "press_dialog_button":
+            groups.append(current)
+            current = []
+    if current:
+        groups.append(current)
+    return groups
+
+
 class JdlUiDriver:
     def __init__(
         self,
@@ -333,8 +348,10 @@ class JdlUiDriver:
         confirm: Callable[[str], bool] = _refuse,
         process_names: frozenset[str] = JDL_PROCESS_NAMES,
         win32=None,
+        image_dir: Path | None = None,
     ) -> None:
         self.title_pattern = title_pattern
+        self.image_dir = image_dir  # 確定の前の画面の写しを置く場所（この PC の中だけ）
         self.confirm = confirm  # 既定は「拒否」。渡さなければ1手も打たない（fail-closed）
         self.process_names = process_names
         self._win32 = win32
@@ -359,11 +376,19 @@ class JdlUiDriver:
         return candidates[0]
 
     def run(self, plan: AutoInputPlan, *, step: bool, evidence_only: bool, on_started: Callable[[], None] | None = None) -> int:
+        """人の確認を受けながら打つ。確認は「1件（科目・補助）ごとに1回」と「確定・実行の直前に1回」。
+
+        2026-12-06 G2 の4回目: 1手ごとに端末と JDL の間で前面を行き来すると、正式名称の文字が欄に入らず、
+        入力位置だけが先へ進んだ（入力位置の確認が確定の前に止めた）。そのため、1件の入力は確認のあと
+        JDL を前面にしたまま続けて打ち、人が目で確かめる場所を、取り消せない確定・実行の直前にした。
+        機械のチェック（会社・前面・入力位置・本体にキーを送らない・自己点検・二重登録の防止）は毎手そのまま行う。
+        """
         if not step:
-            raise RuntimeError("試作のあいだは1手ずつ確認する（--step）ときだけ動かします。")
+            raise RuntimeError("試作のあいだは人が確認しながら動かす（--step）ときだけ動かします。")
         window = self._window()
         main_handle, main_pid = window.handle, window.process_id()
-        self._main_handle = main_handle
+        self._main_handle, self._main_pid = main_handle, main_pid
+        self._plan, self._evidence_only, self._run_window = plan, evidence_only, window
         reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
         if reason:
             raise RuntimeError(reason)
@@ -375,43 +400,136 @@ class JdlUiDriver:
             on_started()  # 自己点検に合格してから、実行記録（二重登録の防止）を残す
         self.win32.set_foreground(window.handle)
         self.pause(0.3)
-        expected_focus = self.win32.focus()
-        focus_may_move = False
+        self._expected_focus = self.win32.focus()
+        self._focus_may_move = False
         self._expected_front = 0  # 開いている画面（検索・科目追加・補助追加）。キー入力はこの画面が前面のときだけ
-        for number, action in enumerate(plan.actions, start=1):
-            if self._expected_front and not self.win32.is_window(self._expected_front):
-                self._expected_front = 0  # 画面が閉じた（確定・Enter のあと）
-            # 確認を待つあいだは端末が前面になる。いま前面の JDL の窓（main かそのダイアログ）を覚えておき、確認のあとに戻す
-            reason = foreground_problem(self.win32, main_handle, main_pid)
-            if reason:
-                raise RuntimeError(f"{number} 手目の確認の前: {reason}")
-            jdl_front = self._expected_front or self.win32.foreground()
-            if not self.confirm(f"{number}. {action.describe()}"):
-                print(f"{number} 手目の前で止めました。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
-                return number - 1
-            self.win32.set_foreground(jdl_front)
-            self.pause(0.3)
-            # 打つ直前に、開いている会社と前面の窓をもう一度確かめる（確認を待つあいだに変わることがある）
-            reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
-            reason = reason or foreground_problem(self.win32, main_handle, main_pid)
-            # 文字・キーは、開いている入力の画面（検索・科目追加・補助追加）が前面のときだけ送る。JDL 本体には1つも送らない
-            if not reason and action.kind in ("type_text", "key"):
-                if not self._expected_front:
-                    reason = "入力の画面が開いていません（思ったより早く閉じた可能性）。JDL 本体にはキーを送らないので止めます。"
-                elif self.win32.foreground() != self._expected_front:
-                    reason = "前面が、開いている入力の画面ではありません。" + self._where() + "何もしないで止めます。"
-                elif not self._focus_inside(self._expected_front):
-                    reason = "入力の画面に入力位置がありません。" + self._where() + "何もしないで止めます。"
-            # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
-            if not reason and not focus_may_move and self.win32.focus() != expected_focus:
-                reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
-            if reason:
-                raise RuntimeError(f"{number} 手目の前: {reason}")
-            self._do(window, action)
-            # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
-            focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
-            expected_focus = self.win32.focus()
+        number = 0
+        for group in _item_groups(plan.actions):
+            save = group[-1] if group[-1].kind == "press_dialog_button" else None
+            body = group[:-1] if save else group
+            # 1件ぶんの手をまとめて見せて、1回だけ確認する（このあと確定の前までは端末に戻らない）
+            listing = "\n".join(f"  {number + offset}. {action.describe()}" for offset, action in enumerate(body, start=1))
+            if not self._ask(number + 1, f"次の1件を入力します（確定・実行の前に、もう一度確認します）:\n{listing}"):
+                print(f"{number + 1} 手目の前で止めました。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
+                return number
+            for action in body:
+                number += 1
+                self._step(number, action)
+            if save is None:
+                continue
+            # 取り消せない確定・実行の直前に、人が画面を目で確かめる
+            dialog_title = save.value.split("|", 1)[0]
+            image = self._capture(self._expected_front, number + 1)
+            where = f"画面の写し: {image}（この PC の中だけに保存）" if image else "画面の写しは保存できませんでした。JDL の画面を直接見てください"
+            question = (
+                f"{number + 1}. {save.describe()}\n"
+                f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
+                "  予定どおりなら Enter。違っていたら q（キャンセルで閉じて止めます。何も保存しません）"
+            )
+            if not self._ask(number + 1, question):
+                self._cancel(dialog_title)
+                print(f"{number + 1} 手目（{dialog_title}）の前で、キャンセルして止めました。この1件は保存していません。")
+                return number
+            number += 1
+            self._step(number, save)
         return len(plan.actions)
+
+    def _ask(self, number: int, prompt: str) -> bool:
+        """端末で確認を受ける。確認のあいだは端末が前面になるので、確認のあとに JDL の窓を前に戻す。"""
+        reason = foreground_problem(self.win32, self._main_handle, self._main_pid)
+        if reason:
+            raise RuntimeError(f"{number} 手目の確認の前: {reason}")
+        jdl_front = self._expected_front or self.win32.foreground()
+        if not self.confirm(prompt):
+            return False
+        self.win32.set_foreground(jdl_front)
+        self.pause(0.3)
+        return True
+
+    def _step(self, number: int, action: UiAction) -> None:
+        """1手を打つ。打つ直前に、会社・前面・入力位置・割り込みを確かめる（1つでも違えば止める）。"""
+        if self._expected_front and not self.win32.is_window(self._expected_front):
+            self._expected_front = 0  # 画面が閉じた（確定・Enter のあと）
+        window = self._run_window
+        reason = check_company(window.window_text(), self._plan.company_code, evidence_only=self._evidence_only)
+        reason = reason or foreground_problem(self.win32, self._main_handle, self._main_pid)
+        # 文字・キーは、開いている入力の画面（検索・科目追加・補助追加）が前面のときだけ送る。JDL 本体には1つも送らない
+        if not reason and action.kind in ("type_text", "key"):
+            if not self._expected_front:
+                reason = "入力の画面が開いていません（思ったより早く閉じた可能性）。JDL 本体にはキーを送らないので止めます。"
+            elif self.win32.foreground() != self._expected_front:
+                reason = "前面が、開いている入力の画面ではありません。" + self._where() + "何もしないで止めます。"
+            elif not self._focus_inside(self._expected_front):
+                reason = "入力の画面に入力位置がありません。" + self._where() + "何もしないで止めます。"
+        # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
+        if not reason and not self._focus_may_move and self.win32.focus() != self._expected_focus:
+            reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
+        if reason:
+            raise RuntimeError(f"{number} 手目の前: {reason}")
+        self._do(window, action)
+        # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
+        self._focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
+        self._expected_focus = self.win32.focus()
+
+    def _capture(self, dialog: int, number: int) -> str | None:
+        """確定の前の画面の写しを、この PC の中（image_dir）だけに保存する。保存できなければ None。
+
+        製品では顧問先の科目名が写るので、リポジトリ・報告・Claude には送らない。"""
+        if not dialog or self.image_dir is None:
+            return None
+        try:
+            from pywinauto import Desktop
+
+            self.image_dir.mkdir(parents=True, exist_ok=True)
+            path = self.image_dir / f"確定前_{time.strftime('%Y%m%d-%H%M%S')}_{number:03d}.png"
+            Desktop(backend="win32").window(handle=dialog).capture_as_image().save(path)
+            return str(path)
+        except Exception:  # noqa: BLE001 - 写しが撮れなくても、人が画面を直接見れば確かめられる
+            return None
+
+    def _cancel(self, dialog_title: str) -> None:
+        """目視で「違う」となったとき、保存せずに画面を閉じる。
+
+        キャンセルのボタンを名前で読める画面（補助追加など）だけ、自動で押す。名前の読めない画面（科目追加）では
+        どのボタンも押さず、人に「キャンセル」を押してもらい、閉じたことを確かめる（全体レビュー 2026-12-06:
+        位置で選ぶと、並びが違う版では確定を押してしまうため）。"""
+        handle, items, rect = self._dialog_buttons(dialog_title)
+        target = pick_dialog_button(items, "キャンセル", rect)
+        if isinstance(target, str):
+            print(
+                f"画面「{dialog_title}」の「キャンセル」ボタンを、手で押して閉じてください（Enter・確定は押さないでください）。"
+                "閉じるまで待ちます。"
+            )
+            if not self._wait(lambda: not self.win32.is_window(handle), 300):
+                raise RuntimeError(f"画面「{dialog_title}」が閉じられていません。その画面の「キャンセル」を押して閉じてください。止めます。")
+            return
+        self.win32.set_foreground(handle)
+        self.pause(0.3)
+        if self.win32.foreground() != handle:
+            raise RuntimeError(f"画面「{dialog_title}」が前面にならないので、キャンセルを押さずに止めます。その画面の「キャンセル」を押して閉じてください。")
+        self._click(handle, target)
+        if not self._wait(lambda: not self.win32.is_window(handle), 3):
+            raise RuntimeError(f"キャンセルを押しましたが、画面「{dialog_title}」が閉じません。その画面の「キャンセル」を押して閉じてください。")
+
+    def _dialog_buttons(self, dialog_title: str):
+        """主な窓が持つその画面（1つだけ）の handle と、子孫の (名前, 位置) と、画面の位置。"""
+        from pywinauto import Desktop
+
+        dialogs = [
+            candidate
+            for candidate in Desktop(backend="win32").windows(title_re=f".*{dialog_title}.*", visible_only=True)
+            if self.win32.root_owner(candidate.handle) == self._main_handle
+        ]
+        if len(dialogs) != 1:
+            raise RuntimeError(f"画面「{dialog_title}」が1つに決まりません（{len(dialogs)} 個）。何も押さずに止めます。その画面があれば「キャンセル」を押して閉じてください。")
+        spec = Desktop(backend="uia").window(handle=dialogs[0].handle)
+        return dialogs[0].handle, [(item.window_text(), item.rectangle()) for item in spec.descendants()], spec.rectangle()
+
+    def _click(self, handle: int, target) -> None:
+        from pywinauto import Desktop
+
+        spec = Desktop(backend="uia").window(handle=handle)
+        [item for item in spec.descendants() if item.rectangle() == target][0].click_input()
 
     def _focus_inside(self, dialog: int) -> bool:
         focus = self.win32.focus()

@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     auto.add_argument("--before", type=Path, required=True)
     auto.add_argument("--company", required=True, help="JDL のウィンドウの見出しに出る会社コード（例: 0002）")
     auto.add_argument("--run", action="store_true", help="本当に JDL を操作する（Windows・pywinauto が必要）")
-    auto.add_argument("--step", action="store_true", help="1手ずつ確認してから操作する")
+    auto.add_argument("--step", action="store_true", help="人が確認しながら操作する（1件ごとに1回、確定・実行の直前に画面を見てもう1回）")
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -155,7 +155,7 @@ def _autoinput(args, accounts, subs, before) -> int:
         print("内容の表示だけです（JDL は操作していません）。動かすときは --run --step を付けてください。")
         return 0
     if not args.step:
-        print("試作のあいだは --run と一緒に --step を付けてください（1手ずつ確認します）。JDL は操作していません。", file=sys.stderr)
+        print("試作のあいだは --run と一緒に --step を付けてください（1件ごとと、確定・実行の直前に確認します）。JDL は操作していません。", file=sys.stderr)
         return 1
     # 二重登録を防ぐ: 同じ予定表と同じ追加前 PDF の組では、一度しか動かさない
     run_key = hashlib.sha256(args.plan.read_bytes()).hexdigest() + ":" + hashlib.sha256(args.before.read_bytes()).hexdigest()
@@ -181,10 +181,10 @@ def _autoinput(args, accounts, subs, before) -> int:
     print("入力中は、ほかの人もこの会社の科目設定を触らないでください。")
 
     def ask(prompt: str) -> bool:
-        return input(f"{prompt}\n  Enter で実行、q で止める: ").strip().lower() != "q"
+        return input(f"{prompt}\n  Enter で進める、q で止める: ").strip().lower() != "q"
 
     try:
-        done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True, on_started=started)
+        done = JdlUiDriver(confirm=ask, image_dir=args.plan.parent / "確定前の画面").run(plan, step=args.step, evidence_only=True, on_started=started)
     except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
         if run_key in log:
             log[run_key].update(status=f"stopped: {error}")
