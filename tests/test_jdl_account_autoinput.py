@@ -195,6 +195,51 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertNotIn("press_dialog_button", [a.kind for a in done])
         self.assertEqual(["科目追加"], driver.cancelled)
 
+    def test_decline_on_account_add_presses_no_button_and_waits_for_person(self) -> None:
+        """科目追加（ボタンの名前が読めない）で q: どのボタンも押さず、人がキャンセルで閉じるのを待つ。"""
+        from collections import namedtuple
+
+        R = namedtuple("R", "left top right bottom")
+        win32 = FakeWin32()
+        closed = {"now": False}
+        win32.is_window = lambda _hwnd: not closed["now"]  # type: ignore[method-assign]
+        driver = JdlUiDriver(win32=win32)
+        driver.pause = lambda _s: None
+        clicks: list = []
+        driver._click = lambda handle, target: clicks.append(target)  # type: ignore[method-assign]
+        unnamed = [("ＪＤＬボタン", R(1146, 846, 1290, 891)), ("ＪＤＬボタン", R(1302, 846, 1446, 891))]
+        driver._dialog_buttons = lambda _t: (300, unnamed, R(761, 216, 1469, 927))  # type: ignore[method-assign]
+
+        def wait(condition, _seconds):
+            closed["now"] = True  # 人がキャンセルを押して閉じた
+            return condition()
+
+        driver._wait = wait  # type: ignore[method-assign]
+        driver._cancel("科目追加")
+        self.assertEqual([], clicks)
+        # 閉じられなければ止める（ボタンは押さない）
+        driver._wait = lambda condition, _seconds: condition()  # type: ignore[method-assign]
+        closed["now"] = False
+        with self.assertRaisesRegex(RuntimeError, "閉じられていません"):
+            driver._cancel("科目追加")
+        self.assertEqual([], clicks)
+
+    def test_decline_on_named_dialog_presses_the_named_cancel(self) -> None:
+        from collections import namedtuple
+
+        R = namedtuple("R", "left top right bottom")
+        win32 = FakeWin32(foreground=300)
+        win32.is_window = lambda _hwnd: not clicks  # type: ignore[method-assign]
+        driver = JdlUiDriver(win32=win32)
+        driver.pause = lambda _s: None
+        clicks: list = []
+        cancel = R(1302, 846, 1446, 891)
+        driver._click = lambda handle, target: clicks.append(target)  # type: ignore[method-assign]
+        driver._dialog_buttons = lambda _t: (300, [("実行(改行)", R(1146, 846, 1290, 891)), ("キャンセル", cancel)], R(761, 216, 1469, 927))  # type: ignore[method-assign]
+        driver._wait = lambda condition, _seconds: condition()  # type: ignore[method-assign]
+        driver._cancel("補助追加")
+        self.assertEqual([cancel], clicks)
+
     def test_subaccount_execute_also_gets_a_look_before(self) -> None:
         done: list = []
         prompts: list = []
@@ -281,9 +326,9 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         named = [("確定(改行)", ok), ("キャンセル", cancel)]
         self.assertEqual(ok, pick_dialog_button(named, "確定", dialog))
         self.assertEqual(ok, pick_dialog_button([("実行(改行)", ok), ("キャンセル", cancel)], "実行", dialog))
-        # キャンセル（目視で「違う」のとき）: 名前があればそれ、科目追加の名前のない2つなら右
+        # キャンセル（目視で「違う」のとき）: 名前で読めるときだけ。名前のない2つでは位置で決めない
         self.assertEqual(cancel, pick_dialog_button(named, "キャンセル", dialog))
-        self.assertEqual(cancel, pick_dialog_button(unnamed, "キャンセル", dialog))
+        self.assertIsInstance(pick_dialog_button(unnamed, "キャンセル", dialog), str)
         # 実行は名前で見つからなければ止める（位置では決めない）
         self.assertIsInstance(pick_dialog_button(unnamed, "実行", dialog), str)
         # 3つ・高さ違い・上の方にあると止める

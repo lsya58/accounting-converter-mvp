@@ -315,7 +315,8 @@ def pick_dialog_button(items, prefix: str, dialog_rect):
         return next(iter(named.values()))
     if len(named) > 1:
         return f"ボタン「{prefix}」が {len(named)} 個あります"
-    if prefix not in ("確定", "キャンセル"):
+    if prefix != "確定":
+        # キャンセルは位置で決めない（並びが違えば確定を押してしまう。人が「違う」と言った件を保存することになる）
         return f"ボタン「{prefix}」が見つかりません"
     unnamed = {(rect.left, rect.top, rect.right, rect.bottom): rect for text, rect in items if text == JDL_UNNAMED_BUTTON}
     if len(unnamed) != 2:
@@ -324,7 +325,7 @@ def pick_dialog_button(items, prefix: str, dialog_rect):
     height = dialog_rect.bottom - dialog_rect.top
     if abs(left.top - right.top) > 3 or left.top < dialog_rect.top + height * 0.75 or left.right > right.left:
         return "名前のないボタン2つの並びが想定（下の方に横に2つ）と違います"
-    return right if prefix == "キャンセル" else left
+    return left
 
 
 def _item_groups(actions):
@@ -487,7 +488,31 @@ class JdlUiDriver:
             return None
 
     def _cancel(self, dialog_title: str) -> None:
-        """目視で「違う」となったとき、保存しないボタン（キャンセル）で画面を閉じる。決められなければ押さずに止める。"""
+        """目視で「違う」となったとき、保存せずに画面を閉じる。
+
+        キャンセルのボタンを名前で読める画面（補助追加など）だけ、自動で押す。名前の読めない画面（科目追加）では
+        どのボタンも押さず、人に「キャンセル」を押してもらい、閉じたことを確かめる（全体レビュー 2026-12-06:
+        位置で選ぶと、並びが違う版では確定を押してしまうため）。"""
+        handle, items, rect = self._dialog_buttons(dialog_title)
+        target = pick_dialog_button(items, "キャンセル", rect)
+        if isinstance(target, str):
+            print(
+                f"画面「{dialog_title}」の「キャンセル」ボタンを、手で押して閉じてください（Enter・確定は押さないでください）。"
+                "閉じるまで待ちます。"
+            )
+            if not self._wait(lambda: not self.win32.is_window(handle), 300):
+                raise RuntimeError(f"画面「{dialog_title}」が閉じられていません。その画面の「キャンセル」を押して閉じてください。止めます。")
+            return
+        self.win32.set_foreground(handle)
+        self.pause(0.3)
+        if self.win32.foreground() != handle:
+            raise RuntimeError(f"画面「{dialog_title}」が前面にならないので、キャンセルを押さずに止めます。その画面の「キャンセル」を押して閉じてください。")
+        self._click(handle, target)
+        if not self._wait(lambda: not self.win32.is_window(handle), 3):
+            raise RuntimeError(f"キャンセルを押しましたが、画面「{dialog_title}」が閉じません。その画面の「キャンセル」を押して閉じてください。")
+
+    def _dialog_buttons(self, dialog_title: str):
+        """主な窓が持つその画面（1つだけ）の handle と、子孫の (名前, 位置) と、画面の位置。"""
         from pywinauto import Desktop
 
         dialogs = [
@@ -496,17 +521,15 @@ class JdlUiDriver:
             if self.win32.root_owner(candidate.handle) == self._main_handle
         ]
         if len(dialogs) != 1:
-            raise RuntimeError(f"画面「{dialog_title}」が1つに決まらないので、キャンセルを押せません。")
-        self.win32.set_foreground(dialogs[0].handle)
-        self.pause(0.3)
+            raise RuntimeError(f"画面「{dialog_title}」が1つに決まりません（{len(dialogs)} 個）。何も押さずに止めます。その画面があれば「キャンセル」を押して閉じてください。")
         spec = Desktop(backend="uia").window(handle=dialogs[0].handle)
-        target = pick_dialog_button([(item.window_text(), item.rectangle()) for item in spec.descendants()], "キャンセル", spec.rectangle())
-        if isinstance(target, str) or self.win32.foreground() != dialogs[0].handle:
-            reason = target if isinstance(target, str) else "画面が前面になりません"
-            raise RuntimeError(f"画面「{dialog_title}」のキャンセルを押せません（{reason}）。何も押さずに止めます。")
+        return dialogs[0].handle, [(item.window_text(), item.rectangle()) for item in spec.descendants()], spec.rectangle()
+
+    def _click(self, handle: int, target) -> None:
+        from pywinauto import Desktop
+
+        spec = Desktop(backend="uia").window(handle=handle)
         [item for item in spec.descendants() if item.rectangle() == target][0].click_input()
-        if not self._wait(lambda: not self.win32.is_window(dialogs[0].handle), 3):
-            raise RuntimeError(f"キャンセルを押しましたが、画面「{dialog_title}」が閉じません。")
 
     def _focus_inside(self, dialog: int) -> bool:
         focus = self.win32.focus()
