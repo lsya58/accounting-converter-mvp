@@ -199,10 +199,11 @@ def _autoinput(args, accounts, subs, before) -> int:
         return answer
 
     try:
-        done = JdlUiDriver(confirm=ask, confirm_save=ask_save, image_dir=args.plan.parent / "確定前の画面").run(plan, step=args.step, evidence_only=True, on_started=started)
+        driver = JdlUiDriver(confirm=ask, confirm_save=ask_save, image_dir=args.plan.parent / "確定前の画面")
+        done = driver.run(plan, step=args.step, evidence_only=True, on_started=started)
     except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
         if run_key in log:
-            log[run_key].update(status=f"stopped: {error}")
+            log[run_key].update(status=f"stopped: {error}", done=getattr(locals().get("driver"), "done", 0))
             log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
         print(DONE_BANNER)
         print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)

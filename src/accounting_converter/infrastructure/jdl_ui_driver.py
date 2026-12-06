@@ -483,6 +483,9 @@ class JdlUiDriver:
         reason = foreground_problem(self.win32, self._main_handle, self._main_pid)
         if reason:
             raise RuntimeError(f"{number} 手目の確認の前: {reason}")
+        # 前の件の確定・実行で閉じた画面を、戻す先として覚えたままにしない（2026-12-06 4回目: 2件目の頭で止まった）
+        if self._expected_front and not self.win32.is_window(self._expected_front):
+            self._expected_front = 0
         jdl_front = self._expected_front or self.win32.foreground()
         if getattr(self, "_terminal", 0):
             self.win32.set_foreground(self._terminal)
@@ -516,6 +519,7 @@ class JdlUiDriver:
         if reason:
             raise RuntimeError(f"{number} 手目の前: {reason}")
         self._do(window, action)
+        self.done = number  # 止まったときの記録に使う（実行した手の数）
         # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
         self._focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
         self._expected_focus = self.win32.focus()

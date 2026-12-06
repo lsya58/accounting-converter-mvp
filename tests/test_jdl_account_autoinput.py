@@ -484,6 +484,45 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertIn("黒い窓をクリックしてから", prompts[0])
 
+    def test_second_item_does_not_restore_to_the_closed_dialog(self) -> None:
+        """2026-12-06 4回目: 1件目の確定で閉じた画面を戻す先にしたまま、2件目の確認のあと前面が端末のままで止まった。"""
+        TERMINAL, DIALOGS = 999, iter([201, 202, 203, 204])
+        alive: set = set()
+
+        class Win(FakeWin32):
+            def __init__(self):
+                super().__init__(foreground=TERMINAL, owner=MAIN)
+
+            def process_id(self, hwnd):
+                return 55 if hwnd == TERMINAL else PID
+
+            def set_foreground(self, hwnd):
+                if hwnd == TERMINAL or hwnd == MAIN or hwnd in alive:
+                    self._foreground = hwnd
+
+            def is_window(self, hwnd):
+                return hwnd in alive or hwnd in (MAIN, TERMINAL)
+
+        win32 = Win()
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+
+        def do(_window, action):
+            done.append(action)
+            if action.kind == "expect_dialog":
+                handle = next(DIALOGS)
+                alive.add(handle)
+                win32._foreground = handle
+                driver._expected_front = handle
+            elif action.kind == "press_dialog_button" or (action.kind == "key" and action.value == "ENTER" and len([a for a in done if a.kind == "key" and a.value == "ENTER"]) % 2 == 0):
+                alive.discard(driver._expected_front)  # 画面が閉じる
+                win32._foreground = MAIN
+
+        driver._do = do  # type: ignore[method-assign]
+        plan = auto.build_actions([REQUEST, reg.AccountRequest("8461", "外注費", "テスト外注")], [], BEFORE, "0002")
+        self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+        self.assertEqual(len(plan.actions), driver.done)
+
     def test_pick_dialog_button(self) -> None:
         from collections import namedtuple
 
