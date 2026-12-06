@@ -398,9 +398,14 @@ class JdlUiDriver:
         """
         if not step:
             raise RuntimeError("試作のあいだは人が確認しながら動かす（--step）ときだけ動かします。")
+        # 始めた時に前面にある窓（確認を打つ端末）を覚えておき、確認のたびに前に出す。
+        # 2026-12-06 G2: 確認を待つあいだ端末が JDL の後ろに隠れ、人が JDL の画面で Enter を押しかけた（JDL の中で欄が進む・補助は登録される）
+        self._terminal = self.win32.foreground()
         window = self._window()
         main_handle, main_pid = window.handle, window.process_id()
         self._main_handle, self._main_pid = main_handle, main_pid
+        if self._terminal and self.win32.process_id(self._terminal) == main_pid:
+            self._terminal = 0  # JDL の窓は端末ではない
         self._plan, self._evidence_only, self._run_window = plan, evidence_only, window
         reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
         if reason:
@@ -437,6 +442,7 @@ class JdlUiDriver:
             question = (
                 f"{number + 1}. {save.describe()}\n"
                 f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
+                "  JDL の画面ではキーを押さないでください（補助追加は Enter でそのまま登録されます）。答えはこの黒い窓で。\n"
                 "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
             )
             if not self._ask(number + 1, question, save=True):
@@ -453,6 +459,11 @@ class JdlUiDriver:
         if reason:
             raise RuntimeError(f"{number} 手目の確認の前: {reason}")
         jdl_front = self._expected_front or self.win32.foreground()
+        if getattr(self, "_terminal", 0):
+            self.win32.set_foreground(self._terminal)
+            self.pause(0.2)
+        if not getattr(self, "_terminal", 0) or self.win32.foreground() != self._terminal:
+            prompt = "（この黒い窓をクリックしてから答えてください。JDL の画面では Enter を押さないでください）\n" + prompt
         if not (self.confirm_save if save else self.confirm)(prompt):
             return False
         self.win32.set_foreground(jdl_front)
