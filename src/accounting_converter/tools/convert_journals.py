@@ -151,7 +151,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
     parser.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS, help="JDL の会社の消費税の端数処理（変換先が JDL のとき）")
     parser.add_argument("--jdl-company", choices=jc.JDL_COMPANIES,
-                        help="JDL の会社の経理方式・課税方式（変換先が JDL のとき。いまは税抜経理・原則課税だけ書き出せる）")
+                        help="JDL の会社の経理方式・課税方式（変換先が JDL のとき。いまは原則課税の会社だけ書き出せる）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
     parser.add_argument("--drop-freee-reference-number", action="store_true",
                         help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
