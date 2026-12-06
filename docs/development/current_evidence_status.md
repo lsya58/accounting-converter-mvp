@@ -1,7 +1,7 @@
 # Current Evidence Status
 
-最終更新: 2026-12-05（MF FY2027-05 実機往復 PASS、`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`。FULL 482 REAL E2E COMPLETE）
-前回: 2026-12-05（freee E5C（C1・C2）の観測を解析器に安全側で登録（外税・輸出売上・共対/非対・3行以上の一部）。正式READYは0のまま。会社A・MFの件数の変更なし）、その前: 2026-12-05（摘要末尾空白の会社単位の許容経路を追加。許容判断は未記録で、件数・判定の変更なし）、その前: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録。会社A・MFの件数の変更なし）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
+最終更新: 2026-12-06（全体レビュー: Route status の古い行を今の状態にそろえ、「JDL の会社設定 × 経路」表を追加。判定・件数の変更なし）
+前回: 2026-12-05（MF FY2027-05 実機往復 PASS、`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`。FULL 482 REAL E2E COMPLETE）、その前: 2026-12-05（freee E5C（C1・C2）の観測を解析器に安全側で登録（外税・輸出売上・共対/非対・3行以上の一部）。正式READYは0のまま。会社A・MFの件数の変更なし）、その前: 2026-12-05（摘要末尾空白の会社単位の許容経路を追加。許容判断は未記録で、件数・判定の変更なし）、その前: 2026-11-22（freee E5B第2回 2B のEvidence IDを追加し、2A・2B を解析器に登録。会社A・MFの件数の変更なし）、その前: 2026-11-22（freee E5B第2回 2A のEvidence IDを追加）、その前: 2026-11-22（freee E5B第1回のEvidence IDを追加）、その前: 2026-11-22（正本の分担を明記。件数の変更なし）、その前: 2026-11-11（会社Aの正式READY 2,479／BLOCK 35 を「弥生 会社A Pilot」節に追記。commit `b0ea842`）、その前: 2026-11-10（弥生 会社A Pilot-1／Pilot-2 を追記）
 
 **Evidenceの有無・判定の正本です。** 実機操作の履歴の正本は [JDL実機検証履歴](jdl_real_evidence_log.md)。**弥生 会社Aの現在値**（元仕訳・正式READY・BLOCK・税理士承認・移行全体の状態）の正本は [PROJECT_STATUS.md](PROJECT_STATUS.md) §1 だけで、この文書の会社Aの件数は記録日付きの履歴です。MF→JDL（482件）の状態はこの文書の下表が正本です。README・製品文書・AGENTS.md はここへリンクし、件数を独自に持ちません。過去の実機操作は [JDL実機検証履歴](jdl_real_evidence_log.md)、調査時点の資料は `docs/research/` と各文書の履歴節に残します。矛盾する場合はこの文書とEvidence原本を優先します。
 
@@ -150,9 +150,25 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 |---|---|---|
 | JDL→JDL | `VERIFIED_BY_REAL_IMPORT`, frozen | 1,158 journals / 1,271 rows。実Import PASS。会計判断reviewとbatch re-export strict comparisonは未完了 |
 | MF→JDL READY batch | `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT` | 13 journals / 14 rows、P01-P07、unexpected diff 0、silent loss 0 |
-| MF→JDL 482 dataset | 上の Canonical current state を参照 | FY2026-05 real round-trip VERIFIED、FY2027-05 PENDING |
-| freee→JDL | `DIAGNOSE_ONLY`（正式READY 0、JDL出力無効） | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。2026-12-05: 消費税の行は「本体の行に戻す」と決定（Reo）、`tools/convert_journals.py --from freee --to jdl` の経路と `check-jdl` を追加。2026-12-06: その出力（架空3仕訳）を JDL 0002 に取り込み再Exportが一致（`EVID-FREEE-JDL-TARGET-IMPORT-20261206-T2-001`）→ 変換ツールでは**試行版**。診断（freee_diagnosis）の正式READYは0のまま。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
+| MF→JDL 482 dataset | 上の Canonical current state を参照 | **FULL 482 REAL E2E COMPLETE**（FY2026-05・FY2027-05 とも real round-trip VERIFIED） |
+| freee→JDL | 変換ツール（`tools/convert_journals.py`・変換画面）では**試行版**として JDL 出力あり。診断（freee_diagnosis）の正式READYは 0、実データの往復は未実施 | freee側の実出力を観測しただけ（E4・E5B第1回・第2回 2A/2B・E5C。E5Cは安全側で登録し、税区分ごとの消費税の行・控除行のある取引は引き続き停止）。税抜経理の仮払・仮受消費税の行は特定しても停止（JDLでの表し方は未決定）。JDL実機の往復なし。2026-12-05: 消費税の行は「本体の行に戻す」と決定（Reo）、`tools/convert_journals.py --from freee --to jdl` の経路と `check-jdl` を追加。2026-12-06: その出力（架空3仕訳）を JDL 0002 に取り込み再Exportが一致（`EVID-FREEE-JDL-TARGET-IMPORT-20261206-T2-001`）→ 変換ツールでは**試行版**。診断（freee_diagnosis）の正式READYは0のまま。詳細は [docs/research/freee_journal_csv_public_spec.md](../research/freee_journal_csv_public_spec.md) §5・§8〜§10・§12〜§13 |
 | 弥生→JDL | 会社B（インポート形式）は `VERIFIED_BY_REAL_IMPORT_AND_REEXPORT`。会社A（仕訳日記帳 汎用形式）のformal routeは未検証 | 会社B 80仕訳の全件往復 PASS。会社Aは合成target 3D3C/4D4Cのみ実機往復PASS、Human mappingとsource→formal E2Eは未完了。上の弥生の節を参照 |
+
+### JDL の会社設定 × 経路（2026-12-06 時点のコード）
+
+JDL へ書き出す経路は2つあり、書き出しのコードも別です（MF→JDL は移行の画面 `adapters/output/jdl/preflight.py`・`application/moneyforward_profile_setup.py`、freee・JDL・弥生→JDL は変換画面 `adapters/output/jdl/journal_import.py`）。書ける JDL の会社の設定がそろっていないので、ここに並べます。どちらかを変えたらこの表も直してください。
+
+| JDL の会社の設定 | 実機で確かめた会社 | MF→JDL（移行の画面） | freee・JDL・弥生→JDL（変換画面） |
+|---|---|---|---|
+| 税抜・原則・一括比例配分 | 0002、実データの会社 | 書ける（482件の実データ往復） | 書ける |
+| 税抜・原則・全額控除 | なし | 書けない | 書ける（一括比例と同じ課区で書く。実機未確認） |
+| 税抜・原則・個別対応 | 0007 | **書けない** | 書ける（PR 65。用途区分は元の税区分のまま運ぶことを人が確認） |
+| 税込・原則・個別対応 | 0003 | 書ける | 書ける（PR 65。仕非売・仕共通は 10% だけ。用途区分は人が確認） |
+| 税込・原則・一括比例配分／全額控除 | なし | **書けない** | 書ける（0003 の結果から見込み。実機未確認） |
+| 税抜・簡易 | 0004 | **書けない** | 書ける（売上は主たる事業区分の売N種） |
+| 税込・簡易 | 0008 | 書ける（売上は主たる事業区分の売N種） | 書ける（同じ。0008 の消費税集計表は未確認） |
+
+太字は、同じ JDL の会社なのに経路によって書ける・書けないが逆になっているところです（2026-12-06 全体レビュー。個別対応の行は PR 65 のマージ後の状態）。
 
 ## Key Evidence IDs
 
