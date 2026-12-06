@@ -60,6 +60,7 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         first_number=getattr(args, "first_number", 1),
         yayoi_accounting=args.yayoi_accounting,
         jdl_rounding=args.jdl_rounding,
+        jdl_company=getattr(args, "jdl_company", None),
         probe=getattr(args, "probe_unverified_target", False),
         format_fixes=frozenset(
             fix for fix, flag in ((ff.FIX_NEWLINES, "fix_description_newlines"),
@@ -125,7 +126,8 @@ def _quick_check(args: argparse.Namespace) -> int:
         source=args.source_vendor, target=args.target, source_path=args.source,
         target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
         jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
-        jdl_rounding=args.jdl_rounding, drop_freee_reference=args.drop_freee_reference_number,
+        jdl_rounding=args.jdl_rounding, jdl_company=args.jdl_company,
+        drop_freee_reference=args.drop_freee_reference_number,
     )
     print(cc.check(request).render(), end="")
     return 0
@@ -148,6 +150,8 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS, help="JDL の会社の仕入税額控除の方式")
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
     parser.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS, help="JDL の会社の消費税の端数処理（変換先が JDL のとき）")
+    parser.add_argument("--jdl-company", choices=jc.JDL_COMPANIES,
+                        help="JDL の会社の経理方式・課税方式（変換先が JDL のとき。いまは税抜経理・原則課税だけ書き出せる）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
     parser.add_argument("--drop-freee-reference-number", action="store_true",
                         help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
@@ -168,6 +172,7 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--jdl-tax-method", choices=jc.JDL_TAX_METHODS)
     quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
     quick.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS)
+    quick.add_argument("--jdl-company", choices=jc.JDL_COMPANIES)
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
     quick.add_argument("--drop-freee-reference-number", action="store_true")
     quick.set_defaults(func=_quick_check)

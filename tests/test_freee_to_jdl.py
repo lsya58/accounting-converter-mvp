@@ -41,7 +41,7 @@ class FreeeToJdlCase(ToolCase):
     def run_convert(self, source, *extra):
         accounts = self.accounts(*JDL_ACCOUNTS)
         common = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
-                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て")
+                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て", "--jdl-company", "税抜経理・原則課税")
         sheet = self.dir / "sheet.csv"
         code, out, err = self.run_tool("sheet", *common, "--out", str(sheet))
         self.assertEqual(0, code, out + err)
@@ -209,7 +209,7 @@ class FreeeToJdlEvidenceTest(ToolCase):
         code, out_text, err = self.run_tool(
             "convert", "--from", "freee", "--to", "jdl", str(EVIDENCE / "freee_source_synthetic.csv"),
             "--target-accounts", str(EVIDENCE / "jdl_accounts_0002_min.txt"), "--jdl-tax-method", "一括比例配分",
-            "--jdl-rounding", "切捨て", "--sheet", str(EVIDENCE / "freee_to_jdl_sheet_0002.csv"), "--out", str(out))
+            "--jdl-rounding", "切捨て", "--jdl-company", "税抜経理・原則課税", "--sheet", str(EVIDENCE / "freee_to_jdl_sheet_0002.csv"), "--out", str(out))
         self.assertEqual(0, code, out_text + err)
         self.assertEqual((EVIDENCE / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
 
@@ -301,7 +301,7 @@ class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
         accounts = self.accounts("1111 現金", "1311 普通預金", "6121 売上高", "8661 事務用品費", "8521 会議費",
                                  "8631 租税公課", "9111 受取利息", "1551 売掛金")
         common = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
-                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て")
+                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て", "--jdl-company", "税抜経理・原則課税")
         sheet = self.dir / "sheet.csv"
         code, out, err = self.run_tool("sheet", *common, "--out", str(sheet))
         self.assertNotEqual(0, code, out + err)  # 管理番号を外すと選ばないと、シートも作らない
@@ -368,7 +368,7 @@ class JdlSubaccountRealImportTest(FreeeToJdlCase):
         code, report, err = self.run_tool(
             "convert", "--from", "freee", "--to", "jdl", str(EVIDENCE / "freee_source_synthetic.csv"),
             "--target-accounts", str(SUB_EVIDENCE / "acc_sub.txt"), "--jdl-tax-method", "一括比例配分",
-            "--jdl-rounding", "切捨て", "--sheet", str(SUB_EVIDENCE / "sheet_sub.csv"), "--out", str(out))
+            "--jdl-rounding", "切捨て", "--jdl-company", "税抜経理・原則課税", "--sheet", str(SUB_EVIDENCE / "sheet_sub.csv"), "--out", str(out))
         self.assertEqual(0, code, report + err)
         self.assertEqual((SUB_EVIDENCE / "jdl_import_sub_probe.csv").read_bytes(), out.read_bytes())
         sent = self.dir / "sent.csv"  # 0002 の 11-21 には T2 の3仕訳も入っている
@@ -460,3 +460,26 @@ class JdlExportSalesTest(FreeeToJdlCase):
             "--reexport", str(EXPORT_EVIDENCE / "reexport_20261122.csv"))
         self.assertEqual(0, code, report + err)
         self.assertIn("一致", report)
+
+
+class JdlCompanyKindTest(FreeeToJdlCase):
+    """税込経理・簡易課税の会社には、JDL がファイル全体を拒否する書き方になるので最初から止める
+    （0003・0004・0008 の実機、tests/evidence/jdl_taxincl_multigroup・jdl_taxincl_simplified）."""
+
+    def test_only_tax_exclusive_principle_company_is_written(self):
+        source = self.source(sale())
+        accounts = self.accounts(*JDL_ACCOUNTS)
+        base = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
+                "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て")
+        sheet = self.dir / "sheet.csv"
+        code, out, err = self.run_tool("sheet", *base, "--out", str(sheet))
+        self.assertEqual(0, code, out + err)
+        filled = self.fill(sheet, FREEE_TO_JDL)
+        for company in ("税込経理・原則課税", "簡易課税", None):
+            with self.subTest(company=company):
+                out_path = self.dir / "jdl.csv"
+                extra = ("--jdl-company", company) if company else ()
+                code, report, err = self.run_tool("convert", *base, *extra, "--sheet", str(filled), "--out", str(out_path))
+                self.assertNotEqual(0, code)
+                self.assertFalse(out_path.exists())
+                self.assertIn("まだ対応していません" if company else "経理方式・課税方式", report + err)

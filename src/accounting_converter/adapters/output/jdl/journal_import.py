@@ -43,6 +43,11 @@ from accounting_converter.profiles.jdl_official import (
 COLUMN_COUNT = 30
 ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
 OBSERVED_ROUNDINGS = ("切捨て",)
+# 書き出し先の JDL の会社の経理方式・課税方式。この書き出しが実機で確かめたのは 0002（税抜経理・原則課税）だけ。
+# 税込経理の会社は税入力方法が空欄・消費税0、簡易課税の会社は売上の課区が売一種〜売六種でないとファイル全体を
+# 拒否する（0003・0004・0008 の実機、tests/evidence/jdl_taxincl_multigroup・jdl_taxincl_simplified）。
+JDL_COMPANIES = ("税抜経理・原則課税", "税込経理・原則課税", "簡易課税")
+WRITABLE_COMPANIES = ("税抜経理・原則課税",)
 
 
 def description_problem(text: str) -> str | None:

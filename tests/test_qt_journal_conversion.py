@@ -147,6 +147,7 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertFalse(d.convert_button.isEnabled())  # JDL の端数処理が未選択
         self.assertIn("JDL の端数処理", d.hint.text())
         self.select(d.jdl_rounding_combo, "切捨て")
+        self.select(d.jdl_company_combo, "税抜経理・原則課税")
         out = self.dir / "jdl_import.csv"
         self.opens, self.saves = [evidence / "freee_to_jdl_sheet_0002.csv"], [out]
         self.click(d.convert_button)

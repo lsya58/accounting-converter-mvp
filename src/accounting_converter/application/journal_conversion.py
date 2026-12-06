@@ -39,6 +39,7 @@ YAYOI_ACCOUNTINGS = yif.ACCEPTED_ACCOUNTING
 JDL_TAX_METHODS = ACCEPTED_TAX_METHODS
 MF_ROUNDINGS = mfi.OBSERVED_ROUNDINGS
 JDL_ROUNDINGS = jdi.OBSERVED_ROUNDINGS
+JDL_COMPANIES = jdi.JDL_COMPANIES
 IMPORT_SETTINGS = {
     "freee": "freee での取込: 振替伝票 → インポート → 他社会計ソフト仕訳のインポート。"
              "税額の扱いは「全ての金額が内税(税込) ※税額自動計算なし」を選びます。"
@@ -67,6 +68,7 @@ class ConversionRequest:
     first_number: int = 1
     yayoi_accounting: str | None = None
     jdl_rounding: str | None = None
+    jdl_company: str | None = None  # 書き出し先の JDL の会社の経理方式・課税方式（jdi.JDL_COMPANIES。利用者が確かめた値）
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
     # freee の管理番号を外して変換する（変換先に列がない。利用者が選んだときだけ。Reo の判断 2026-12-06）
@@ -211,6 +213,23 @@ def _check(request: ConversionRequest) -> None:
         )
 
 
+def check_jdl_company(request: ConversionRequest) -> None:
+    """変換先が JDL のとき、会社の経理方式・課税方式が書き出せるものか（違えば最初から止める）."""
+    if request.target != "jdl":
+        return
+    if request.jdl_company not in JDL_COMPANIES:
+        raise JournalConversionError(
+            "変換先が JDL のときは、JDL の会社の経理方式・課税方式を確かめて選んでください"
+            f"（{'、'.join(JDL_COMPANIES)}）"
+        )
+    if request.jdl_company not in jdi.WRITABLE_COMPANIES:
+        raise JournalConversionError(
+            f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
+            f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）。この会社には JDL がファイル全体を拒否する書き方になるため、"
+            "最初から止めています"
+        )
+
+
 def load_entries(request: ConversionRequest, dropped: list | None = None) -> list[JournalEntry]:
     _check(request)
     if request.source == "freee":
@@ -348,6 +367,7 @@ def convert(
             "変換先が JDL のときは、JDL の会社の消費税の端数処理を確かめて選んでください"
             f"（確認済み: {'、'.join(JDL_ROUNDINGS)}）"
         )
+    check_jdl_company(request)
     dropped: list[tuple[str, str]] = []
     entries = load_entries(request, dropped)
     label = TARGETS[request.target]
