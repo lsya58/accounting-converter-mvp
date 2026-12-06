@@ -117,6 +117,35 @@ def foreground_problem(win32, main_handle: int, main_pid: int) -> str | None:
     return None
 
 
+JDL_UNNAMED_BUTTON = "ＪＤＬボタン"
+
+
+def pick_dialog_button(items, prefix: str, dialog_rect):
+    """押すボタンの位置（rectangle）を決める。決まらなければ理由（str）を返す。
+
+    items: (名前, rectangle) の一覧（画面の子孫すべて）。
+    1. 名前（空白を除く）が prefix で始まるものがちょうど1つなら、それ（検索・補助追加の画面）。
+    2. 名前で見つからないときは、名前のない「ＪＤＬボタン」がちょうど2つ、同じ高さで画面の下の方に並ぶ場合だけ、
+       左を「確定」とみなす（科目追加の画面。2026-12-06 実機: 左が確定(改行)、右がキャンセル）。
+       もう一方はキャンセルなので、見分けを誤っても保存されない側に倒れる。結果は必ず PDF の照合で確かめる。
+    """
+    named = {(rect.left, rect.top, rect.right, rect.bottom): rect for text, rect in items if text.replace(" ", "").replace("\u3000", "").startswith(prefix)}
+    if len(named) == 1:
+        return next(iter(named.values()))
+    if len(named) > 1:
+        return f"ボタン「{prefix}」が {len(named)} 個あります"
+    if prefix != "確定":
+        return f"ボタン「{prefix}」が見つかりません"
+    unnamed = {(rect.left, rect.top, rect.right, rect.bottom): rect for text, rect in items if text == JDL_UNNAMED_BUTTON}
+    if len(unnamed) != 2:
+        return f"名前のないボタンが {len(unnamed)} 個で、確定ボタンを決められません"
+    left, right = sorted(unnamed.values(), key=lambda rect: rect.left)
+    height = dialog_rect.bottom - dialog_rect.top
+    if abs(left.top - right.top) > 3 or left.top < dialog_rect.top + height * 0.75 or left.right > right.left:
+        return "名前のないボタン2つの並びが想定（下の方に横に2つ）と違います"
+    return left
+
+
 class JdlUiDriver:
     def __init__(
         self,
@@ -200,13 +229,15 @@ class JdlUiDriver:
             if len(dialogs) != 1:
                 raise RuntimeError(f"画面「{dialog_title}」が1つに決まりません（{len(dialogs)} 個）。何もしないで止めます。")
             spec = Desktop(backend="uia").window(handle=dialogs[0].handle)
-            buttons = [
-                button for button in spec.descendants(control_type="Button")
-                if button.window_text().replace(" ", "").startswith(button_prefix)
-            ]
-            if len(buttons) != 1:
-                raise RuntimeError(f"ボタン「{button_prefix}」が1つに決まりません（{len(buttons)} 個）。何もしないで止めます。")
-            buttons[0].click_input()
+            target = pick_dialog_button(
+                [(item.window_text(), item.rectangle()) for item in spec.descendants()],
+                button_prefix,
+                spec.rectangle(),
+            )
+            if isinstance(target, str):
+                raise RuntimeError(f"画面「{dialog_title}」: {target}。何もしないで止めます。")
+            matches = [item for item in spec.descendants() if item.rectangle() == target]
+            matches[0].click_input()
         elif action.kind == "type_text":
             # 入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。
             # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。

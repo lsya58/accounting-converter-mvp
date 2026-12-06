@@ -7,7 +7,7 @@ from accounting_converter.application.jdl_master_observation import (
     JdlObservedSubaccount,
     JdlPrintedAccount,
 )
-from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver, escape_send_keys, foreground_problem
+from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver, escape_send_keys, foreground_problem, pick_dialog_button
 
 BEFORE = JdlMasterObservation(
     accounts=(), departments=(), sources=(),
@@ -185,6 +185,27 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
         plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
         self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+
+    def test_pick_dialog_button(self) -> None:
+        from collections import namedtuple
+
+        R = namedtuple("R", "left top right bottom")
+        dialog = R(761, 216, 1469, 927)
+        ok, cancel = R(1146, 846, 1290, 891), R(1302, 846, 1446, 891)
+        # 科目追加: 名前が読めない2つ → 左が確定
+        unnamed = [("ＪＤＬボタン", cancel), ("ＪＤＬボタン", ok), ("JButton50.OCX内部", ok), ("JButton50.OCX内部", cancel)]
+        self.assertEqual(ok, pick_dialog_button(unnamed, "確定", dialog))
+        # 名前があればそれ（検索・補助追加）
+        named = [("確定(改行)", ok), ("キャンセル", cancel)]
+        self.assertEqual(ok, pick_dialog_button(named, "確定", dialog))
+        self.assertEqual(ok, pick_dialog_button([("実行(改行)", ok), ("キャンセル", cancel)], "実行", dialog))
+        # 実行は名前で見つからなければ止める（位置では決めない）
+        self.assertIsInstance(pick_dialog_button(unnamed, "実行", dialog), str)
+        # 3つ・高さ違い・上の方にあると止める
+        self.assertIsInstance(pick_dialog_button(unnamed + [("ＪＤＬボタン", R(800, 846, 900, 891))], "確定", dialog), str)
+        self.assertIsInstance(pick_dialog_button([("ＪＤＬボタン", ok), ("ＪＤＬボタン", R(1302, 700, 1446, 745))], "確定", dialog), str)
+        self.assertIsInstance(pick_dialog_button([("ＪＤＬボタン", R(1146, 300, 1290, 345)), ("ＪＤＬボタン", R(1302, 300, 1446, 345))], "確定", dialog), str)
+        self.assertIsInstance(pick_dialog_button([("確定A", ok), ("確定B", cancel)], "確定", dialog), str)
 
     def test_foreground_allows_main_window_and_its_dialogs(self) -> None:
         self.assertIsNone(foreground_problem(FakeWin32(), MAIN, PID))
