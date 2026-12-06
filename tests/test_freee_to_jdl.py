@@ -14,7 +14,8 @@ from accounting_converter.adapters.input.freee.journal_csv import NEW_CSV_97_HEA
 from accounting_converter.application.freee_source import FreeeSourceError, load_freee_entries
 from tests.test_convert_journals import ToolCase
 from tests.test_freee_e5b2 import aggregated_purchase, journal, purchase, sale, side, tax_row
-from tests.test_freee_journal_csv import _csv
+from tests.test_freee_e5b import e5b_like_rows
+from tests.test_freee_journal_csv import _csv, _new, _new_side
 
 JDL_ACCOUNTS = ("1111 現金", "6111 売上高", "7311 消耗品費")
 FREEE_TO_JDL = {"合成現金": "1111 現金", "合成売上": "6111 売上高", "合成仕入": "7311 消耗品費"}
@@ -65,14 +66,31 @@ class FreeeSourceTest(FreeeToJdlCase):
         self.assertIn("1 件を変換できません", str(caught.exception))
         self.assertIn("按分しない", str(caught.exception))
 
-    def test_tax_inclusive_export_is_refused(self):
-        rows = [r for r in purchase()]
+    def inclusive(self, *rows):
         path = self.dir / "incl.csv"
-        text = _csv(NEW_CSV_97_HEADER, rows).decode("utf-8").replace("税抜経理", "税込経理")
-        path.write_bytes(text.encode("utf-8"))
+        path.write_bytes(_csv(NEW_CSV_97_HEADER, list(rows)))
+        return path
+
+    def test_tax_inclusive_export_is_read_as_is(self):
+        """税込経理: 消費税の行はなく、課税の行が 税込金額＋税金額＋内税 を1行で持つ（E4・E5B第1回の形）."""
+        entries = load_freee_entries(self.inclusive(*e5b_like_rows()[2:6]))  # 2D2C 売上、軽減8% 仕入・売上
+        lines = {(l.account, l.amount, l.tax_info.tax_amount if l.tax_info else None) for e in entries for l in e.lines}
+        self.assertIn(("合成売上", Decimal("880"), Decimal("80")), lines)
+        self.assertIn(("合成仕入", Decimal("108"), Decimal("8")), lines)
+        self.assertTrue(all(e.is_balanced() for e in entries))
+
+    def test_tax_inclusive_without_tax_amount_stops(self):
+        row = _new("1", "8800000021", 1, 1, "2026-11-04", **_new_side("借方", "合成仕入", "110", "課対仕入10%", "", "10"),
+                   **_new_side("貸方", "合成現金", "110"))
         with self.assertRaises(FreeeSourceError) as caught:
-            load_freee_entries(path)
-        self.assertIn("税抜経理で出力されていない", str(caught.exception))
+            load_freee_entries(self.inclusive(row))
+        self.assertIn("課税の行に税額がない", str(caught.exception))
+
+    def test_mixed_methods_stop_everything(self):
+        rows = [*purchase(), *e5b_like_rows()[4:5]]
+        with self.assertRaises(FreeeSourceError) as caught:
+            load_freee_entries(self.inclusive(*rows))
+        self.assertIn("混ざっています", str(caught.exception))
 
 
 class FreeeToJdlTest(FreeeToJdlCase):
@@ -90,6 +108,21 @@ class FreeeToJdlTest(FreeeToJdlCase):
                 self.assertEqual(1, code, report)
                 self.assertFalse(out.exists())
                 self.assertIn(reason, report)
+
+    def test_tax_inclusive_export_to_jdl(self):
+        rows = [
+            _new("1", "8800000031", 1, 1, "2026-11-21", **{**_new_side("借方", "合成仕入", "550", "課対仕入10%", "50", "10"), "借方備考": "合成"},
+                 **{**_new_side("貸方", "合成現金", "550"), "貸方備考": "合成"}),
+            _new("2", "8800000032", 1, 1, "2026-11-21", **{**_new_side("借方", "合成現金", "1100"), "借方備考": "合成"},
+                 **{**_new_side("貸方", "合成売上", "1100", "課税売上10%", "100", "10"), "貸方備考": "合成"}),
+        ]
+        source = self.dir / "incl.csv"
+        source.write_bytes(_csv(NEW_CSV_97_HEADER, rows))
+        code, report, out = self.run_convert(source)
+        self.assertEqual(0, code, report)
+        body = list(csv.reader(io.StringIO(out.read_bytes().decode("cp932"))))[1:]
+        self.assertEqual(["7311", "", "", "", "", "仕　入", "10%", "内税", "550", "50"], body[0][3:13])
+        self.assertEqual(["売　上", "10%", "外税", "1100", "100"], body[1][18:23])
 
     def test_output_layout(self):
         code, report, out = self.run_convert(self.source(sale(), purchase(), odd_purchase()))
@@ -189,3 +222,48 @@ class FreeeToJdlEvidenceTest(ToolCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REAL_TAXINCL = Path(__file__).parent / "evidence" / "freee_taxincl_source_t1" / "freee_taxincl_970_masked.csv"
+
+
+class FreeeTaxInclusiveRealExportTest(FreeeToJdlCase):
+    """freee 税込経理の事業所から実際に出力した（新）CSV（Shift_JIS）。tests/evidence/freee_taxincl_source_t1."""
+
+    def without_generic_stops(self, drop_account=None):
+        rows = list(csv.reader(io.StringIO(REAL_TAXINCL.read_bytes().decode("cp932"))))
+        header = rows[0]
+        kept = [header]
+        for row in rows[1:]:
+            if drop_account and row[header.index("借方勘定科目")] == drop_account:
+                continue
+            row[header.index("管理番号")] = ""
+            for side in ("借方", "貸方"):
+                row[header.index(side + "決算書表示名")] = row[header.index(side + "勘定科目")]
+            kept.append(row)
+        out = io.StringIO()
+        csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n").writerows(kept)
+        path = self.dir / "variant.csv"
+        path.write_bytes(out.getvalue().encode("cp932"))
+        return path
+
+    def test_real_export_stops_only_for_reasons_shared_with_tax_exclusive(self):
+        with self.assertRaises(FreeeSourceError) as caught:
+            load_freee_entries(REAL_TAXINCL)
+        message = str(caught.exception)
+        self.assertIn("9 件を変換できません", message)
+        self.assertIn("勘定科目の表示名と科目名が違う", message)
+        self.assertNotIn("課税の行に税額がない", message)
+        self.assertNotIn("外税", message)
+
+    def test_tax_inclusive_lines_are_read_with_freee_tax(self):
+        with self.assertRaises(FreeeSourceError) as caught:  # 非課仕入 は入力元の観測値にない
+            load_freee_entries(self.without_generic_stops())
+        self.assertIn("1 件を変換できません", str(caught.exception))
+        entries = load_freee_entries(self.without_generic_stops(drop_account="支払利息"))
+        self.assertEqual(8, len(entries))
+        taxes = {(l.account, l.amount, l.tax_info.tax_amount) for e in entries for l in e.lines
+                 if l.tax_info is not None and l.tax_info.tax_amount}
+        self.assertEqual({("売上高", Decimal("11111"), Decimal("1010")), ("売上高", Decimal("10800"), Decimal("800")),
+                          ("消耗品費", Decimal("3334"), Decimal("303")), ("会議費", Decimal("1234"), Decimal("91")),
+                          ("消耗品費", Decimal("1100"), Decimal("80"))}, taxes)

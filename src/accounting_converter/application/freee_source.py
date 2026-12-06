@@ -1,4 +1,8 @@
-"""freee の仕訳CSV（新CSV・税抜経理）を、ほかの会計ソフト向けの変換に使う入力元として読む.
+"""freee の仕訳CSV（新CSV・税抜経理／税込経理）を、ほかの会計ソフト向けの変換に使う入力元として読む.
+
+税込経理（E4・E5B第1回の実出力、2026-12-05 の税込簡易の事業所の再出力）では、消費税の行はなく、
+課税の行が「税込金額＋税金額＋内税」を1行で持つ。これは下の「本体に戻した」形と同じなので、そのまま使う。
+税金額が空欄の課税の行・外税の行は止める。1つのファイルに税込経理と税抜経理が混ざっていたら全体を止める。
 
 方針（Reo の判断 2026-12-05）: 税抜経理で freee が各仕訳に付ける「仮払・仮受消費税の行」は、
 その税の本体の行に戻す（金額 = 本体＋消費税の行、税額 = 消費税の行の金額、内税）。
@@ -27,6 +31,7 @@ from accounting_converter.application import freee_diagnosis as fd
 from accounting_converter.application.freee_tax_lines import (
     BLOCKER_JDL_UNVERIFIED,
     TAX_EXCLUSIVE,
+    TAX_INCLUSIVE,
     TaxLineStatus,
     classify_tax_lines,
 )
@@ -52,7 +57,7 @@ REASON_TEXTS = {
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_AGGREGATED": "複数の行の消費税が1行にまとめられている（按分しないため止めます）",
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNIDENTIFIED": "消費税の行を特定できない（税区分ごとに複数ある、控除行がある など）",
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNDETERMINABLE": "税込経理か税抜経理か分からない（旧CSV）",
-    "SYSTEM_EVIDENCE:FREEE_TAX_AMOUNT_ABSENT": "課税の行に税額がない（税込経理の freee は税額を出さないため、税抜経理で出力してください）",
+    "SYSTEM_EVIDENCE:FREEE_TAX_AMOUNT_ABSENT": "課税の行に税額がない（税額を自動で計算し直すことはしません）",
     "SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED": "外税の行（まだ確認していない形）",
     "SYSTEM_EVIDENCE:FREEE_VALUE_UNOBSERVED": "まだ確認していない値がある",
     "SYSTEM_EVIDENCE:FREEE_JOURNAL_SHAPE_UNOBSERVED": "まだ確認していない行の並び",
@@ -102,6 +107,16 @@ def merge_tax_line(entry: JournalEntry) -> JournalEntry | None:
     return replace(entry, lines=lines, metadata={**entry.metadata, ROW_ORDER_KEY: rows})
 
 
+def inclusive_lines_ready(entry: JournalEntry) -> bool:
+    """税込経理の仕訳: 消費税の行がなく、課税の行（税金額あり）がすべて内税なら、そのまま使える形."""
+    if entry.metadata.get(TAX_ACCOUNTING_METHOD_KEY) != TAX_INCLUSIVE:
+        return False
+    if classify_tax_lines(entry).status is not TaxLineStatus.NOT_APPLICABLE:
+        return False
+    taxed = [line for line in entry.lines if line.tax_info is not None and line.tax_info.tax_amount not in (None, 0)]
+    return all(line.tax_info.metadata.get("freee_tax_inclusion_raw") == "内税" for line in taxed)
+
+
 def _reason(code: str) -> str:
     return REASON_TEXTS.get(code, code)
 
@@ -119,6 +134,12 @@ def load_freee_entries(path: Path) -> list[JournalEntry]:
             "freee の旧CSV形式には対応していません（税込経理か税抜経理かが分からないため）。"
             "「新しいCSV形式」で出力し直してください。"
         )
+    methods = {e.metadata.get(TAX_ACCOUNTING_METHOD_KEY) for e in parsed.entries}
+    if len(methods) > 1:
+        raise FreeeSourceError(
+            "freee のファイルに税込経理と税抜経理の仕訳が混ざっています。一部だけの変換はしません。"
+            "freee の経理方式を確かめて、出力し直してください。"
+        )
     diagnosis = fd.diagnose_parse_result(parsed)
     entries: list[JournalEntry] = []
     stopped: Counter[str] = Counter()
@@ -126,22 +147,26 @@ def load_freee_entries(path: Path) -> list[JournalEntry]:
     for entry in parsed.entries:
         blockers = set(diagnosis.journal_blockers.get(entry.id, ())) - HANDLED_HERE
         method = entry.metadata.get(TAX_ACCOUNTING_METHOD_KEY)
-        if method != TAX_EXCLUSIVE:
-            blockers.add("FREEE_SOURCE:NOT_TAX_EXCLUSIVE")
-        merged = merge_tax_line(entry)
-        if merged is not None:
-            blockers -= HANDLED_BY_MERGE
-            entry = merged
+        if method not in (TAX_EXCLUSIVE, TAX_INCLUSIVE):
+            blockers.add("FREEE_SOURCE:METHOD_UNKNOWN")
+        elif method == TAX_EXCLUSIVE:
+            merged = merge_tax_line(entry)
+            if merged is not None:
+                blockers -= HANDLED_BY_MERGE
+                entry = merged
+        elif inclusive_lines_ready(entry):
+            # 税金額の空欄（TAX_AMOUNT_ABSENT）は止めたまま。内税だけなので 内税/外税 の対応は決まる
+            blockers.discard("SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED")
         if blockers:
             stopped_journals += 1
             stopped.update(blockers)
             continue
         entries.append(entry)
     if stopped_journals:
-        stopped.pop("FREEE_SOURCE:NOT_TAX_EXCLUSIVE", None)
+        stopped.pop("FREEE_SOURCE:METHOD_UNKNOWN", None)
         lines = [f"freee の仕訳 {stopped_journals} 件を変換できません（全 {len(parsed.entries)} 件。一部だけの変換はしません）:"]
-        if any(e.metadata.get(TAX_ACCOUNTING_METHOD_KEY) != TAX_EXCLUSIVE for e in parsed.entries):
-            lines.append("  - 税抜経理で出力されていない仕訳がある（freee の経理方式を税抜経理にして出力してください）")
+        if any(e.metadata.get(TAX_ACCOUNTING_METHOD_KEY) not in (TAX_EXCLUSIVE, TAX_INCLUSIVE) for e in parsed.entries):
+            lines.append("  - 経理方式（税込経理・税抜経理）が分からない仕訳がある")
         for code, count in sorted(stopped.items()):
             lines.append(f"  - {_reason(code)}（{count} 件）")
         raise FreeeSourceError("\n".join(lines))

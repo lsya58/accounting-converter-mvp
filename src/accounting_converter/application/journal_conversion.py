@@ -29,7 +29,7 @@ SOURCES: dict[str, tuple[str, str]] = {
     # key: (canonical vendor, 画面に出す名前)
     "yayoi": (ct.YAYOI, "弥生（仕訳日記帳 汎用形式）"),
     "jdl": (ct.JDL, "JDL（IBEX 出納帳 30列CSV）"),
-    "freee": (ct.FREEE, "freee（仕訳帳 新しいCSV形式・税抜経理）"),
+    "freee": (ct.FREEE, "freee（仕訳帳 新しいCSV形式）"),
 }
 TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生", "jdl": "JDL"}
 # 実機の取込で確かめた変換先。それ以外は検証用（probe）でしか出力しない。
