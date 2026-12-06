@@ -61,6 +61,7 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         yayoi_accounting=args.yayoi_accounting,
         jdl_rounding=args.jdl_rounding,
         jdl_company=getattr(args, "jdl_company", None),
+        jdl_simplified_category=getattr(args, "jdl_simplified_category", None),
         probe=getattr(args, "probe_unverified_target", False),
         format_fixes=frozenset(
             fix for fix, flag in ((ff.FIX_NEWLINES, "fix_description_newlines"),
@@ -127,6 +128,7 @@ def _quick_check(args: argparse.Namespace) -> int:
         target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
         jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
         jdl_rounding=args.jdl_rounding, jdl_company=args.jdl_company,
+        jdl_simplified_category=args.jdl_simplified_category,
         drop_freee_reference=args.drop_freee_reference_number,
     )
     print(cc.check(request).render(), end="")
@@ -151,7 +153,9 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
     parser.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS, help="JDL の会社の消費税の端数処理（変換先が JDL のとき）")
     parser.add_argument("--jdl-company", choices=jc.JDL_COMPANIES,
-                        help="JDL の会社の経理方式・課税方式（変換先が JDL のとき。いまは原則課税の会社だけ書き出せる）")
+                        help="JDL の会社の経理方式・課税方式（変換先が JDL のとき）")
+    parser.add_argument("--jdl-simplified-category", choices=jc.JDL_SIMPLIFIED_CATEGORIES,
+                        help="簡易課税の JDL の会社の主たる事業区分（課税売上はすべてこの売N種で書く）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
     parser.add_argument("--drop-freee-reference-number", action="store_true",
                         help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
@@ -173,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
     quick.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS)
     quick.add_argument("--jdl-company", choices=jc.JDL_COMPANIES)
+    quick.add_argument("--jdl-simplified-category", choices=jc.JDL_SIMPLIFIED_CATEGORIES)
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
     quick.add_argument("--drop-freee-reference-number", action="store_true")
     quick.set_defaults(func=_quick_check)

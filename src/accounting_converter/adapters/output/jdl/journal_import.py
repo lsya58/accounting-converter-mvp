@@ -46,13 +46,30 @@ OBSERVED_ROUNDINGS = ("切捨て",)
 # 書き出し先の JDL の会社の経理方式・課税方式。この書き出しが実機で確かめたのは 0002（税抜経理・原則課税）だけ。
 # 税込経理の会社は税入力方法が空欄・消費税0、簡易課税の会社は売上の課区が売一種〜売六種でないとファイル全体を
 # 拒否する（0003・0004・0008 の実機、tests/evidence/jdl_taxincl_multigroup・jdl_taxincl_simplified）。
-JDL_COMPANIES = ("税抜経理・原則課税", "税込経理・原則課税", "簡易課税（税抜・税込とも）")
+JDL_COMPANIES = ("税抜経理・原則課税", "税込経理・原則課税", "税抜経理・簡易課税", "税込経理・簡易課税")
 TAX_EXCLUSIVE = "税抜経理・原則課税"
 TAX_INCLUSIVE = "税込経理・原則課税"
-WRITABLE_COMPANIES = (TAX_EXCLUSIVE, TAX_INCLUSIVE)
+SIMPLIFIED_EXCLUSIVE = "税抜経理・簡易課税"
+SIMPLIFIED_INCLUSIVE = "税込経理・簡易課税"
+WRITABLE_COMPANIES = JDL_COMPANIES
+SIMPLIFIED_COMPANIES = (SIMPLIFIED_EXCLUSIVE, SIMPLIFIED_INCLUSIVE)
+INCLUSIVE_COMPANIES = (TAX_INCLUSIVE, SIMPLIFIED_INCLUSIVE)
+# 簡易課税の会社: 売上の課区は「売　上」を拒否し、「売一種」〜「売六種」を仕訳ごとに受け付ける（0004 簡易・税抜:
+# 内税・外税・明示税額は 0002 と同じに保持、coverage_jdl_pc3_settings。0008 簡易・税込: jdl_taxincl_simplified）。
+# どの事業区分かは税務判断なので、利用者が確かめた主たる事業区分をすべての課税売上に使う（MF→JDL の PR 54 と同じ:
+# 候補を出して人が確かめる。仕訳ごとの区分は自動では分けない）。
+SIMPLIFIED_CATEGORIES = ("第一種", "第二種", "第三種", "第四種", "第五種", "第六種")
+SIMPLIFIED_SALES_SCOPES = {category: f"売{category[1]}種" for category in SIMPLIFIED_CATEGORIES}
 # 税込経理・原則課税の会社: 課区・税区はそのまま、税入力方法は空欄、消費税は 0 で書く。JDL は会社の端数（切捨て）で
 # 税額を計算し直す（tests/evidence/jdl_taxincl_recompute_t1: 0003 の消費税集計表で 4 行とも切捨て）。元の税額が
 # その計算と同じ行だけ通すので、税額は変わらない。0003 で取込・再Exportを確かめた区分だけ（jdl_taxincl_multigroup）。
+# 簡易課税の会社で取込・再Exportを確かめた区分（0004・0008 の両方にあるもの）
+_SIMPLIFIED_OBSERVED = (
+    ct.OUT_OF_SCOPE,
+    ct.purchase("10"), ct.purchase("8", True), ct.sales("10"), ct.sales("8", True),
+    ct.CanonicalTax(ct.Direction.PURCHASE, ct.Taxability.NON_TAXABLE),
+    ct.CanonicalTax(ct.Direction.SALES, ct.Taxability.NON_TAXABLE),
+)
 _TAX_INCLUSIVE_OBSERVED = (
     ct.OUT_OF_SCOPE,
     ct.purchase("10"), ct.purchase("8", True), ct.sales("10"), ct.sales("8", True),
@@ -145,6 +162,7 @@ def _side(
     blockers: list[str],
     probe: bool = False,
     company: str = TAX_EXCLUSIVE,
+    simplified_category: str | None = None,
 ) -> list[str]:
     """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
     if line is None:
@@ -183,9 +201,15 @@ def _side(
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
     scope, category, method = entry.name.split("｜")
-    inclusive = company == TAX_INCLUSIVE
+    inclusive = company in INCLUSIVE_COMPANIES
+    if company in SIMPLIFIED_COMPANIES:
+        if entry.tax not in _SIMPLIFIED_OBSERVED:
+            blockers.append(f"SYSTEM_EVIDENCE:JDL_SIMPLIFIED_TAX_UNVERIFIED:{tax.category}")
+            return empty
+        if entry.tax.direction is ct.Direction.SALES and entry.tax.taxed:
+            scope = SIMPLIFIED_SALES_SCOPES[simplified_category or ""]
     if inclusive:
-        if entry.tax not in _TAX_INCLUSIVE_OBSERVED:
+        if company == TAX_INCLUSIVE and entry.tax not in _TAX_INCLUSIVE_OBSERVED:
             blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED:{tax.category}")
             return empty
         method = ""  # 税込経理の会社は税入力方法 空欄・消費税 0 だけを受け付ける（0003）
@@ -218,6 +242,7 @@ def plan_entries(
     rounding: str,
     probe: bool = False,
     company: str = TAX_EXCLUSIVE,
+    simplified_category: str | None = None,
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
     `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、補助を含め検証用の制限は外した）."""
@@ -228,6 +253,10 @@ def plan_entries(
     if company not in WRITABLE_COMPANIES:
         raise JdlJournalImportError(
             f"JDL の「{company}」の会社への書き出しには、まだ対応していません（対応: {'、'.join(WRITABLE_COMPANIES)}）"
+        )
+    if company in SIMPLIFIED_COMPANIES and simplified_category not in SIMPLIFIED_CATEGORIES:
+        raise JdlJournalImportError(
+            f"簡易課税の JDL の会社では、主たる事業区分を確かめて選んでください（{'、'.join(SIMPLIFIED_CATEGORIES)}）"
         )
     if rounding not in OBSERVED_ROUNDINGS:
         raise JdlJournalImportError(
@@ -250,8 +279,8 @@ def plan_entries(
             problem = description_problem(row.description)
             if problem:
                 plan.blockers.append(problem)
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company)
-            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company, simplified_category)
             if len(rows) == 1:
                 flag = "1111"
             else:

@@ -153,11 +153,11 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("JDL の端数処理", d.hint.text())
         self.select(d.jdl_rounding_combo, "切捨て")
         # 最後の設定を選んだ時点で中身を見る（ファイルを選び直さなくてよい）
-        self.select(d.jdl_company_combo, "簡易課税（税抜・税込とも）")
-        self.assertEqual("warning", d.message.level)
-        self.assertIn("まだ対応していません", d.message.text())
-        self.assertFalse(d.decide_button.isEnabled())  # 止まると分かっている先へは進ませない
-        self.assertFalse(d.convert_button.isEnabled())
+        self.assertFalse(d.jdl_category_combo.isEnabled())  # 事業区分は簡易課税の会社だけ
+        self.select(d.jdl_company_combo, "税抜経理・簡易課税")
+        self.assertTrue(d.jdl_category_combo.isEnabled())
+        self.assertFalse(d.convert_button.isEnabled())  # 主たる事業区分が未選択
+        self.assertIn("JDL の主たる事業区分", d.hint.text())
         self.select(d.jdl_company_combo, "税抜経理・原則課税")
         self.assertEqual("info", d.message.level, d.message.text())  # 前の止まった知らせは残さない
         self.assertIn("変換できる見込み", d.report.toPlainText())
