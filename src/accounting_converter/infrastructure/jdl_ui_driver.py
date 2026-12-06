@@ -228,6 +228,9 @@ class _Win32:
         self._imm32.ImmGetDescriptionW(layout, buffer, 256)
         return buffer.value, f"{int(layout or 0) & 0xFFFFFFFF:08x}"
 
+    def is_window(self, hwnd: int) -> bool:
+        return bool(self._user32.IsWindow(self._wintypes.HWND(hwnd)))
+
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
 
@@ -340,12 +343,15 @@ class JdlUiDriver:
         self.pause(0.3)
         expected_focus = self.win32.focus()
         focus_may_move = False
+        self._expected_front = 0  # 開いている画面（検索・科目追加・補助追加）。キー入力はこの画面が前面のときだけ
         for number, action in enumerate(plan.actions, start=1):
+            if self._expected_front and not self.win32.is_window(self._expected_front):
+                self._expected_front = 0  # 画面が閉じた（確定・Enter のあと）
             # 確認を待つあいだは端末が前面になる。いま前面の JDL の窓（main かそのダイアログ）を覚えておき、確認のあとに戻す
             reason = foreground_problem(self.win32, main_handle, main_pid)
             if reason:
                 raise RuntimeError(f"{number} 手目の確認の前: {reason}")
-            jdl_front = self.win32.foreground()
+            jdl_front = self._expected_front or self.win32.foreground()
             if not self.confirm(f"{number}. {action.describe()}"):
                 print(f"{number} 手目の前で止めました。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
                 return number - 1
@@ -354,6 +360,8 @@ class JdlUiDriver:
             # 打つ直前に、開いている会社と前面の窓をもう一度確かめる（確認を待つあいだに変わることがある）
             reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
             reason = reason or foreground_problem(self.win32, main_handle, main_pid)
+            if not reason and action.kind in ("type_text", "key") and self._expected_front and self.win32.foreground() != self._expected_front:
+                reason = "前面が、開いている入力の画面ではありません。何もしないで止めます。"
             # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
             if not reason and not focus_may_move and self.win32.focus() != expected_focus:
                 reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
@@ -430,8 +438,15 @@ class JdlUiDriver:
         self._do(window, UiAction("press_button", "10006", "自己点検"))
         if not self._wait(lambda: len(self._owned_dialogs("科目追加")) == 1):
             raise RuntimeError("自己点検: 科目追加の画面が出ません。止めます。")
-        add = Desktop(backend="uia").window(handle=self._owned_dialogs("科目追加")[0].handle)
+        add_handle = self._owned_dialogs("科目追加")[0].handle
+        add = Desktop(backend="uia").window(handle=add_handle)
         items = [(item.window_text(), item.rectangle()) for item in add.descendants()]
+        # 2026-12-06 実機: 前面が JDL 本体のまま ESC を送り、本体の画面が閉じた（科目追加は残った）。
+        # 科目追加の画面そのものを前に出し、前面がその画面であることを確かめてから、日本語入力の確認と ESC を行う
+        self.win32.set_foreground(add_handle)
+        self.pause(0.3)
+        if self.win32.foreground() != add_handle:
+            raise RuntimeError("自己点検: 科目追加の画面を前に出せません。その画面の「キャンセル」を押して閉じてください。止めます。")
         problem = None
         if not any(text == "KamokuAddInputCtrl" for text, _ in items):
             problem = "科目追加の画面の部品が確かめた版と違います"
@@ -441,9 +456,8 @@ class JdlUiDriver:
             problem = "日本語入力を OFF にできません"
         from pywinauto.keyboard import send_keys
 
-        reason = foreground_problem(self.win32, self._main_handle, window.process_id())
-        if reason:
-            raise RuntimeError(f"自己点検: {reason}（科目追加の画面が開いたままなら、その画面の「キャンセル」を押してください）")
+        if self.win32.foreground() != add_handle:
+            raise RuntimeError("自己点検: 前面が科目追加の画面ではありません。その画面の「キャンセル」を押して閉じてください。止めます。")
         send_keys("{ESC}")
         if not self._wait(lambda: not self._owned_dialogs("科目追加")):
             raise RuntimeError("自己点検: 科目追加の画面が ESC で閉じません（版が違う可能性）。画面の「キャンセル」を押して閉じてください。止めます。")
@@ -498,6 +512,12 @@ class JdlUiDriver:
             while time.monotonic() < deadline:
                 for candidate in Desktop(backend="win32").windows(title_re=f".*{action.value}.*", visible_only=True):
                     if self.win32.root_owner(candidate.handle) == self._main_handle:
+                        # この画面を前に出し、前面になったことを確かめる（以後のキー入力はこの画面だけに送る）
+                        self._expected_front = candidate.handle
+                        self.win32.set_foreground(candidate.handle)
+                        time.sleep(0.3)
+                        if self.win32.foreground() != candidate.handle:
+                            raise RuntimeError(f"画面「{action.value}」を前に出せません。何もしないで止めます。")
                         return
                 time.sleep(0.2)
             raise RuntimeError(f"画面「{action.value}」が出ません。何もしないで止めます。")

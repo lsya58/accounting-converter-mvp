@@ -45,6 +45,9 @@ class FakeWin32:
     def focus(self):
         return getattr(self, "_focus", 1)
 
+    def is_window(self, _hwnd):
+        return True
+
 
 class FakeWindow:
     handle = MAIN
@@ -241,6 +244,22 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "自己点検"):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertEqual([], done)
+
+    def test_keys_only_go_to_the_open_dialog(self) -> None:
+        win32 = FakeWin32(foreground=MAIN)
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+
+        def do(_window, action):
+            done.append(action)
+            if action.kind == "expect_dialog":
+                driver._expected_front = 200  # 検索の画面が開いた。前面は JDL 本体のまま（2026-12-06 実機と同じ形）
+
+        driver._do = do  # type: ignore[method-assign]
+        win32.set_foreground = lambda _hwnd: None  # 前に出せない
+        with self.assertRaisesRegex(RuntimeError, "開いている入力の画面"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual(["press_button", "expect_dialog"], [a.kind for a in done])
 
     def test_foreground_allows_main_window_and_its_dialogs(self) -> None:
         self.assertIsNone(foreground_problem(FakeWin32(), MAIN, PID))
