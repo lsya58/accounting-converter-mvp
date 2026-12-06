@@ -21,6 +21,10 @@ REQUEST = reg.AccountRequest("8621", "消耗品費", "テスト追加科目01")
 SUB = reg.SubaccountRequest("8621", "消耗品費", "1", "テスト補助01")
 MAIN, PID = 100, 7
 
+from accounting_converter.application import jdl_autoinput_environment as env  # noqa: E402
+
+FINGERPRINT = env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411")
+
 
 class FakeWin32:
     def __init__(self, foreground=MAIN, pid=PID, owner=MAIN):
@@ -37,6 +41,9 @@ class FakeWin32:
 
     def set_foreground(self, hwnd):
         self.restored = hwnd
+
+    def focus(self):
+        return getattr(self, "_focus", 1)
 
 
 class FakeWindow:
@@ -61,6 +68,7 @@ def driver_with(window, win32=None, confirm=None, done=None):
         kwargs["confirm"] = confirm
     driver = JdlUiDriver(**kwargs)
     driver.pause = lambda _seconds: None
+    driver.self_check = lambda _window: ["stub"]  # type: ignore[method-assign]
     driver._window = lambda: window  # type: ignore[method-assign]
     driver._do = (lambda _w, action: done.append(action)) if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
     return driver
@@ -207,6 +215,33 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertIsInstance(pick_dialog_button([("ＪＤＬボタン", R(1146, 300, 1290, 345)), ("ＪＤＬボタン", R(1302, 300, 1446, 345))], "確定", dialog), str)
         self.assertIsInstance(pick_dialog_button([("確定A", ok), ("確定B", cancel)], "確定", dialog), str)
 
+    def test_driver_stops_when_focus_moves_inside_dialog(self) -> None:
+        win32 = FakeWin32()
+        done: list = []
+
+        def confirm(_prompt):
+            if len(done) == 3:  # 「8621」を打ったあと、人が同じ画面の中をクリックした
+                win32._focus = 42
+            return True
+
+        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        with self.assertRaisesRegex(RuntimeError, "入力中の欄"):
+            driver.run(plan, step=True, evidence_only=True)
+        self.assertEqual(3, len(done))
+
+    def test_driver_runs_self_check_before_any_action(self) -> None:
+        done: list = []
+        driver = driver_with(FakeWindow(), confirm=lambda _p: True, done=done)
+
+        def failing_check(_window):
+            raise RuntimeError("自己点検: テスト")
+
+        driver.self_check = failing_check  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "自己点検"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual([], done)
+
     def test_foreground_allows_main_window_and_its_dialogs(self) -> None:
         self.assertIsNone(foreground_problem(FakeWin32(), MAIN, PID))
         self.assertIsNone(foreground_problem(FakeWin32(foreground=200, owner=MAIN), MAIN, PID))
@@ -234,7 +269,7 @@ class AutoInputCliTest(unittest.TestCase):
         test = self
 
         class FakeDriver:
-            def __init__(self, confirm):
+            def __init__(self, confirm=None):
                 pass
 
             def run(self, plan, *, step, evidence_only):
@@ -244,6 +279,7 @@ class AutoInputCliTest(unittest.TestCase):
                 return len(plan.actions)
 
         self.fail_with = ""
+        FakeDriver.fingerprint = lambda self: FINGERPRINT  # type: ignore[attr-defined]
         driver_patch = mock.patch("accounting_converter.infrastructure.jdl_ui_driver.JdlUiDriver", FakeDriver)
         driver_patch.start()
         self.addCleanup(driver_patch.stop)
@@ -271,6 +307,17 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("二重に登録しない", err.getvalue())
         self.assertIn("作り直す", err.getvalue())
 
+    def test_unverified_environment_on_client_company_does_not_run(self) -> None:
+        import contextlib
+        import io
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = self.cli.main(["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0514", "--run", "--step"])
+        self.assertEqual(1, code)
+        self.assertEqual([], self.calls)
+        self.assertIn("手順書", err.getvalue())
+
     def test_stop_shows_recovery_and_blocks_rerun(self) -> None:
         import contextlib
         import io
@@ -283,6 +330,64 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("キャンセル", err.getvalue())
         self.assertIn("verify", err.getvalue())
         self.assertEqual(1, len(self.calls))
+
+
+
+class EnvironmentTest(unittest.TestCase):
+    def entry(self, **change):
+        item = {
+            "key": FINGERPRINT.key(), "verified_on": "2026-12-06", "company_code": "0002",
+            "before_pdf_sha256": "a" * 64, "after_pdf_sha256": "b" * 64, "verify_result": "PASS",
+        }
+        item.update(change)
+        return item
+
+    def load(self, *items):
+        import json
+
+        return env.load_verified(json.dumps({"environments": list(items)}))
+
+    def test_granularity_ignores_monthly_windows_update_and_jdl_build(self) -> None:
+        verified, _ = self.load(self.entry())
+        later = env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.1.3", True, False, "10.0.22631.4890", 144, "Microsoft IME", "04110411")
+        self.assertIsNotNone(env.match_environment(later, verified)[0])
+
+    def test_any_real_difference_falls_back_to_guide(self) -> None:
+        verified, _ = self.load(self.entry())
+        for changed in (
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "36.0.0.1", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.26100.1", 144, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 96, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 144, "ATOK", "04110411"),
+        ):
+            matched, differences = env.match_environment(changed, verified)
+            self.assertIsNone(matched)
+            self.assertEqual(1, len(differences))
+
+    def test_entries_without_pass_evidence_are_not_loaded(self) -> None:
+        verified, skipped = self.load(
+            self.entry(before_pdf_sha256=""),
+            self.entry(verify_result="FAIL"),
+            self.entry(company_code="0514"),
+            {"key": FINGERPRINT.key()},
+            self.entry(key={"jdl_version": "35.5"}),
+        )
+        self.assertEqual([], verified)
+        self.assertEqual(5, len(skipped))
+
+    def test_empty_list_and_admin_jdl(self) -> None:
+        matched, differences = env.match_environment(FINGERPRINT, [])
+        self.assertIsNone(matched)
+        self.assertIn("まだ1つも", differences[0])
+        admin = env.EnvironmentFingerprint("JDL", "35.5.0.12", True, True, "10.0.22631.1", 144, "Microsoft IME", "04110411")
+        self.assertIn("管理者", admin.blocking_problems()[0])
+
+    def test_shipped_list_loads(self) -> None:
+        from pathlib import Path
+
+        text = Path(env.__file__).with_name("jdl_autoinput_verified_environments.json").read_text(encoding="utf-8")
+        verified, skipped = env.load_verified(text)
+        self.assertEqual([], skipped)
 
 
 if __name__ == "__main__":

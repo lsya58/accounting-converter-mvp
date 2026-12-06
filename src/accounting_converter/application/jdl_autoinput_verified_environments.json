@@ -1,0 +1,4 @@
+{
+ "note": "確かめた環境の一覧。エビデンス用の会社で科目・補助を自動入力し、PDF 照合 PASS したときだけ、全体レビューのあとに足す（docs/development/jdl_account_autoinput_environment_guard.md）。",
+ "environments": []
+}
