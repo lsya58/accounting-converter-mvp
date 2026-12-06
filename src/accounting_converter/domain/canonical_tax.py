@@ -123,6 +123,9 @@ _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
 # the names matched on the mapping screen without a manual pick and the explicit
 # tax amount came back unchanged.
 _FREEE_PROBE_20261205 = "docs/development/evidence_collection_20261205_freee_mf.md (freee probe 9501-9539)"
+# 共対・非対の軽減8% imported into the freee test 事業所 (税抜・個別対応) with 税額自動計算なし:
+# both names matched without a manual pick and the explicit tax came back unchanged.
+_FREEE_INDIVIDUAL_REDUCED = "tests/evidence/freee_individual_reduced8_t1 (2026-12-06)"
 # 弥生 仕訳日記帳 汎用形式 (source only). The parser composes 税区分｜請求書区分｜仕入税額控除
 # into one identity (yayoi_source_tax_identity); a purchase without 適格｜100% is a
 # different treatment (経過措置・控除不可) and is not in this table.
@@ -170,6 +173,14 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(
             FREEE, "非対仕入10%", purchase("10", allocation=Allocation.NON_TAXABLE),
             EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
+        ),
+        TaxNameEntry(
+            FREEE, "共対仕入8%（軽）", purchase("8", True, allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_INDIVIDUAL_REDUCED,
+        ),
+        TaxNameEntry(
+            FREEE, "非対仕入8%（軽）", purchase("8", True, allocation=Allocation.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_IMPORT, _FREEE_INDIVIDUAL_REDUCED,
         ),
         TaxNameEntry(
             FREEE, "課対仕入（控80）10%", purchase("10", invoice=Invoice.DEDUCT_80),
