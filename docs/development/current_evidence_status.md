@@ -189,6 +189,8 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 - Human設定（保存済み設定を直接確認、2026-10-31）: 税6項目 `USER_CONFIRMED`（Evidence ID付き）、普通預金・売掛金の補助なし→まとめ先補助、摘要置換66件（未解決0）、取引先方針確認済み。Optional検出83仕訳はすべて確認済みの摘要置換で解消。
 - Human が解決する mapping と、開発側の Evidence 待ちを UI・support で混同しない。Evidence 待ちを Human の追加確認で解決させない。
 
+2026-12-06 昼: 0003（原則・税込・個別）で、書き出しの税込 profile と同じ形の 28 仕訳（税区分・日付を混ぜたもの）を1ファイルで取り込み、書き出しで一致した（[tests/evidence/jdl_taxincl_multigroup/README.md](../../tests/evidence/jdl_taxincl_multigroup/README.md)）。税込 profile だけの組み合わせは、並べ方と日付を問わず1ファイルに書き出せるようにした（EVID-JDL-TAX-INCLUDED-MULTIGROUP-0003-ROUNDTRIP-001）。ただし原則課税の 0003 では、税込の対応表の売上の課区「売一種」がファイルごと拒否され、「売　上」なら通る。売上の課区の対応は未変更で、別に判断する。
+
 ## Known target constraint
 
 JDL IBEX 出納帳35.5の30列仕様モデルでは借方・貸方補助名称が10文字です。別製品/versionへ一般化しません。長いMF補助名称はそのまま保持できない場合があり、target short-name mappingとHuman確認が必要です。fuzzy auto-confirmは禁止です。
