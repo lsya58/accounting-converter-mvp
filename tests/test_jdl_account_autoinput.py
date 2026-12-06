@@ -838,6 +838,8 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("照合", self.window_message)
         log = self.plan.with_name(self.plan.name + ".autoinput_log.json").read_text(encoding="utf-8")
         self.assertIn("finished", log)
+        self.assertNotIn(self.plan.name, log)  # 予定表のファイル名（顧問先名が入りうる）は残さない
+        self.assertIn("plan_sha256", log)
 
     def test_window_flow_stop_is_logged_and_blocks_rerun(self) -> None:
         import contextlib

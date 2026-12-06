@@ -165,6 +165,7 @@ def _autoinput(args, accounts, subs, before) -> int:
     # 二重登録を防ぐ: 同じ予定表と同じ追加前 PDF の組では、一度しか動かさない
     run_key = hashlib.sha256(args.plan.read_bytes()).hexdigest() + ":" + hashlib.sha256(args.before.read_bytes()).hexdigest()
     log_path = args.plan.with_name(args.plan.name + ".autoinput_log.json")
+    # 記録には予定表のファイル名を残さない（ファイル名に顧問先名が入ることがあるため）。予定表はハッシュで指す
     log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {}
     if run_key in log:
         print(
@@ -179,7 +180,7 @@ def _autoinput(args, accounts, subs, before) -> int:
         return 1
     def started() -> None:
         # 自己点検に合格してから記録する（自己点検で止まった場合は何も保存していないので、同じ組でやり直せる）
-        log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
+        log[run_key] = {"plan_sha256": run_key.split(":", 1)[0][:16], "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
         log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
 
     if not args.terminal_confirm:
@@ -216,7 +217,7 @@ def _autoinput(args, accounts, subs, before) -> int:
         print(DONE_BANNER)
         print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
         return 2
-    log.setdefault(run_key, {"plan": args.plan.name, "company": args.company, "total": len(plan.actions)})
+    log.setdefault(run_key, {"plan_sha256": run_key.split(":", 1)[0][:16], "company": args.company, "total": len(plan.actions)})
     log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print(DONE_BANNER)
@@ -272,7 +273,7 @@ def _autoinput_with_window(args, plan, log, log_path, run_key, started) -> int:
         print(f"止めました: 確認の窓が閉じられました\n{RECOVERY_STEPS}", file=sys.stderr)
         return 2
     done = int(outcome["done"])  # type: ignore[arg-type]
-    log.setdefault(run_key, {"plan": args.plan.name, "company": args.company, "total": len(plan.actions)})
+    log.setdefault(run_key, {"plan_sha256": run_key.split(":", 1)[0][:16], "company": args.company, "total": len(plan.actions)})
     log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
