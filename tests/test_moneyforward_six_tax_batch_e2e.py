@@ -102,6 +102,31 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         for value in SIX_TAX_CASE_IDENTITIES:
             self.assertNotIn(value, result.verification_report)
 
+    def test_tax_included_groups_in_any_order_and_dates_are_independent(self) -> None:
+        # 0003（原則・税込・個別）で、税区分と日付を混ぜた 28 仕訳が1ファイルで入り、同じ値で戻った
+        from accounting_converter.adapters.output.jdl import TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID
+
+        lines = FIXTURE.read_bytes().decode("cp932").splitlines()
+        header, body = lines[0], lines[1:]
+        order = (5, 2, 0, 4, 1, 3, 0, 1)  # 順番を混ぜ、同じ税区分を2回入れる
+        shuffled = [body[i] for i in order]
+        base = self._routes()
+        routes = {str(number): base[str(index + 1)] for number, index in enumerate(order, 1)}
+        renumbered = []
+        for number, line in enumerate(shuffled, 1):
+            fields = line.split(",")
+            fields[0] = f'"{number}"'
+            renumbered.append(",".join(fields))
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "mixed.csv"
+            source.write_bytes(("\r\n".join([header, *renumbered]) + "\r\n").encode("cp932"))
+            output = Path(directory) / "mixed_out.csv"
+            result = self._convert(source, output, self._profile(), self._context(), routes)
+            rows = self._rows(output) if output.exists() else []
+        self.assertEqual(result.status, ConversionStatus.SUCCESS, result.validation_results)
+        self.assertEqual(len(rows), 9)
+        self.assertIn(TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID, result.output_validation_result.evidence_profiles)
+
     def test_one_wrong_parent_subaccount_blocks_whole_batch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "blocked.csv"

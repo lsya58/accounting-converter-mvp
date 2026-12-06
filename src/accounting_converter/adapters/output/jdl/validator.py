@@ -23,6 +23,8 @@ from .preflight import (
     MIXED_BATCH_EVIDENCE_ID,
     MIXED_BATCH_PROFILE_SEQUENCE,
     SIX_TAX_BATCH_EVIDENCE_ID,
+    TAX_INCLUDED_FAMILY,
+    TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
     SIX_TAX_BATCH_PROFILE_SEQUENCE,
     MULTIGROUP_EVIDENCE_ID,
     SIMPLE_PLUS_SIMPLE_EVIDENCE_ID,
@@ -92,6 +94,8 @@ class JDLOutputValidator:
             evidence_profiles = (*evidence_profiles, MIXED_BATCH_EVIDENCE_ID)
         elif preflight.plan.evidence_profiles == SIX_TAX_BATCH_PROFILE_SEQUENCE:
             evidence_profiles = (*evidence_profiles, SIX_TAX_BATCH_EVIDENCE_ID)
+        elif len(preflight.plan.evidence_profiles) > 1 and set(preflight.plan.evidence_profiles) <= TAX_INCLUDED_FAMILY:
+            evidence_profiles = (*evidence_profiles, TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID)
         elif len(preflight.plan.evidence_profiles) == 2:
             combination_id = (
                 SIMPLE_PLUS_SIMPLE_EVIDENCE_ID
