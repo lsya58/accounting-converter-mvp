@@ -75,7 +75,9 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertEqual(["8621", "テスト追加科目０１", "テスト追", "8621", "1", "テスト補助01"], typed)
         keys = [a.value for a in first.actions if a.kind == "key"]
         # 科目: 検索 Enter×2 → TAB（科目コード→正式名称）→ 全部選ぶ → TAB → 全部選ぶ → Enter
-        self.assertEqual(["ENTER", "ENTER", "TAB", "CLEAR", "TAB", "CLEAR", "ENTER"], keys[:7])
+        self.assertEqual(["ENTER", "ENTER", "TAB", "CLEAR", "TAB", "CLEAR", "ENTER", "ENTER"], keys[:8])
+        saves = [a.value for a in first.actions if a.kind == "press_dialog_button"]
+        self.assertEqual(["科目追加|確定", "補助追加|実行"], saves)
         self.assertNotIn("ESC", keys)
         buttons = [a.value for a in first.actions if a.kind == "press_button"]
         self.assertEqual(["10007", "10006", "10007", "10003"], buttons)

@@ -48,7 +48,8 @@ class UiAction:
     """画面で行う1つの操作。kind ごとに使う欄が決まる。
 
     kind:
-      press_button  value = automation_id
+      press_button  value = automation_id（「科目設定・残高入力」の画面のボタン）
+      press_dialog_button value = "画面の名前|ボタンの名前の先頭"（例: "科目追加|確定"。1つに決まらなければ止める）
       type_text     value = 入れる文字（Enter は含めない）
       key           value = "TAB" / "ENTER" / "CLEAR"（CLEAR は欄の中身を全部選ぶ。次の入力で置き換わる）
       expect_dialog value = 出てくるはずの画面の名前（出なければ止める）
@@ -62,6 +63,9 @@ class UiAction:
     def describe(self) -> str:
         if self.kind == "press_button":
             body = f"ボタン「{BUTTON_NAMES.get(self.value, self.value)}」を押す"
+        elif self.kind == "press_dialog_button":
+            dialog, button = self.value.split("|", 1)
+            body = f"画面「{dialog}」のボタン「{button}」を押す"
         elif self.kind == "type_text":
             body = f"「{self.value}」と入力"
         elif self.kind == "key":
@@ -153,12 +157,13 @@ def build_actions(
             UiAction("press_button", BUTTON_ACCOUNT_ADD, f"科目「{request.saved_name}」を追加"),
             UiAction("expect_dialog", "科目追加", "親科目の値が入った追加の画面"),
             UiAction("key", "TAB", "最初の入力位置は科目コード（自動で振られる）。正式名称へ移る"),
-            UiAction("key", "CLEAR", "正式名称に入っている親科目の名前を全部選ぶ", confirmed_on_device=False),
-            UiAction("type_text", request.saved_name, "正式名称（選んだ文字と置き換わる）", confirmed_on_device=False),
-            UiAction("key", "TAB", "略名称へ", confirmed_on_device=False),
-            UiAction("key", "CLEAR", "略名称に入っている親科目の略名称を全部選ぶ", confirmed_on_device=False),
-            UiAction("type_text", request.saved_short_name, "略名称（全角4文字まで）", confirmed_on_device=False),
-            UiAction("key", "ENTER", "確定・保存（取り消せない）", confirmed_on_device=False),
+            UiAction("key", "CLEAR", "正式名称に入っている親科目の名前を全部選ぶ"),
+            UiAction("type_text", request.saved_name, "正式名称（選んだ文字と置き換わる）"),
+            UiAction("key", "TAB", "略名称へ"),
+            UiAction("key", "CLEAR", "略名称に入っている親科目の略名称を全部選ぶ"),
+            UiAction("type_text", request.saved_short_name, "略名称（全角4文字まで）"),
+            # Enter は次の欄（説明）へ移るだけだった（2026-12-06 実機）。保存は「確定(改行)」ボタンで行う
+            UiAction("press_dialog_button", "科目追加|確定", "確定・保存（取り消せない）", confirmed_on_device=False),
         ]
     for request in subaccounts:
         actions += _select_parent(request.parent_code, request.parent_name)
@@ -168,6 +173,6 @@ def build_actions(
             UiAction("type_text", str(int(request.code)), f"コード（{request.saved_code} になる）", confirmed_on_device=False),
             UiAction("key", "TAB", "補助名称へ", confirmed_on_device=False),
             UiAction("type_text", request.saved_name, "補助名称", confirmed_on_device=False),
-            UiAction("key", "ENTER", "実行・登録（確認なしで登録される。取り消せない）", confirmed_on_device=False),
+            UiAction("press_dialog_button", "補助追加|実行", "実行・登録（確認なしで登録される。取り消せない）", confirmed_on_device=False),
         ]
     return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts))

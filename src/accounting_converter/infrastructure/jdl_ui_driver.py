@@ -188,6 +188,25 @@ class JdlUiDriver:
 
             spec = Desktop(backend="uia").window(handle=window.handle)
             spec.child_window(auto_id=action.value, control_type="Button").click_input()
+        elif action.kind == "press_dialog_button":
+            dialog_title, button_prefix = action.value.split("|", 1)
+            from pywinauto import Desktop
+
+            dialogs = [
+                candidate
+                for candidate in Desktop(backend="win32").windows(title_re=f".*{dialog_title}.*", visible_only=True)
+                if self.win32.root_owner(candidate.handle) == self._main_handle
+            ]
+            if len(dialogs) != 1:
+                raise RuntimeError(f"画面「{dialog_title}」が1つに決まりません（{len(dialogs)} 個）。何もしないで止めます。")
+            spec = Desktop(backend="uia").window(handle=dialogs[0].handle)
+            buttons = [
+                button for button in spec.descendants(control_type="Button")
+                if button.window_text().replace(" ", "").startswith(button_prefix)
+            ]
+            if len(buttons) != 1:
+                raise RuntimeError(f"ボタン「{button_prefix}」が1つに決まりません（{len(buttons)} 個）。何もしないで止めます。")
+            buttons[0].click_input()
         elif action.kind == "type_text":
             # 入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。
             # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。
