@@ -9,6 +9,7 @@ pywinauto が必要（Windows だけ。パッケージの依存には入れて�
 - いま前面にある窓が、確かめた JDL のウィンドウ自身か、そのウィンドウが持つダイアログでない
   （キー入力は前面の窓に届くので、途中で別の窓が前に出ると、確かめていない窓に打ってしまう）
 - 確認の前に前面が JDL でない（確認を待つあいだは端末が前に出るので、確認の前に前面の JDL の窓を覚え、確認のあとその窓を前に戻してから確かめる）
+- 文字を打つ前に、入力欄の日本語入力を OFF にできない
 - 人が確認で「止める」を選んだ（確認の関数を渡さないときは、何もしない）
 """
 from __future__ import annotations
@@ -55,6 +56,32 @@ class _Win32:
         from pywinauto.controls.hwndwrapper import HwndWrapper
 
         HwndWrapper(hwnd).set_focus()
+
+    def ime_off_for_focus(self) -> bool:
+        """前面の窓のスレッドで入力中の欄の日本語入力を OFF にし、OFF になったかを読み直す。
+
+        JDL は名前の欄に移るたびに日本語入力を ON にする（2026-12-06 実機）。ON のまま送ると、文字が未確定のまま残る。"""
+        wintypes = self._wintypes
+
+        class GUITHREADINFO(self._ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD), ("hwndActive", wintypes.HWND),
+                ("hwndFocus", wintypes.HWND), ("hwndCapture", wintypes.HWND), ("hwndMenuOwner", wintypes.HWND),
+                ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT),
+            ]
+
+        foreground = self.foreground()
+        thread_id = self._user32.GetWindowThreadProcessId(wintypes.HWND(foreground), None)
+        info = GUITHREADINFO(cbSize=self._ctypes.sizeof(GUITHREADINFO))
+        if not self._user32.GetGUIThreadInfo(thread_id, self._ctypes.byref(info)) or not info.hwndFocus:
+            return False
+        imm32 = self._ctypes.WinDLL("imm32")
+        ime_window = imm32.ImmGetDefaultIMEWnd(info.hwndFocus)
+        if not ime_window:
+            return True  # 日本語入力が付いていない欄
+        WM_IME_CONTROL, IMC_GETOPENSTATUS, IMC_SETOPENSTATUS = 0x0283, 0x0005, 0x0006
+        self._user32.SendMessageW(wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_SETOPENSTATUS, 0)
+        return self._user32.SendMessageW(wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_GETOPENSTATUS, 0) == 0
 
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
@@ -164,6 +191,8 @@ class JdlUiDriver:
         elif action.kind == "type_text":
             # 入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。
             # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。
+            if not self.win32.ime_off_for_focus():
+                raise RuntimeError("入力欄の日本語入力を OFF にできません（文字が未確定のまま残るおそれ）。何もしないで止めます。")
             send_keys(escape_send_keys(action.value), with_spaces=True, pause=0.02)
         elif action.kind == "key":
             send_keys({"TAB": "{TAB}", "ENTER": "{ENTER}", "CLEAR": "{HOME}+{END}"}[action.value])
