@@ -119,7 +119,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         text = auto.build_actions([REQUEST], [], BEFORE, "0002").render()
         self.assertIn("退避", text)
         self.assertIn("verify", text)
-        self.assertIn("（未確認）", text)
+        self.assertNotIn("（未確認）", text)
 
     def test_send_keys_escaping(self) -> None:
         self.assertEqual("A{(}B{)}{+}{%}", escape_send_keys("A(B)+%"))

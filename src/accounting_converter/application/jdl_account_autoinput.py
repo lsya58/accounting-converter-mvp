@@ -163,16 +163,16 @@ def build_actions(
             UiAction("key", "CLEAR", "略名称に入っている親科目の略名称を全部選ぶ"),
             UiAction("type_text", request.saved_short_name, "略名称（全角4文字まで）"),
             # Enter は次の欄（説明）へ移るだけだった（2026-12-06 実機）。保存は「確定(改行)」ボタンで行う
-            UiAction("press_dialog_button", "科目追加|確定", "確定・保存（取り消せない）", confirmed_on_device=False),
+            UiAction("press_dialog_button", "科目追加|確定", "確定・保存（取り消せない）"),
         ]
     for request in subaccounts:
         actions += _select_parent(request.parent_code, request.parent_name)
         actions += [
             UiAction("press_button", BUTTON_SUBACCOUNT_ADD, f"補助「{request.saved_name}」を追加"),
             UiAction("expect_dialog", "補助追加", "補助の表の画面（最初の入力位置は新しい行のコード欄）"),
-            UiAction("type_text", str(int(request.code)), f"コード（{request.saved_code} になる）", confirmed_on_device=False),
-            UiAction("key", "TAB", "補助名称へ", confirmed_on_device=False),
-            UiAction("type_text", request.saved_name, "補助名称", confirmed_on_device=False),
-            UiAction("press_dialog_button", "補助追加|実行", "実行・登録（確認なしで登録される。取り消せない）", confirmed_on_device=False),
+            UiAction("type_text", str(int(request.code)), f"コード（{request.saved_code} になる）"),
+            UiAction("key", "TAB", "補助名称へ"),
+            UiAction("type_text", request.saved_name, "補助名称"),
+            UiAction("press_dialog_button", "補助追加|実行", "実行・登録（確認なしで登録される。取り消せない）"),
         ]
     return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts))
