@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if args.out.exists():
                 raise ValueError(f"同じ名前のファイルがあるため上書きしません: {args.out}")
-            args.out.write_text(reg.render_entry_guide(accounts, subs), encoding="utf-8-sig")
+            args.out.write_text(reg.render_entry_guide(accounts, subs, before=before), encoding="utf-8-sig")
             print(f"手順書を作りました: {args.out}（科目 {len(accounts)} 件・補助 {len(subs)} 件）")
             return 0
         result = reg.verify_registration(before, read_master(args.after), accounts, subs)

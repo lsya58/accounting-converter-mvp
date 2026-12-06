@@ -195,3 +195,20 @@ class DraftPlanFromSheetTest(unittest.TestCase):
         rendered = draft.render()
         self.assertTrue(rendered.startswith("種類,親科目コード,親科目名,名前,略名称,補助コード\r\n"))
         self.assertIn("補助,8621,消耗品費,パソコン周辺,,2", rendered)
+
+
+class InheritedSettingsGuideTest(unittest.TestCase):
+    def test_guide_shows_parent_settings_from_before_pdf(self) -> None:
+        from accounting_converter.application.jdl_master_observation import JdlMasterObservation, JdlPrintedAccount
+
+        before = JdlMasterObservation(
+            accounts=(), departments=(), sources=(),
+            printed_accounts=(JdlPrintedAccount("8621", "消耗品費", "消耗品", "DEBIT", True, setting_text="仕 入 内税 固定"),),
+            subaccounts=(),
+        )
+        request = reg.AccountRequest("8621", "消耗品費", "テスト追加")
+        guide = reg.render_entry_guide([request], [], before=before)
+        self.assertIn("親科目から引き継ぐ設定（追加前の PDF の印字）: 仕 入 内税 固定", guide)
+        self.assertIn("税理士に確認", guide)
+        # before がなければ前と同じ文
+        self.assertIn("親科目と同じ初期値のまま", reg.render_entry_guide([request], []))
