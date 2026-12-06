@@ -30,6 +30,7 @@ from decimal import ROUND_FLOOR, Decimal
 from typing import Mapping, Sequence
 
 from accounting_converter.adapters.output.freee.generic_import import AccountKey, FreeeAccount as TargetAccountChoice
+from accounting_converter.application import jdl_company_messages as messages
 from accounting_converter.domain import canonical_tax as ct
 from accounting_converter.domain.journal import JournalEntry, JournalLine
 from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, journal_physical_rows
@@ -267,7 +268,7 @@ def plan_entries(
         )
     if company not in WRITABLE_COMPANIES:
         raise JdlJournalImportError(
-            f"JDL の「{company}」の会社への書き出しには、まだ対応していません（対応: {'、'.join(WRITABLE_COMPANIES)}）"
+            messages.unverified_company(company, '、'.join(WRITABLE_COMPANIES))
         )
     individual = company not in SIMPLIFIED_COMPANIES and tax_method == INDIVIDUAL
     if individual and not individual_confirmed:
@@ -277,7 +278,7 @@ def plan_entries(
         )
     if company in SIMPLIFIED_COMPANIES and simplified_category not in SIMPLIFIED_CATEGORIES:
         raise JdlJournalImportError(
-            f"簡易課税の JDL の会社では、主たる事業区分を確かめて選んでください（{'、'.join(SIMPLIFIED_CATEGORIES)}）"
+            messages.SIMPLIFIED_CATEGORY_NEEDED
         )
     if rounding not in OBSERVED_ROUNDINGS:
         raise JdlJournalImportError(

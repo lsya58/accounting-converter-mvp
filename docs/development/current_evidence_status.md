@@ -156,7 +156,7 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 
 ### JDL の会社設定 × 経路（2026-12-06 時点のコード）
 
-JDL へ書き出す経路は2つあり、書き出しのコードも別です（MF→JDL は移行の画面 `adapters/output/jdl/preflight.py`・`application/moneyforward_profile_setup.py`、freee・JDL・弥生→JDL は変換画面 `adapters/output/jdl/journal_import.py`）。書ける JDL の会社の設定がそろっていないので、ここに並べます。どちらかを変えたらこの表も直してください。
+JDL へ書き出す経路は2つあり、書き出しのコードも別です（MF→JDL は移行の画面 `adapters/output/jdl/preflight.py`・`application/moneyforward_profile_setup.py`、freee・JDL・弥生→JDL は変換画面 `adapters/output/jdl/journal_import.py`）。書ける JDL の会社の設定がそろっていないので、ここに並べます。どちらかを変えたらこの表も直してください。表の「書ける／書けない」は `PYTHONPATH=src python3 -m accounting_converter.tools.jdl_company_route_table` が今のコードを呼んで出す答えと同じかを、テスト（`tests/test_jdl_company_route_table.py`）が確かめます（括弧書きの説明は人が書く）。
 
 | JDL の会社の設定 | 実機で確かめた会社 | MF→JDL（移行の画面） | freee・JDL・弥生→JDL（変換画面） |
 |---|---|---|---|

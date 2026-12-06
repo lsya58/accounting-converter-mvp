@@ -293,10 +293,12 @@ class AccountingConverterMainWindow(QMainWindow):
         self.freee_trial_message = ui.MessageBar()
         freee_layout.addWidget(self.freee_trial_message)
         layout.addWidget(freee_card)
-        # 他の会計ソフト向け（弥生・JDL → freee・MF、試行版）: an independent dialog; the main flow is untouched.
+        # 他の会計ソフト向け（弥生・JDL・freee → freee・MF・JDL、試行版）: an independent dialog; the main flow is untouched.
         convert_card, convert_layout = self._card("他の会計ソフト向けに変換（試行版）")
         self.journal_conversion_card = convert_card
-        convert_note = ui.WrappingLabel("弥生・JDL の仕訳を、freee・MF の取込用CSVにします。会社設定・承認は変更しません。")
+        convert_note = ui.WrappingLabel(
+            "弥生・JDL・freee の仕訳を、freee・MF・JDL の取込用CSVにします。会社設定・承認は変更しません。"
+            "MF の仕訳は、この上の「仕訳データを選ぶ」から JDL へ変換します。")
         convert_note.setObjectName("muted")
         convert_layout.addWidget(convert_note)
         convert_row = QHBoxLayout()
