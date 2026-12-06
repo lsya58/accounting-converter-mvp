@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QV
 from accounting_converter.application.jdl_autoinput_placement import place, placement_problem
 
 ANSWER_TIMEOUT_SECONDS = 30 * 60
+JOIN_TIMEOUT_SECONDS = 330
 PRESS_DELAY_MS = 1000
 
 STYLES = {
@@ -48,7 +49,7 @@ class ConfirmSession:
             if self._stop_reason is None:
                 self._stop_reason = reason
             self._answer = False
-        self._answered.set()  # 待っている確認は「やめる」で返す
+            self._answered.set()  # 待っている確認は「やめる」で返す
 
     def should_stop(self) -> str | None:
         with self._lock:
@@ -57,18 +58,21 @@ class ConfirmSession:
     def begin_question(self) -> None:
         with self._lock:
             self._answer = False
-        self._answered.clear()
+            if self._stop_reason is None:  # 止めたあとは、待たずに「やめる」で返す
+                self._answered.clear()
 
     def answer(self, value: bool) -> None:
         with self._lock:
             if self._stop_reason is not None:
                 value = False
             self._answer = value
-        self._answered.set()
+            self._answered.set()
 
     def wait_answer(self) -> bool:
         deadline = time.monotonic() + self.timeout
         while not self._answered.wait(0.2):
+            if self.should_stop():
+                return False
             if time.monotonic() > deadline:
                 self.stop(f"{int(self.timeout // 60)} 分のあいだ答えがありませんでした")
                 return False
@@ -257,23 +261,36 @@ class ConfirmWindow(QWidget):
 
     def _place_once(self) -> str | None:
         hwnd = int(self.winId())
-        avoid = self.win32.input_dialog_rect()
+        try:
+            avoid = self.win32.input_dialog_rect()
+        except RuntimeError as error:
+            return str(error)
         areas = self.win32.work_areas()
         current = self.win32.window_rect(hwnd)
+        if current is None:
+            return "確認の窓の位置が読めません"
         size = (current[2] - current[0], current[3] - current[1])
         target = place(size, avoid, areas)
+        if target is None and self.state in ("ask", "save"):
+            # 確認のときは本文（予定の一覧）を隠さない。見えないまま押せないよう、置けなければ止める側
+            return "確認の窓を、予定が見える大きさで JDL の画面に重ならない場所に置けません"
         if target is None and self.body.isVisible():
-            # 本文（一覧）を折りたたんで小さくし、もう一度探す
+            # 入力中（赤）だけ、本文を折りたたんで小さくし、もう一度探す
             self.body.setVisible(False)
             self.adjustSize()
             current = self.win32.window_rect(hwnd)
+            if current is None:
+                return "確認の窓の位置が読めません"
             size = (current[2] - current[0], current[3] - current[1])
             target = place(size, avoid, areas)
         if target is None:
             return "確認の窓を JDL の画面に重ならない場所に置けません"
         if (target[0], target[1]) != (current[0], current[1]):
             self.win32.move(hwnd, target[0], target[1])
-        return placement_problem(self.win32.window_rect(hwnd), avoid, areas)
+        actual = self.win32.window_rect(hwnd)
+        if actual is None:
+            return "確認の窓の位置が読めません"
+        return placement_problem(actual, avoid, areas)
 
     # --- 人のキーの見張り（Windows だけ） ---
     def start_watching_keys(self) -> None:
@@ -317,12 +334,16 @@ def run_with_confirm_window(work: Callable[[ConfirmWindow], str], win32=None) ->
 
     thread = threading.Thread(target=target, daemon=True)
     try:
-        window.start_watching_keys()
+        window.start_watching_keys()  # 始められなければ例外（入力は始めない）
         thread.start()
         app.exec()
     finally:
         window.stop_watching_keys()
         session.stop("確認の窓が閉じられました")
-        thread.join()
+        if thread.is_alive():
+            # 止めたあと、ドライバーは次の手の前で止まる（科目追加を人が閉じるのを待つときは最大 300 秒）
+            thread.join(JOIN_TIMEOUT_SECONDS)
+    if thread.is_alive():
+        raise RuntimeError("入力の処理が止まりません。JDL の画面を確かめ、開いている画面はキャンセルで閉じてください。")
     if "error" in result:
         raise result["error"]  # type: ignore[misc]

@@ -35,6 +35,17 @@ class Win32ForConfirmWindow:
         u.GetAncestor.argtypes = [w.HWND, w.UINT]
         u.GetAncestor.restype = w.HWND
         u.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+        u.GetWindowRect.restype = w.BOOL
+        u.IsWindowVisible.argtypes = [w.HWND]
+        u.IsWindowVisible.restype = w.BOOL
+        self._monitor_proc_type = ctypes.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        self._enum_proc_type = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+        u.EnumDisplayMonitors.argtypes = [w.HDC, ctypes.POINTER(w.RECT), self._monitor_proc_type, w.LPARAM]
+        u.EnumDisplayMonitors.restype = w.BOOL
+        u.EnumWindows.argtypes = [self._enum_proc_type, w.LPARAM]
+        u.EnumWindows.restype = w.BOOL
+        u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.c_void_p]
+        u.GetMonitorInfoW.restype = w.BOOL
         u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
         u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
         u.GetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int]
@@ -45,9 +56,13 @@ class Win32ForConfirmWindow:
         self._hook_proc = None
 
     # --- 位置 ---
-    def window_rect(self, hwnd: int) -> Rect:
+    def window_rect(self, hwnd: int) -> Rect | None:
+        """窓の外枠。読めない・大きさが 0 なら None（呼び出し側は止める側に倒す）。"""
         rect = self._w.RECT()
-        self._user32.GetWindowRect(self._w.HWND(hwnd), self._ctypes.byref(rect))
+        if not self._user32.GetWindowRect(self._w.HWND(hwnd), self._ctypes.byref(rect)):
+            return None
+        if rect.right <= rect.left or rect.bottom <= rect.top:
+            return None
         return (rect.left, rect.top, rect.right, rect.bottom)
 
     def work_areas(self) -> list[Rect]:
@@ -57,7 +72,7 @@ class Win32ForConfirmWindow:
             _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD)]
 
         areas: list[Rect] = []
-        proc_type = ctypes.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+        proc_type = self._monitor_proc_type
 
         def collect(monitor, _hdc, _rect, _data):
             info = MONITORINFO()
@@ -71,17 +86,39 @@ class Win32ForConfirmWindow:
         return areas
 
     def input_dialog_rect(self) -> Rect | None:
-        """前面が、ほかのプロセスの「持ち主のある窓」（JDL の検索・科目追加・補助追加）なら、その外枠。"""
-        front = self._user32.GetForegroundWindow()
+        """前面の窓の持ち主（JDL 本体）が持つ、見えている画面（検索・科目追加・補助追加）すべてを囲む外枠。
+
+        前面でない瞬間の画面も避ける（前面だけを見ると、その瞬間に重なる場所へ置いてしまう）。
+        画面がなければ None。外枠が読めなければ RuntimeError（止める側）。"""
+        u = self._user32
+        front = u.GetForegroundWindow()
         if not front:
             return None
-        if int(self._user32.GetAncestor(front, GA_ROOTOWNER) or 0) == int(front):
-            return None  # 持ち主のない窓（JDL 本体など）
-        pid = self._w.DWORD()
-        self._user32.GetWindowThreadProcessId(front, self._ctypes.byref(pid))
-        if pid.value == self._kernel32.GetCurrentProcessId():
+        root = int(u.GetAncestor(front, GA_ROOTOWNER) or 0)
+        if not root:
             return None
-        return self.window_rect(int(front))
+        pid = self._w.DWORD()
+        u.GetWindowThreadProcessId(self._w.HWND(root), self._ctypes.byref(pid))
+        if pid.value == self._kernel32.GetCurrentProcessId():
+            return None  # 自分の窓
+        owned: list[int] = []
+
+        def collect(hwnd, _data):
+            handle = int(hwnd or 0)
+            if handle and handle != root and u.IsWindowVisible(hwnd) and int(u.GetAncestor(hwnd, GA_ROOTOWNER) or 0) == root:
+                owned.append(handle)
+            return True
+
+        u.EnumWindows(self._enum_proc_type(collect), 0)
+        rects = []
+        for handle in owned:
+            rect = self.window_rect(handle)
+            if rect is None:
+                raise RuntimeError("JDL の画面の位置が読めません")
+            rects.append(rect)
+        if not rects:
+            return None
+        return (min(r[0] for r in rects), min(r[1] for r in rects), max(r[2] for r in rects), max(r[3] for r in rects))
 
     def make_no_activate(self, hwnd: int) -> None:
         u, h = self._user32, self._w.HWND(hwnd)
