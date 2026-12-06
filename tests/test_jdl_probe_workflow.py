@@ -964,7 +964,7 @@ class JdlProbeWorkflowTests(unittest.TestCase):
         header, row = rows
 
         self.assertEqual(result.conversion_result.status.value, "SUCCESS")
-        self.assertEqual(row[header.index("貸方課区")], "売一種")
+        self.assertEqual(row[header.index("貸方課区")], "売\u3000上")  # 原則課税の会社（0003 実機）
         self.assertEqual(row[header.index("貸方税区")], "10%")
         self.assertEqual(row[header.index("借方課区")], "")
         self.assertEqual(row[header.index("借方税区")], "")
@@ -1037,7 +1037,7 @@ class JdlProbeWorkflowTests(unittest.TestCase):
         header, row = rows
         self.assertEqual(row[header.index("貸方補助")], "1")
         self.assertEqual(row[header.index("貸方補助名称")], "架空売上補助")
-        self.assertEqual(row[header.index("貸方課区")], "売一種")
+        self.assertEqual(row[header.index("貸方課区")], "売\u3000上")  # 原則課税の会社（0003 実機）
 
     def test_tax_sales_10_with_wrong_parent_subaccount_is_blocked(self) -> None:
         self._write_profile(
@@ -1103,7 +1103,7 @@ class JdlProbeWorkflowTests(unittest.TestCase):
         self.assertEqual(row[header.index("日付")], "20261104")
         self.assertEqual(row[header.index("貸方補助")], "1")
         self.assertEqual(row[header.index("貸方補助名称")], "架空売上補助")
-        self.assertEqual(row[header.index("貸方課区")], "売一種")
+        self.assertEqual(row[header.index("貸方課区")], "売\u3000上")  # 原則課税の会社（0003 実機）
         self.assertEqual(row[header.index("貸方税区")], "軽減8%")
         self.assertEqual(row[header.index("借方税区")], "")
 
@@ -1415,7 +1415,7 @@ class JdlProbeWorkflowTests(unittest.TestCase):
                     "課税売上 10%": MappingValue(
                         source_value="課税売上 10%", target_value="10%",
                         status=MappingStatus.USER_CONFIRMED,
-                        metadata={"jdl_tax_scope": "売一種", "jdl_evidence_id": "EVID-JDL-TAX-SALES-10-INCLUSIVE-HAND-001"},
+                        metadata={"jdl_tax_scope": "売\u3000上", "jdl_evidence_id": "EVID-JDL-TAX-SALES-10-INCLUSIVE-HAND-001"},
                     )
                 } if include_sales_tax else {}),
                 **({
@@ -1424,7 +1424,7 @@ class JdlProbeWorkflowTests(unittest.TestCase):
                         target_value="軽減8%",
                         status=MappingStatus.USER_CONFIRMED,
                         metadata={
-                            "jdl_tax_scope": "売一種",
+                            "jdl_tax_scope": "売\u3000上",
                             "jdl_evidence_id": "EVID-JDL-SUBACCOUNT-TAX-REDUCED-8-HAND-001",
                         },
                     )

@@ -88,9 +88,9 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         self.assertEqual([row[23] for row in rows[1:]], list(SIX_TAX_CASE_IDENTITIES))
         self.assertEqual([(row[8], row[9], row[18], row[19]) for row in rows[1:]], [
             ("仕　入", "10%", "", ""),
-            ("", "", "売一種", "10%"),
+            ("", "", "売\u3000上", "10%"),
             ("仕　入", "軽減8%", "", ""),
-            ("", "", "売一種", "軽減8%"),
+            ("", "", "売\u3000上", "軽減8%"),
             ("非仕入", "", "", ""),
             ("", "", "", ""),
         ])
@@ -126,6 +126,19 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         self.assertEqual(result.status, ConversionStatus.SUCCESS, result.validation_results)
         self.assertEqual(len(rows), 9)
         self.assertIn(TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID, result.output_validation_result.evidence_profiles)
+
+    def test_standard_company_does_not_write_sales_class_uriichishu(self) -> None:
+        # 原則課税の会社では「売一種」がファイルごと拒否される（0003 実機）。書き出す前に止める
+        profile = self._profile()
+        tax = dict(profile.tax_mappings)
+        tax["課税売上 10%"] = self._mapping("課税売上 10%", "10%", "売一種", "S10")
+        profile = replace(profile, tax_mappings=tax)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "blocked.csv"
+            result = self._convert(FIXTURE, output, profile, self._context())
+            self.assertFalse(output.exists())
+        self.assertNotEqual(result.status, ConversionStatus.SUCCESS)
+        self.assertIn("JDL-OUT-TAX-LITERAL", {item.rule_id for item in result.validation_results})
 
     def test_one_wrong_parent_subaccount_blocks_whole_batch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -380,9 +393,9 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         }
         tax = {
             "課税仕入 10%": self._mapping("課税仕入 10%", "10%", "仕　入", "P10"),
-            "課税売上 10%": self._mapping("課税売上 10%", "10%", "売一種", "S10"),
+            "課税売上 10%": self._mapping("課税売上 10%", "10%", "売\u3000上", "S10"),
             "課税仕入 (軽)8%": self._mapping("課税仕入 (軽)8%", "軽減8%", "仕　入", "PR8"),
-            "課税売上 (軽)8%": self._mapping("課税売上 (軽)8%", "軽減8%", "売一種", "SR8"),
+            "課税売上 (軽)8%": self._mapping("課税売上 (軽)8%", "軽減8%", "売\u3000上", "SR8"),
             "非課税仕入": self._mapping("非課税仕入", "", "非仕入", "NTP"),
             "対象外": self._mapping("対象外", "", "", "EVID-JDL-MF-TAX-OUT-OF-SCOPE-SUBACCOUNT-ROUNDTRIP-001"),
         }

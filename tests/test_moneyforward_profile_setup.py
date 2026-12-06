@@ -409,8 +409,8 @@ class MoneyForwardProfileSetupTests(unittest.TestCase):
         self.assertEqual(tuple(item.source_value for item in items), source_values)
         self.assertEqual(
             tuple((item.target_scope, item.target_value) for item in items),
-            (("仕　入", "10%"), ("売一種", "10%"), ("仕　入", "軽減8%"),
-             ("売一種", "軽減8%"), ("非仕入", ""), ("非売上", ""),
+            (("仕　入", "10%"), ("売\u3000上", "10%"), ("仕　入", "軽減8%"),
+             ("売\u3000上", "軽減8%"), ("非仕入", ""), ("非売上", ""),
              ("", "")),
         )
 

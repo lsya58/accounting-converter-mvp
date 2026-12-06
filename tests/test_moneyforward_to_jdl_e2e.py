@@ -819,9 +819,9 @@ class MoneyForwardToJdlSyntheticE2ETests(unittest.TestCase):
         context_hash = self._context_hash(context)
         specs = {
             "課税仕入 10%": ("10%", "仕　入", "EVID-JDL-MF-TAX-PURCHASE-10-ROUNDTRIP-001"),
-            "課税売上 10%": ("10%", "売一種", "EVID-JDL-MF-TAX-SALES-10-SUBACCOUNT-ROUNDTRIP-001"),
+            "課税売上 10%": ("10%", "売\u3000上", "EVID-JDL-MF-TAX-SALES-10-SUBACCOUNT-ROUNDTRIP-001"),
             "課税仕入 (軽)8%": ("軽減8%", "仕　入", "EVID-JDL-MF-TAX-PURCHASE-REDUCED-8-SUBACCOUNT-ROUNDTRIP-001"),
-            "課税売上 (軽)8%": ("軽減8%", "売一種", "EVID-JDL-MF-TAX-SALES-REDUCED-8-SUBACCOUNT-ROUNDTRIP-001"),
+            "課税売上 (軽)8%": ("軽減8%", "売\u3000上", "EVID-JDL-MF-TAX-SALES-REDUCED-8-SUBACCOUNT-ROUNDTRIP-001"),
             "非課税仕入": ("", "非仕入", "EVID-JDL-MF-TAX-NONTAXABLE-PURCHASE-SUBACCOUNT-ROUNDTRIP-001"),
             "対象外": ("", "", "EVID-JDL-MF-TAX-OUT-OF-SCOPE-SUBACCOUNT-ROUNDTRIP-001"),
         }

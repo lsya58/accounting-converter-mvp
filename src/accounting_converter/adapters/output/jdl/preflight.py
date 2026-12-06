@@ -40,6 +40,10 @@ from .models import (
 
 TAX_SCOPE_PURCHASE = "仕　入"
 TAX_SCOPE_SALES = "売一種"
+# 原則課税の会社の売上の課区。0003（原則・税込）では「売一種」がファイルごと拒否され、「売　上」で
+# 28 仕訳が入り書き出しで一致した（tests/evidence/jdl_taxincl_multigroup、2026-12-06）。税抜・原則の会社でも
+# 「売一種」は拒否されている（tests/evidence/e2e/mf_tax_sales10_excluded_proportional_cash）。
+TAX_SCOPE_SALES_STANDARD = "売\u3000上"
 TAX_CATEGORY_TEN_PERCENT = "10%"
 TAX_CATEGORY_REDUCED_EIGHT_PERCENT = "軽減8%"
 TAX_SCOPE_NON_TAXABLE_PURCHASE = "非仕入"
@@ -218,6 +222,19 @@ TAX_INCLUDED_FAMILY = frozenset({
     JdlEvidenceProfile.TAX_NON_TAXABLE_SALES_SUBACCOUNT_INCLUDED_1111,
     JdlEvidenceProfile.TAX_OUT_OF_SCOPE_SUBACCOUNT_INCLUDED_1111,
 })
+def included_sales_scope(context: JdlTargetContext) -> str:
+    """税込の売上の課区.
+
+    原則課税の会社は「売　上」。0003（原則・税込）と 0002・会社A（原則・税抜）では「売一種」がファイルごと
+    拒否された（黙って変わるのではなく、取込が止まる）。以前「売一種」が通った確認は、記録上は原則課税だが、
+    JDL の新規作成の初期値（簡易・第一種・税込）のままだった可能性がある。原則以外は「売一種」のまま
+    （簡易課税の事業区分ごとの課区は別に確認する）。
+    """
+    if context.effective_taxation_method is JdlTaxationMethod.STANDARD:
+        return TAX_SCOPE_SALES_STANDARD
+    return TAX_SCOPE_SALES
+
+
 SIX_TAX_BATCH_PROFILE_SEQUENCE = (
     JdlEvidenceProfile.TAX_PURCHASE_10_SUBACCOUNT_INCLUDED_1111,
     JdlEvidenceProfile.TAX_SALES_10_SUBACCOUNT_INCLUDED_1111,
@@ -918,7 +935,7 @@ class JdlOutputPreflight:
                 included=True,
                 errors=errors,
                 tax_side=Side.CREDIT,
-                expected_scope=TAX_SCOPE_SALES,
+                expected_scope=self._included_sales_scope(),
             )
         elif evidence is JdlEvidenceProfile.TAX_SALES_10_SUBACCOUNT_INCLUDED_1111:
             self._validate_tax(
@@ -928,7 +945,7 @@ class JdlOutputPreflight:
                 included=True,
                 errors=errors,
                 tax_side=Side.CREDIT,
-                expected_scope=TAX_SCOPE_SALES,
+                expected_scope=self._included_sales_scope(),
                 allow_tax_side_subaccount=True,
             )
         elif evidence is JdlEvidenceProfile.TAX_SALES_REDUCED_8_SUBACCOUNT_INCLUDED_1111:
@@ -939,7 +956,7 @@ class JdlOutputPreflight:
                 included=True,
                 errors=errors,
                 tax_side=Side.CREDIT,
-                expected_scope=TAX_SCOPE_SALES,
+                expected_scope=self._included_sales_scope(),
                 expected_category=TAX_CATEGORY_REDUCED_EIGHT_PERCENT,
                 expected_reduced_rate=True,
                 allow_tax_side_subaccount=True,
@@ -1233,6 +1250,9 @@ class JdlOutputPreflight:
             errors.append(self._error("JDL-OUT-OPPOSITE-TAX", "Evidence対象外sideの課税値は使用できません。", "tax", entry))
         self._validate_optional_subaccount(debit, entry, errors)
         self._validate_optional_subaccount(credit, entry, errors)
+
+    def _included_sales_scope(self) -> str:
+        return included_sales_scope(self.context)
 
     def _validate_file_combination(
         self,

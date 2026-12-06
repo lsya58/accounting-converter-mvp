@@ -30,6 +30,7 @@ from .preflight import (
     SIMPLE_PLUS_SIMPLE_EVIDENCE_ID,
     SIX_TAX_BATCH_EVIDENCE_ID,
     TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+    included_sales_scope,
     SIX_TAX_BATCH_PROFILE_SEQUENCE,
     JdlOutputBlockedError,
     JdlOutputPreflight,
@@ -70,6 +71,7 @@ __all__ = [
     "SIMPLE_PLUS_SIMPLE_EVIDENCE_ID",
     "SIX_TAX_BATCH_EVIDENCE_ID",
     "TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID",
+    "included_sales_scope",
     "SIX_TAX_BATCH_PROFILE_SEQUENCE",
     "jdl_ibex_35_5_output_profile",
 ]

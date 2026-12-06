@@ -9,6 +9,8 @@ from typing import Mapping
 
 from accounting_converter.adapters.input.moneyforward import MoneyForwardInputAdapter
 from accounting_converter.adapters.output.jdl import (
+    TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+    included_sales_scope,
     JdlAccountIdentity,
     JdlOutputRuntimeFactory,
     JdlTargetContext,
@@ -609,6 +611,11 @@ class MoneyForwardProfileSetupService:
             "非課税売上": ("", "非課税売上", "非売上", "EVID-JDL-MF-TAX-NONTAXABLE-SALES-SUBACCOUNT-ROUNDTRIP-001"),
                 "対象外": ("", "対象外", "", "EVID-JDL-MF-TAX-OUT-OF-SCOPE-SUBACCOUNT-ROUNDTRIP-001"),
             }
+            if included_sales_scope(context) != "売一種":
+                # 原則課税と明示して確かめた会社は売上の課区「売　上」（0003 実機。「売一種」はファイルごと拒否された）
+                for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
+                    specs[name] = (label, f"売上 / {label}", included_sales_scope(context),
+                                   TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID)
         items: list[TaxMappingSetupItem] = []
         for source in source_values:
             if not source:
