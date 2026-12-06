@@ -40,6 +40,8 @@ JDL_TAX_METHODS = ACCEPTED_TAX_METHODS
 MF_ROUNDINGS = mfi.OBSERVED_ROUNDINGS
 JDL_ROUNDINGS = jdi.OBSERVED_ROUNDINGS
 JDL_COMPANIES = jdi.JDL_COMPANIES
+JDL_SIMPLIFIED_CATEGORIES = jdi.SIMPLIFIED_CATEGORIES
+JDL_SIMPLIFIED_COMPANIES = jdi.SIMPLIFIED_COMPANIES
 IMPORT_SETTINGS = {
     "freee": "freee での取込: 振替伝票 → インポート → 他社会計ソフト仕訳のインポート。"
              "税額の扱いは「全ての金額が内税(税込) ※税額自動計算なし」を選びます。"
@@ -69,6 +71,7 @@ class ConversionRequest:
     yayoi_accounting: str | None = None
     jdl_rounding: str | None = None
     jdl_company: str | None = None  # 書き出し先の JDL の会社の経理方式・課税方式（jdi.JDL_COMPANIES。利用者が確かめた値）
+    jdl_simplified_category: str | None = None  # 簡易課税の会社の主たる事業区分（第一種〜第六種。利用者が確かめた値）
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
     # freee の管理番号を外して変換する（変換先に列がない。利用者が選んだときだけ。Reo の判断 2026-12-06）
@@ -97,6 +100,7 @@ class ConversionResult:
     excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
     format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
     dropped_references: tuple = ()         # 利用者の選択で外した freee の管理番号（(仕訳, 管理番号)）
+    business_category_note: str = ""       # 簡易課税の JDL の会社で、課税売上を売N種で書いたお知らせ（税務の判断に関わる）
 
     @property
     def complete(self) -> bool:
@@ -201,16 +205,23 @@ def _check(request: ConversionRequest) -> None:
         raise JournalConversionError(f"変換先「{request.target}」には対応していません")
     if request.source == request.target:
         raise JournalConversionError("入力元と変換先が同じです")
-    if "jdl" in (request.source, request.target) and request.jdl_tax_method not in JDL_TAX_METHODS:
+    if jdl_tax_method_needed(request) and request.jdl_tax_method not in JDL_TAX_METHODS:
         raise JournalConversionError(
             "入力元か変換先が JDL のときは、JDL の会社の仕入税額控除の方式を選んでください"
             f"（対応: {'、'.join(JDL_TAX_METHODS)}）"
         )
-    if request.target == "jdl" and request.jdl_tax_method not in jdi.ACCEPTED_TAX_METHODS:
+    if jdl_tax_method_needed(request) and request.target == "jdl" and request.jdl_tax_method not in jdi.ACCEPTED_TAX_METHODS:
         raise JournalConversionError(
             f"変換先が JDL のときは、控除方式「{request.jdl_tax_method}」の会社にはまだ書き出せません"
             f"（対応: {'、'.join(jdi.ACCEPTED_TAX_METHODS)}）"
         )
+
+
+def jdl_tax_method_needed(request: ConversionRequest) -> bool:
+    """JDL の会社の仕入税額控除の方式を聞くか。入力元が JDL なら読むために要る。変換先が簡易課税の会社なら控除方式はない."""
+    if request.source == "jdl":
+        return True
+    return request.target == "jdl" and request.jdl_company not in jdi.SIMPLIFIED_COMPANIES
 
 
 def check_jdl_company(request: ConversionRequest) -> None:
@@ -225,8 +236,12 @@ def check_jdl_company(request: ConversionRequest) -> None:
     if request.jdl_company not in jdi.WRITABLE_COMPANIES:
         raise JournalConversionError(
             f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
-            f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）。この会社には JDL がファイル全体を拒否する書き方になるため、"
-            "最初から止めています。MF の仕訳なら、移行の画面（MF→JDL）は簡易課税の会社にも書き出せます"
+            f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）"
+        )
+    if request.jdl_company in jdi.SIMPLIFIED_COMPANIES and request.jdl_simplified_category not in JDL_SIMPLIFIED_CATEGORIES:
+        raise JournalConversionError(
+            "簡易課税の JDL の会社では、会社の設定で主たる事業区分を確かめて選んでください"
+            f"（{'、'.join(JDL_SIMPLIFIED_CATEGORIES)}）。課税売上はすべてその事業区分（売N種）で書きます"
         )
 
 
@@ -389,6 +404,7 @@ def convert(
         plans = jdi.plan_entries(
             entries, vendor, mapping, tax_method=request.jdl_tax_method or "", rounding=request.jdl_rounding or "",
             probe=request.probe, company=request.jdl_company or jdi.TAX_EXCLUSIVE,
+            simplified_category=request.jdl_simplified_category,
         )
         render = jdi.render
     elif request.target == "yayoi":
@@ -430,6 +446,15 @@ def convert(
         report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を直した仕訳 {journals} 件（{len(format_changes)} 行・{kinds}）。"
                   "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n"
                   + "\n".join(listed + more) + "\n")
+    category_note = ""
+    if request.target == "jdl" and request.jdl_company in jdi.SIMPLIFIED_COMPANIES:
+        scope = jdi.SIMPLIFIED_SALES_SCOPES.get(request.jdl_simplified_category or "", "")
+        sales_rows = sum(row[8] == scope or row[18] == scope for plan in ready_plans for row in plan.rows)
+        if sales_rows:
+            category_note = (f"課税売上の {sales_rows} 行は、選んだ主たる事業区分（{request.jdl_simplified_category}）"
+                             f"の課区「{scope}」で書きました。ほかの事業区分の売上があれば、取込のあと JDL で課区を直してください"
+                             "（どの事業区分かは自動では決めません）。")
+            report = report.rstrip("\n") + "\n\n" + category_note + "\n"
     output_ids = {plan.entry_id for plan in ready_plans}
     dropped_references = tuple(item for item in dropped if item[0] in output_ids)
     if dropped_references:
@@ -443,6 +468,7 @@ def convert(
         excluded_already_output=excluded,
         format_changes=format_changes,
         dropped_references=dropped_references,
+        business_category_note=category_note,
     )
 
 

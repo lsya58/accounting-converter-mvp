@@ -475,14 +475,14 @@ class JdlCompanyKindTest(FreeeToJdlCase):
         code, out, err = self.run_tool("sheet", *base, "--out", str(sheet))
         self.assertEqual(0, code, out + err)
         filled = self.fill(sheet, FREEE_TO_JDL)
-        for company in ("簡易課税（税抜・税込とも）", None):
+        for company in ("税抜経理・簡易課税", None):  # 簡易課税で事業区分なし・会社の設定なし
             with self.subTest(company=company):
                 out_path = self.dir / "jdl.csv"
                 extra = ("--jdl-company", company) if company else ()
                 code, report, err = self.run_tool("convert", *base, *extra, "--sheet", str(filled), "--out", str(out_path))
                 self.assertNotEqual(0, code)
                 self.assertFalse(out_path.exists())
-                self.assertIn("まだ対応していません" if company else "経理方式・課税方式", report + err)
+                self.assertIn("主たる事業区分" if company else "経理方式・課税方式", report + err)
 
 
 TAXINCL_EVIDENCE = Path(__file__).parent / "evidence" / "jdl_taxincl_recompute_t1"
@@ -540,3 +540,50 @@ class JdlTaxInclusiveCompanyTest(FreeeToJdlCase):
             "--reexport", str(TAXINCL_EVIDENCE / "reexport_20261123.csv"))
         self.assertEqual(0, code, report + err)
         self.assertIn("一致", report)
+
+
+class JdlSimplifiedCompanyTest(FreeeToJdlCase):
+    """簡易課税の会社: 課税売上は利用者が確かめた主たる事業区分の売N種で書く（0004 簡易・税抜、0008 簡易・税込）."""
+
+    def plans(self, company, *journals):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(*journals))
+        accounts = {("合成仕入", None): FreeeAccount("8661 事務用品費", None),
+                    ("合成売上", None): FreeeAccount("6121 売上高", None),
+                    ("合成現金", None): FreeeAccount("1111 現金", None)}
+        return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て",
+                                company=company, simplified_category="第五種")
+
+    def test_tax_exclusive_simplified_keeps_method_and_tax(self):
+        plans = self.plans("税抜経理・簡易課税", sale(), purchase())
+        self.assertEqual([[], []], [p.blockers for p in plans])
+        self.assertEqual(["売五種", "10%", "外税", "1100", "100"], plans[0].rows[0][18:23])
+        self.assertEqual(["仕　入", "10%", "内税", "550", "50"], plans[1].rows[0][8:13])
+
+    def test_tax_inclusive_simplified_blank_method_and_zero_tax(self):
+        plans = self.plans("税込経理・簡易課税", sale(), purchase())
+        self.assertEqual([[], []], [p.blockers for p in plans])
+        self.assertEqual(["売五種", "10%", "", "1100", "0"], plans[0].rows[0][18:23])
+        self.assertEqual(["仕　入", "10%", "", "550", "0"], plans[1].rows[0][8:13])
+
+    def test_category_is_required(self):
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        with self.assertRaises(jdi.JdlJournalImportError):
+            jdi.plan_entries([], ct.FREEE, {}, tax_method="一括比例配分", rounding="切捨て", company="税抜経理・簡易課税")
+
+    def test_cli_reports_the_business_category(self):
+        source = self.source(sale())
+        accounts = self.accounts(*JDL_ACCOUNTS)
+        base = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
+                "--jdl-rounding", "切捨て",  # 簡易課税には控除方式がないので聞かない
+                "--jdl-company", "税込経理・簡易課税", "--jdl-simplified-category", "第一種")
+        sheet = self.dir / "sheet.csv"
+        self.run_tool("sheet", *base, "--out", str(sheet))
+        out_path = self.dir / "jdl.csv"
+        code, report, err = self.run_tool("convert", *base, "--sheet", str(self.fill(sheet, FREEE_TO_JDL)), "--out", str(out_path))
+        self.assertEqual(0, code, report + err)
+        self.assertIn("課区「売一種」で書きました", report)
+        self.assertIn(",売一種,10%,,1100,0,", out_path.read_bytes().decode("cp932"))

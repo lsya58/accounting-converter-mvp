@@ -145,11 +145,19 @@ class JournalConversionDialog(QDialog):
         self.jdl_company_combo = WheelSafeComboBox()
         self.jdl_company_combo.setAccessibleName("JDL の会社の経理方式・課税方式")
         self.jdl_company_combo.setToolTip(
-            "JDL の会社の設定で確かめてください。いまは原則課税の会社（税抜経理・税込経理）に書き出せます"
-            "（簡易課税の会社には JDL がファイル全体を拒否する書き方になるため、最初から止めます）")
+            "JDL の会社の設定で確かめてください。税込経理の会社には税入力方法 空欄・消費税0 で書き、"
+            "簡易課税の会社では課税売上を主たる事業区分の課区（売N種）で書きます")
         self.jdl_company_combo.addItem(CHOOSE, None)
         for company in jc.JDL_COMPANIES:
             self.jdl_company_combo.addItem(company, company)
+        self.jdl_category_combo = WheelSafeComboBox()
+        self.jdl_category_combo.setAccessibleName("JDL の会社の主たる事業区分")
+        self.jdl_category_combo.setToolTip(
+            "簡易課税の会社だけ。JDL の会社の設定で確かめてください。課税売上はすべてこの事業区分（売N種）で書きます。"
+            "ほかの事業区分の売上があれば、取込のあと JDL で直してください（自動では分けません）")
+        self.jdl_category_combo.addItem(CHOOSE, None)
+        for category in jc.JDL_SIMPLIFIED_CATEGORIES:
+            self.jdl_category_combo.addItem(category, category)
         self.mf_rounding_combo = WheelSafeComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
@@ -168,6 +176,7 @@ class JournalConversionDialog(QDialog):
         form.addRow("JDL の控除方式", self.jdl_method_combo)
         form.addRow("JDL の端数処理", self.jdl_rounding_combo)
         form.addRow("JDL の経理・課税方式", self.jdl_company_combo)
+        form.addRow("JDL の主たる事業区分", self.jdl_category_combo)
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
@@ -314,7 +323,7 @@ class JournalConversionDialog(QDialog):
         buttons.addWidget(self.close_button)
         outer.addLayout(buttons)
         for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.jdl_rounding_combo,
-                      self.jdl_company_combo,
+                      self.jdl_company_combo, self.jdl_category_combo,
                       self.mf_rounding_combo):
             combo.currentIndexChanged.connect(lambda _index: self._settings_changed())
         self._refresh()
@@ -341,7 +350,10 @@ class JournalConversionDialog(QDialog):
 
     @property
     def uses_jdl(self) -> bool:
-        return "jdl" in (self.source, self.target)
+        """JDL の控除方式を聞くか（入力元が JDL、または変換先が簡易課税でない JDL の会社）."""
+        if self.source == "jdl":
+            return True
+        return self.target == "jdl" and not self.simplified_company
 
     def missing(self, *, for_convert: bool) -> list[str]:
         """まだ足りない入力（画面に出す文）."""
@@ -356,19 +368,29 @@ class JournalConversionDialog(QDialog):
             items.append("JDL の端数処理")
         if for_convert and self.target == "jdl" and self.jdl_company_combo.currentData() is None:
             items.append("JDL の経理・課税方式")
+        if for_convert and self.simplified_company and self.jdl_category_combo.currentData() is None:
+            items.append("JDL の主たる事業区分")
         if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
             items.append("MF の端数処理")
         return items
+
+    @property
+    def simplified_company(self) -> bool:
+        combo = getattr(self, "jdl_company_combo", None)
+        return self.target == "jdl" and combo is not None and combo.currentData() in jc.JDL_SIMPLIFIED_COMPANIES
 
     def blocked_reason(self) -> str:
         """設定の組み合わせだけで先に進めない理由（なければ空）。押してから止まるより、選んだ時点で知らせる."""
         if self.source and self.source == self.target:
             return "入力元と変換先が同じソフトです。変換先を選び直してください。"
         if self.target == "jdl" and self.jdl_company_combo.currentData() is not None:
+            if self.simplified_company and self.jdl_category_combo.currentData() is None:
+                return ""  # まだ選んでいない欄として案内する
             try:
                 jc.check_jdl_company(jc.ConversionRequest(
                     source=self.source, target="jdl", source_path=Path("."), target_accounts=(),
-                    jdl_company=self.jdl_company_combo.currentData()))
+                    jdl_company=self.jdl_company_combo.currentData(),
+                    jdl_simplified_category=self.jdl_category_combo.currentData()))
             except jc.JournalConversionError as error:
                 return str(error)
         return ""
@@ -394,6 +416,7 @@ class JournalConversionDialog(QDialog):
         self.jdl_rounding_combo.setEnabled(self.target == "jdl")
         if getattr(self, "jdl_company_combo", None) is not None:
             self.jdl_company_combo.setEnabled(self.target == "jdl")
+            self.jdl_category_combo.setEnabled(self.simplified_company)
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         if getattr(self, "drop_reference_box", None) is not None:
             self.drop_reference_box.setEnabled(self.source == "freee")
@@ -439,6 +462,7 @@ class JournalConversionDialog(QDialog):
             mf_rounding=self.mf_rounding_combo.currentData(),
             jdl_rounding=self.jdl_rounding_combo.currentData(),
             jdl_company=self.jdl_company_combo.currentData(),
+            jdl_simplified_category=self.jdl_category_combo.currentData(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
@@ -614,6 +638,9 @@ class JournalConversionDialog(QDialog):
         if fixed:  # 摘要を直したことは、選んだ人にも必ず見えるようにお知らせに残す
             lines.append(fixed.strip())
             details = [text for text in details if text != fixed]
+        category = self.last_result.business_category_note if self.last_result is not None else ""
+        if category:  # 簡易課税の事業区分は税務の判断に関わるので、お知らせに必ず出す
+            lines.append(category)
         more = [text.strip() for text in details + work[1:] if text and text.strip()]
         self.saved_folder = path.parent
         self.open_folder_button.setVisible(True)
