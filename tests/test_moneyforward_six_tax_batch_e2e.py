@@ -152,10 +152,14 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         self.assertEqual("", unverified_company_reason(context))  # 0003（税込・原則・個別）は書ける
         proportional = replace(context, individual_credit_method_confirmed=False,
                                input_tax_credit_method=JdlInputTaxCreditMethod.PROPORTIONAL)
-        self.assertIn("個別対応方式の会社でしか", unverified_company_reason(proportional))
+        reason = unverified_company_reason(proportional)
+        self.assertIn("「税込経理・原則課税・一括比例配分方式」", reason)
+        self.assertIn("まだ実機で確かめていません", reason)
+        self.assertIn("税込経理・原則課税・個別対応方式", reason)  # 確かめた会社を並べる
+        self.assertIn("JDL で確かめてください", reason)  # 次にやること
         message = Setup._tax_context_message(("課税仕入 10%",), proportional)
         self.assertTrue(message.startswith("現在のJDL設定ではこの税区分を確認できません"))
-        self.assertIn("一括比例配分・全額控除は未確認", message)
+        self.assertIn(reason, message)
         explicit = replace(context, individual_credit_method_confirmed=False,
                            input_tax_credit_method=JdlInputTaxCreditMethod.INDIVIDUAL)
         self.assertTrue(Setup._tax_context_compatible(explicit))  # 個別対応を明示した会社も同じに扱う
@@ -164,7 +168,7 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
             standard_taxation_confirmed=False, individual_credit_method_confirmed=False,
             taxation_method=JdlTaxationMethod.SIMPLIFIED)
         self.assertFalse(Setup._tax_context_compatible(excluded_simplified))
-        self.assertIn("まだ対応していません", unverified_company_reason(excluded_simplified))
+        self.assertIn("「税抜経理・簡易課税」", unverified_company_reason(excluded_simplified))
 
     def test_simplified_company_writes_sales_by_business_category(self) -> None:
         # 0008（簡易・税込・第一種）: 売一種〜売六種は通り、「売　上」は拒否された
