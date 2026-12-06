@@ -41,7 +41,16 @@ from accounting_converter.profiles.jdl_official import (
 )
 
 COLUMN_COUNT = 30
-ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除")
+ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除", "個別対応方式")
+INDIVIDUAL = "個別対応方式"
+# 個別対応方式の会社: 用途区分は課区そのもの（仕　入＝課税売上対応、仕非売、仕共通）。元の税区分の用途区分をそのまま運ぶ
+# （利用者が「元の会社も個別対応方式で、用途区分を元のとおり運ぶ」と確かめたときだけ。振り分けは自動ではしない）。
+# 0007（税抜・個別）: 仕　入／仕非売／仕共通 × 10%・軽減8%・内税・明示税額が取込・再Exportで一致。
+# 0003（税込・個別）: 仕　入／仕非売／仕共通 × 10%（方法空欄・消費税0）と、売　上 10%・軽減8%・非仕入・対象外が一致。
+_INDIVIDUAL_SPLIT = (ct.Allocation.COMMON, ct.Allocation.NON_TAXABLE)
+_INDIVIDUAL_INCLUSIVE_SPLIT_OBSERVED = (
+    ct.purchase("10", allocation=ct.Allocation.COMMON), ct.purchase("10", allocation=ct.Allocation.NON_TAXABLE),
+)
 OBSERVED_ROUNDINGS = ("切捨て",)
 # 書き出し先の JDL の会社の経理方式・課税方式。この書き出しが実機で確かめたのは 0002（税抜経理・原則課税）だけ。
 # 税込経理の会社は税入力方法が空欄・消費税0、簡易課税の会社は売上の課区が売一種〜売六種でないとファイル全体を
@@ -163,6 +172,7 @@ def _side(
     probe: bool = False,
     company: str = TAX_EXCLUSIVE,
     simplified_category: str | None = None,
+    individual: bool = False,
 ) -> list[str]:
     """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
     if line is None:
@@ -196,9 +206,13 @@ def _side(
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
-    if entry.tax.allocation in (ct.Allocation.COMMON, ct.Allocation.NON_TAXABLE):
-        # 仕共通・仕非売は個別対応方式の会社だけの課区。この書き出しは一括比例配分・全額控除の会社向け
+    split = entry.tax.allocation in _INDIVIDUAL_SPLIT
+    if split and not individual:
+        # 仕共通・仕非売は個別対応方式の会社だけの課区
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
+        return empty
+    if split and company in INCLUSIVE_COMPANIES and entry.tax not in _INDIVIDUAL_INCLUSIVE_SPLIT_OBSERVED:
+        blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED:{tax.category}")
         return empty
     scope, category, method = entry.name.split("｜")
     inclusive = company in INCLUSIVE_COMPANIES
@@ -209,7 +223,7 @@ def _side(
         if entry.tax.direction is ct.Direction.SALES and entry.tax.taxed:
             scope = SIMPLIFIED_SALES_SCOPES[simplified_category or ""]
     if inclusive:
-        if company == TAX_INCLUSIVE and entry.tax not in _TAX_INCLUSIVE_OBSERVED:
+        if company == TAX_INCLUSIVE and not split and entry.tax not in _TAX_INCLUSIVE_OBSERVED:
             blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED:{tax.category}")
             return empty
         method = ""  # 税込経理の会社は税入力方法 空欄・消費税 0 だけを受け付ける（0003）
@@ -243,6 +257,7 @@ def plan_entries(
     probe: bool = False,
     company: str = TAX_EXCLUSIVE,
     simplified_category: str | None = None,
+    individual_confirmed: bool = False,
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
     `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、補助を含め検証用の制限は外した）."""
@@ -253,6 +268,12 @@ def plan_entries(
     if company not in WRITABLE_COMPANIES:
         raise JdlJournalImportError(
             f"JDL の「{company}」の会社への書き出しには、まだ対応していません（対応: {'、'.join(WRITABLE_COMPANIES)}）"
+        )
+    individual = company not in SIMPLIFIED_COMPANIES and tax_method == INDIVIDUAL
+    if individual and not individual_confirmed:
+        raise JdlJournalImportError(
+            "個別対応方式の JDL の会社に書くときは、元の会社も個別対応方式で、元の税区分の用途区分（課税売上対応・共通・"
+            "非課税売上対応）をそのまま運ぶことを確かめてください（用途区分は自動では振り分けません）"
         )
     if company in SIMPLIFIED_COMPANIES and simplified_category not in SIMPLIFIED_CATEGORIES:
         raise JdlJournalImportError(
@@ -279,8 +300,9 @@ def plan_entries(
             problem = description_problem(row.description)
             if problem:
                 plan.blockers.append(problem)
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category)
-            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company, simplified_category)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category, individual)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company, simplified_category,
+                           individual)
             if len(rows) == 1:
                 flag = "1111"
             else:

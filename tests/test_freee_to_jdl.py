@@ -587,3 +587,74 @@ class JdlSimplifiedCompanyTest(FreeeToJdlCase):
         self.assertEqual(0, code, report + err)
         self.assertIn("課区「売一種」で書きました", report)
         self.assertIn(",売一種,10%,,1100,0,", out_path.read_bytes().decode("cp932"))
+
+
+def _individual(no, base, tax, name, rate="10"):
+    return journal(no, f"88000003{no}", day="2026-11-21", rows=[
+        {**side("借方", "合成仕入", base, name, rate, "610"), **side("貸方", "合成現金", str(int(base) + int(tax)))},
+        tax_row("借方", tax, name, rate=rate),
+    ])
+
+
+class JdlIndividualCompanyTest(FreeeToJdlCase):
+    """個別対応方式の会社: 元の用途区分をそのまま課区に運ぶ（0007 税抜・個別、0003 税込・個別）。利用者の確認が要る."""
+
+    def plans(self, company, *journals, confirmed=True):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(*journals))
+        accounts = {("合成仕入", None): FreeeAccount("8661 事務用品費", None),
+                    ("合成現金", None): FreeeAccount("1111 現金", None)}
+        return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="個別対応方式", rounding="切捨て",
+                                company=company, individual_confirmed=confirmed)
+
+    def test_allocation_is_carried_as_the_jdl_class(self):
+        plans = self.plans("税抜経理・原則課税", _individual("51", "1000", "100", "課対仕入10%"),
+                           _individual("52", "1000", "100", "共対仕入10%"),
+                           _individual("53", "1000", "100", "非対仕入10%"))
+        self.assertEqual([[]] * 3, [p.blockers for p in plans])
+        self.assertEqual(["仕　入", "10%", "内税", "1100", "100"], plans[0].rows[0][8:13])
+        self.assertEqual(["仕共通", "10%", "内税", "1100", "100"], plans[1].rows[0][8:13])
+        self.assertEqual(["仕非売", "10%", "内税", "1100", "100"], plans[2].rows[0][8:13])
+
+    def test_tax_inclusive_individual_only_observed_classes(self):
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        plans = self.plans("税込経理・原則課税", _individual("54", "1000", "100", "共対仕入10%"))
+        self.assertEqual([], plans[0].blockers)
+        self.assertEqual(["仕共通", "10%", "", "1100", "0"], plans[0].rows[0][8:13])
+        # 0003 で確かめた仕非売・仕共通は 10% だけ（軽減8% は税込の会社では未確認）
+        self.assertNotIn(ct.purchase("8", True, allocation=ct.Allocation.COMMON), jdi._INDIVIDUAL_INCLUSIVE_SPLIT_OBSERVED)
+
+    def test_confirmation_is_required(self):
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        with self.assertRaises(jdi.JdlJournalImportError):
+            self.plans("税抜経理・原則課税", _individual("56", "1000", "100", "課対仕入10%"), confirmed=False)
+
+    def test_common_still_stops_for_a_proportional_company(self):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(_individual("57", "1000", "100", "共対仕入10%")))
+        accounts = {("合成仕入", None): FreeeAccount("8661 事務用品費", None),
+                    ("合成現金", None): FreeeAccount("1111 現金", None)}
+        plans = jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て")
+        self.assertIn("SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:共対仕入10%", plans[0].blockers)
+
+    def test_cli_requires_the_confirmation(self):
+        source = self.source(_individual("58", "1000", "100", "共対仕入10%"))
+        accounts = self.accounts(*JDL_ACCOUNTS)
+        base = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
+                "--jdl-tax-method", "個別対応方式", "--jdl-rounding", "切捨て", "--jdl-company", "税抜経理・原則課税")
+        sheet = self.dir / "sheet.csv"
+        self.run_tool("sheet", *base, "--out", str(sheet))
+        filled = self.fill(sheet, FREEE_TO_JDL)
+        out_path = self.dir / "jdl.csv"
+        code, report, err = self.run_tool("convert", *base, "--sheet", str(filled), "--out", str(out_path))
+        self.assertNotEqual(0, code)
+        self.assertIn("用途区分", report + err)
+        code, report, err = self.run_tool("convert", *base, "--jdl-individual-confirmed", "--sheet", str(filled),
+                                          "--out", str(out_path))
+        self.assertEqual(0, code, report + err)
+        self.assertIn(",仕共通,10%,内税,1100,100,", out_path.read_bytes().decode("cp932"))

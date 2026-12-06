@@ -159,6 +159,19 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("売一種", d.message.text())
         self.assertIn(",売一種,10%,,", out.read_bytes().decode("cp932"))
 
+    def test_individual_jdl_company_asks_to_confirm_the_allocation(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "freee")
+        self.select(d.target_combo, "jdl")
+        self.select(d.jdl_rounding_combo, "切捨て")
+        self.select(d.jdl_company_combo, "税抜経理・原則課税")
+        self.assertFalse(d.jdl_individual_box.isEnabled())
+        self.select(d.jdl_method_combo, "個別対応方式")
+        self.assertTrue(d.jdl_individual_box.isEnabled())
+        self.assertIn("JDL の用途区分の確認", d.missing(for_convert=True))
+        d.jdl_individual_box.setChecked(True)
+        self.assertNotIn("JDL の用途区分の確認", d.missing(for_convert=True))
+
     def test_freee_to_jdl_with_the_real_evidence_files(self) -> None:
         """2026-12-06 JDL 0002 で一致した入力から、画面でも同じバイト列の JDL 取込用CSVを作る."""
         evidence = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"

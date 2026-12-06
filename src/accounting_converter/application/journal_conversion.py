@@ -71,6 +71,7 @@ class ConversionRequest:
     yayoi_accounting: str | None = None
     jdl_rounding: str | None = None
     jdl_company: str | None = None  # 書き出し先の JDL の会社の経理方式・課税方式（jdi.JDL_COMPANIES。利用者が確かめた値）
+    jdl_individual_confirmed: bool = False  # 個別対応方式の JDL の会社へ: 元の用途区分をそのまま運ぶことを利用者が確かめた
     jdl_simplified_category: str | None = None  # 簡易課税の会社の主たる事業区分（第一種〜第六種。利用者が確かめた値）
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
@@ -237,6 +238,13 @@ def check_jdl_company(request: ConversionRequest) -> None:
         raise JournalConversionError(
             f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
             f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）"
+        )
+    if (request.jdl_company not in jdi.SIMPLIFIED_COMPANIES and request.jdl_tax_method == jdi.INDIVIDUAL
+            and not request.jdl_individual_confirmed):
+        raise JournalConversionError(
+            "個別対応方式の JDL の会社に書くときは、元の会社も個別対応方式で、元の税区分の用途区分（課税売上対応・共通・"
+            "非課税売上対応）をそのまま運ぶことを確かめてください。課税仕入は「仕　入」（課税売上対応）、共通対応は「仕共通」、"
+            "非課税売上対応は「仕非売」で書きます（用途区分は自動では振り分けません）"
         )
     if request.jdl_company in jdi.SIMPLIFIED_COMPANIES and request.jdl_simplified_category not in JDL_SIMPLIFIED_CATEGORIES:
         raise JournalConversionError(
@@ -405,6 +413,7 @@ def convert(
             entries, vendor, mapping, tax_method=request.jdl_tax_method or "", rounding=request.jdl_rounding or "",
             probe=request.probe, company=request.jdl_company or jdi.TAX_EXCLUSIVE,
             simplified_category=request.jdl_simplified_category,
+            individual_confirmed=request.jdl_individual_confirmed,
         )
         render = jdi.render
     elif request.target == "yayoi":

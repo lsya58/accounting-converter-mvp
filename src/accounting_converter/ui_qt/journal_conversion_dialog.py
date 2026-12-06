@@ -158,6 +158,12 @@ class JournalConversionDialog(QDialog):
         self.jdl_category_combo.addItem(CHOOSE, None)
         for category in jc.JDL_SIMPLIFIED_CATEGORIES:
             self.jdl_category_combo.addItem(category, category)
+        self.jdl_individual_box = QCheckBox("元の会社も個別対応方式で、用途区分を元の税区分のとおりに運ぶ")
+        self.jdl_individual_box.setAccessibleName("個別対応方式の用途区分を元のとおりに運ぶ")
+        self.jdl_individual_box.setToolTip(
+            "JDL の会社が個別対応方式のときだけ。課税仕入は「仕　入」（課税売上対応）、共通対応は「仕共通」、"
+            "非課税売上対応は「仕非売」で書きます。用途区分は自動では振り分けません")
+        self.jdl_individual_box.toggled.connect(lambda _checked: self._settings_changed())
         self.mf_rounding_combo = WheelSafeComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
@@ -177,6 +183,7 @@ class JournalConversionDialog(QDialog):
         form.addRow("JDL の端数処理", self.jdl_rounding_combo)
         form.addRow("JDL の経理・課税方式", self.jdl_company_combo)
         form.addRow("JDL の主たる事業区分", self.jdl_category_combo)
+        form.addRow("JDL の用途区分", self.jdl_individual_box)
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
@@ -368,11 +375,19 @@ class JournalConversionDialog(QDialog):
             items.append("JDL の端数処理")
         if for_convert and self.target == "jdl" and self.jdl_company_combo.currentData() is None:
             items.append("JDL の経理・課税方式")
+        if for_convert and self.individual_company and not self.jdl_individual_box.isChecked():
+            items.append("JDL の用途区分の確認")
         if for_convert and self.simplified_company and self.jdl_category_combo.currentData() is None:
             items.append("JDL の主たる事業区分")
         if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
             items.append("MF の端数処理")
         return items
+
+    @property
+    def individual_company(self) -> bool:
+        """変換先が個別対応方式の JDL の会社（簡易課税でない）."""
+        return (self.target == "jdl" and not self.simplified_company
+                and self.jdl_method_combo.currentData() == jc.jdi.INDIVIDUAL)
 
     @property
     def simplified_company(self) -> bool:
@@ -417,6 +432,8 @@ class JournalConversionDialog(QDialog):
         if getattr(self, "jdl_company_combo", None) is not None:
             self.jdl_company_combo.setEnabled(self.target == "jdl")
             self.jdl_category_combo.setEnabled(self.simplified_company)
+        if getattr(self, "jdl_individual_box", None) is not None:
+            self.jdl_individual_box.setEnabled(self.individual_company)
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         if getattr(self, "drop_reference_box", None) is not None:
             self.drop_reference_box.setEnabled(self.source == "freee")
@@ -463,6 +480,7 @@ class JournalConversionDialog(QDialog):
             jdl_rounding=self.jdl_rounding_combo.currentData(),
             jdl_company=self.jdl_company_combo.currentData(),
             jdl_simplified_category=self.jdl_category_combo.currentData(),
+            jdl_individual_confirmed=self.individual_company and self.jdl_individual_box.isChecked(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
