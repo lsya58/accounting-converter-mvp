@@ -159,6 +159,16 @@ class _Win32:
         self._user32.SendMessageW(self._wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_SETOPENSTATUS, 0)
         return self._user32.SendMessageW(self._wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_GETOPENSTATUS, 0) == 0
 
+    def ime_open_for_focus(self) -> bool | None:
+        """入力中の欄の日本語入力が ON か。欄がなければ None（分からない＝止める側）。"""
+        focus = self.focus()
+        if not focus:
+            return None
+        ime_window = self._imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus))
+        if not ime_window:
+            return False
+        return self._user32.SendMessageW(self._wintypes.HWND(ime_window), 0x0283, 0x0005, 0) != 0
+
     # --- 環境の指紋（読めないものは安全側の値にする） ---
     def process_path(self, pid: int) -> str:
         handle = self._kernel32.OpenProcess(0x1000, False, pid)
@@ -636,6 +646,28 @@ class JdlUiDriver:
         passed.append("科目追加の画面（保存せずに閉じた）")
         return passed
 
+    def _type_text(self, text: str, send_keys) -> None:
+        """入力欄に文字を打つ。打つ前と後に、日本語入力が OFF のままかを確かめる。
+
+        入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。そのため send_keys（前面の窓へ）を使い、
+        直前に前面の窓と入力位置を確かめている。
+        2026-12-06 G2 の5回目: 略名称の最後の1文字が変換の途中のまま残り、確定で捨てられて親の略名称のまま保存された
+        （JDL は欄に移ると少し遅れて日本語入力を ON にする）。欄に移ってから少し待って OFF にし、OFF のままかを
+        読み直してから打つ。打ったあとも OFF のままか確かめ、ON になっていれば確定の前に止める。"""
+        self.pause(0.3)
+        if not self.win32.ime_off_for_focus():
+            raise RuntimeError("入力欄の日本語入力を OFF にできません（文字が未確定のまま残るおそれ）。何もしないで止めます。")
+        self.pause(0.3)
+        if self.win32.ime_open_for_focus() is not False:
+            raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた ON になりました（文字が未確定のまま残るおそれ）。何もしないで止めます。")
+        send_keys(escape_send_keys(text), with_spaces=True, pause=0.02)
+        self.pause(0.3)
+        if self.win32.ime_open_for_focus() is not False:
+            raise RuntimeError(
+                f"「{text}」を打ったあと、日本語入力が ON になっています（変換の途中の文字が残り、確定で捨てられるおそれ）。"
+                "確定・実行は押さずに止めます。"
+            )
+
     def _do(self, window, action: UiAction) -> None:
         from pywinauto.keyboard import send_keys
 
@@ -667,11 +699,7 @@ class JdlUiDriver:
             matches = [item for item in spec.descendants() if item.rectangle() == target]
             matches[0].click_input()
         elif action.kind == "type_text":
-            # 入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。
-            # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。
-            if not self.win32.ime_off_for_focus():
-                raise RuntimeError("入力欄の日本語入力を OFF にできません（文字が未確定のまま残るおそれ）。何もしないで止めます。")
-            send_keys(escape_send_keys(action.value), with_spaces=True, pause=0.02)
+            self._type_text(action.value, send_keys)
         elif action.kind == "key":
             send_keys({"TAB": "{TAB}", "ENTER": "{ENTER}", "CLEAR": "{HOME}+{END}"}[action.value])
         elif action.kind == "expect_dialog":
