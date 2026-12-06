@@ -8,6 +8,9 @@
 3. 照合する（PASS のときだけ終了コード 0）
      python -m accounting_converter.tools.jdl_account_registration verify 予定表.csv --before 追加前.pdf --after 追加後.pdf
 
+（試作）2 の代わりに自動入力する。--run を付けないときは、打つ内容を表示するだけで何もしない
+     python -m accounting_converter.tools.jdl_account_registration autoinput 予定表.csv --before 追加前.pdf --company 0002 [--run --step]（試作中は --run に --step が必須）
+
 予定表.csv の見出し: 種類,親科目コード,親科目名,名前,略名称,補助コード
   種類は「科目」か「補助」。科目は 略名称 を空にすると名前の先頭4文字。補助は 補助コード（1〜9999）が必要。
 変換エンジンには何も手を入れない。照合が PASS しなくても、変換先の科目が完全に一致しなければ変換は止まる。
@@ -66,6 +69,12 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("plan", type=Path)
     verify.add_argument("--before", type=Path, required=True)
     verify.add_argument("--after", type=Path, required=True)
+    auto = sub.add_parser("autoinput", help="（試作）予定表どおりに JDL の画面へ入力する。--run なしは内容の表示だけ")
+    auto.add_argument("plan", type=Path)
+    auto.add_argument("--before", type=Path, required=True)
+    auto.add_argument("--company", required=True, help="JDL のウィンドウの見出しに出る会社コード（例: 0002）")
+    auto.add_argument("--run", action="store_true", help="本当に JDL を操作する（Windows・pywinauto が必要）")
+    auto.add_argument("--step", action="store_true", help="1手ずつ確認してから操作する")
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -80,6 +89,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         accounts, subs = read_plan(args.plan)
         before = read_master(args.before)
+        if args.command == "autoinput":
+            return _autoinput(args, accounts, subs, before)
         if args.command == "guide":
             problems = reg.check_requests(accounts, subs, before)
             if problems:
@@ -100,6 +111,52 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - shown to the person, never hidden
         print(f"エラー: {error}", file=sys.stderr)
         return 2
+
+
+def _autoinput(args, accounts, subs, before) -> int:
+    import json
+
+    from accounting_converter.application.jdl_account_autoinput import RECOVERY_STEPS, build_actions
+
+    plan = build_actions(accounts, subs, before, args.company)
+    print(plan.render())
+    if not args.run:
+        print("内容の表示だけです（JDL は操作していません）。動かすときは --run --step を付けてください。")
+        return 0
+    if not args.step:
+        print("試作のあいだは --run と一緒に --step を付けてください（1手ずつ確認します）。JDL は操作していません。", file=sys.stderr)
+        return 1
+    # 二重登録を防ぐ: 同じ予定表と同じ追加前 PDF の組では、一度しか動かさない
+    run_key = hashlib.sha256(args.plan.read_bytes()).hexdigest() + ":" + hashlib.sha256(args.before.read_bytes()).hexdigest()
+    log_path = args.plan.with_name(args.plan.name + ".autoinput_log.json")
+    log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {}
+    if run_key in log:
+        print(
+            "この予定表と追加前 PDF の組では、もう一度動かしたことがあります（二重に登録しないため動かしません）。\n" + RECOVERY_STEPS,
+            file=sys.stderr,
+        )
+        return 1
+    log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
+
+    def ask(prompt: str) -> bool:
+        return input(f"{prompt}\n  Enter で実行、q で止める: ").strip().lower() != "q"
+
+    try:
+        done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True)
+    except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
+        log[run_key].update(status=f"stopped: {error}")
+        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
+        return 2
+    log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
+    if done != len(plan.actions):
+        print(RECOVERY_STEPS)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
