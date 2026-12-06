@@ -110,6 +110,7 @@ def check(request: jc.ConversionRequest, decided: "Mapping[ft.AccountKey, ft.Fre
     if request.target == "jdl" and request.jdl_rounding not in jc.JDL_ROUNDINGS:
         raise jc.JournalConversionError(
             f"変換先が JDL のときは、JDL の会社の消費税の端数処理を選んでください（確認済み: {'、'.join(jc.JDL_ROUNDINGS)}）")
+    jc.check_jdl_company(request)
     entries = jc.load_entries(request)
     label = jc.TARGETS[request.target]
     # JDL の科目一覧は「1111 現金」の形なので、コードを外した名前で比べる

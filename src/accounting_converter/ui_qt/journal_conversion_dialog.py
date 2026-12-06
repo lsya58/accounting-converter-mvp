@@ -142,6 +142,14 @@ class JournalConversionDialog(QDialog):
         self.jdl_rounding_combo.addItem(CHOOSE, None)
         for rounding in jc.JDL_ROUNDINGS:
             self.jdl_rounding_combo.addItem(rounding, rounding)
+        self.jdl_company_combo = WheelSafeComboBox()
+        self.jdl_company_combo.setAccessibleName("JDL の会社の経理方式・課税方式")
+        self.jdl_company_combo.setToolTip(
+            "JDL の会社の設定で確かめてください。いまは「税抜経理・原則課税」の会社にだけ書き出せます"
+            "（ほかの会社には JDL がファイル全体を拒否する書き方になるため、最初から止めます）")
+        self.jdl_company_combo.addItem(CHOOSE, None)
+        for company in jc.JDL_COMPANIES:
+            self.jdl_company_combo.addItem(company, company)
         self.mf_rounding_combo = WheelSafeComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
@@ -159,6 +167,7 @@ class JournalConversionDialog(QDialog):
         form.addRow("変換先", self.target_combo)
         form.addRow("JDL の控除方式", self.jdl_method_combo)
         form.addRow("JDL の端数処理", self.jdl_rounding_combo)
+        form.addRow("JDL の経理・課税方式", self.jdl_company_combo)
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
@@ -305,6 +314,7 @@ class JournalConversionDialog(QDialog):
         buttons.addWidget(self.close_button)
         outer.addLayout(buttons)
         for combo in (self.source_combo, self.target_combo, self.jdl_method_combo, self.jdl_rounding_combo,
+                      self.jdl_company_combo,
                       self.mf_rounding_combo):
             combo.currentIndexChanged.connect(lambda _index: self._refresh())
         self._refresh()
@@ -344,6 +354,8 @@ class JournalConversionDialog(QDialog):
             items.append("JDL の控除方式")
         if for_convert and self.target == "jdl" and self.jdl_rounding_combo.currentData() is None:
             items.append("JDL の端数処理")
+        if for_convert and self.target == "jdl" and self.jdl_company_combo.currentData() is None:
+            items.append("JDL の経理・課税方式")
         if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
             items.append("MF の端数処理")
         return items
@@ -351,6 +363,8 @@ class JournalConversionDialog(QDialog):
     def _refresh(self) -> None:
         self.jdl_method_combo.setEnabled(self.uses_jdl)
         self.jdl_rounding_combo.setEnabled(self.target == "jdl")
+        if getattr(self, "jdl_company_combo", None) is not None:
+            self.jdl_company_combo.setEnabled(self.target == "jdl")
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         if getattr(self, "drop_reference_box", None) is not None:
             self.drop_reference_box.setEnabled(self.source == "freee")
@@ -392,6 +406,7 @@ class JournalConversionDialog(QDialog):
             jdl_tax_method=self.jdl_method_combo.currentData(),
             mf_rounding=self.mf_rounding_combo.currentData(),
             jdl_rounding=self.jdl_rounding_combo.currentData(),
+            jdl_company=self.jdl_company_combo.currentData(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )

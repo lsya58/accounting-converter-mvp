@@ -74,7 +74,7 @@ if __name__ == "__main__":
         request = jc.ConversionRequest(
             source="freee", target="jdl", source_path=evidence / "freee_source_synthetic.csv",
             target_accounts=jc.read_account_list(evidence / "jdl_accounts_0002_min.txt"),
-            jdl_tax_method="一括比例配分", jdl_rounding="切捨て")
+            jdl_tax_method="一括比例配分", jdl_rounding="切捨て", jdl_company="税抜経理・原則課税")
         result = cc.check(request)
         self.assertEqual(3, result.ready_if_accounts_decided)
         self.assertEqual(0, result.ready_now)
@@ -89,7 +89,7 @@ if __name__ == "__main__":
         self.assertIn("画面の表で変換先を選んだ科目: 3 件", result.render())
 
     def test_jdl_same_name_matches_without_the_code(self) -> None:
-        request = self.request("jdl", accounts=("1111 現金", "8621 消耗品費", "6121 売上高"), jdl_rounding="切捨て")
+        request = self.request("jdl", accounts=("1111 現金", "8621 消耗品費", "6121 売上高"), jdl_rounding="切捨て", jdl_company="税抜経理・原則課税")
         result = cc.check(request)
         self.assertNotIn("現金", result.to_decide)
         self.assertIn("会議費", result.to_decide)
