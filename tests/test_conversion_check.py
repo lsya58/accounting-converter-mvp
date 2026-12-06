@@ -66,6 +66,34 @@ class ConversionCheckTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+    def test_jdl_target_counts_like_the_real_conversion(self) -> None:
+        """JDL の科目一覧は「1111 現金」の形。決まっていない科目があっても「0件見込み」と言わない（2026-12-06 画面確認）."""
+        from accounting_converter.application import freee_target as ft
+
+        evidence = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"
+        request = jc.ConversionRequest(
+            source="freee", target="jdl", source_path=evidence / "freee_source_synthetic.csv",
+            target_accounts=jc.read_account_list(evidence / "jdl_accounts_0002_min.txt"),
+            jdl_tax_method="一括比例配分", jdl_rounding="切捨て")
+        result = cc.check(request)
+        self.assertEqual(3, result.ready_if_accounts_decided)
+        self.assertEqual(0, result.ready_now)
+        self.assertEqual(3, len(result.to_decide))
+        sheet = (evidence / "freee_to_jdl_sheet_0002.csv").read_text(encoding="utf-8-sig")
+        decided = jc.confirmed_accounts(request, sheet)
+        self.assertEqual(ft.FreeeAccount("1111 現金", None), decided[("合成現金", None)])
+        result = cc.check(request, decided)
+        self.assertEqual((), result.to_decide)
+        self.assertEqual(3, result.ready_now)
+        self.assertEqual(3, result.decided_on_screen)
+        self.assertIn("画面の表で変換先を選んだ科目: 3 件", result.render())
+
+    def test_jdl_same_name_matches_without_the_code(self) -> None:
+        request = self.request("jdl", accounts=("1111 現金", "8621 消耗品費", "6121 売上高"), jdl_rounding="切捨て")
+        result = cc.check(request)
+        self.assertNotIn("現金", result.to_decide)
+        self.assertIn("会議費", result.to_decide)
+
 
 class CheckCommandTest(unittest.TestCase):
     def test_check_command_prints_and_writes_nothing(self) -> None:

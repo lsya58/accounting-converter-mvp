@@ -210,6 +210,12 @@ class JournalConversionDialogTest(unittest.TestCase):
 
         combo = d.choice_widgets[labels.index("7312 会議費")][0]
         combo.setCurrentIndex(combo.findData("会議費"))
+        # 表で選んだ科目は、変換チェックでも「決まった」と数える（ファイルは作らない）
+        before = listing(self.dir)
+        self.click(d.check_button)
+        self.assertEqual(before, listing(self.dir))
+        self.assertIn("決める必要がある科目は0件", d.message.text())
+        self.assertIn("画面の表で変換先を選んだ科目", d.report.toPlainText())
         out = self.dir / "freee_screen.csv"
         self.saves = [out]
         self.click(d.convert_choices_button)
@@ -220,6 +226,28 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.select(d.target_combo, "mf")
         self.assertFalse(d.choices_table.isVisible())
         self.assertFalse(d.convert_choices_button.isEnabled())
+
+    def test_mouse_wheel_never_changes_a_choice(self) -> None:
+        """ページをホイールで動かしているとき、ポインタの下の科目が勝手に変わらない（2026-12-06 Windows で発生）."""
+        from PySide6.QtCore import QPoint, QPointF
+        from PySide6.QtGui import QWheelEvent
+
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.select(d.target_combo, "freee")
+        self.select(d.jdl_method_combo, "一括比例配分")
+        self.choose_files()
+        self.click(d.decide_button)
+        combos = [combo for combo, _keep in d.choice_widgets] + [d.source_combo, d.target_combo]
+        for combo in combos:
+            combo.setCurrentIndex(1)
+            for delta in (-120, 120):
+                event = QWheelEvent(QPointF(5, 5), QPointF(combo.mapToGlobal(QPoint(5, 5))), QPoint(0, 0),
+                                    QPoint(0, delta), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                                    Qt.ScrollPhase.NoScrollPhase, False)
+                QApplication.sendEvent(combo, event)
+                self.assertFalse(event.isAccepted(), combo.accessibleName())  # ページのスクロールに回す
+            self.assertEqual(1, combo.currentIndex(), combo.accessibleName())
 
     def test_ready_only_save_then_the_rest(self) -> None:
         d = self.dialog
