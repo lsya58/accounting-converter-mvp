@@ -475,7 +475,7 @@ class JdlCompanyKindTest(FreeeToJdlCase):
         code, out, err = self.run_tool("sheet", *base, "--out", str(sheet))
         self.assertEqual(0, code, out + err)
         filled = self.fill(sheet, FREEE_TO_JDL)
-        for company in ("税込経理・原則課税", "簡易課税", None):
+        for company in ("税込経理・原則課税", "簡易課税（税抜・税込とも）", None):
             with self.subTest(company=company):
                 out_path = self.dir / "jdl.csv"
                 extra = ("--jdl-company", company) if company else ()

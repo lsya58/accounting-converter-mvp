@@ -226,7 +226,7 @@ def check_jdl_company(request: ConversionRequest) -> None:
         raise JournalConversionError(
             f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
             f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）。この会社には JDL がファイル全体を拒否する書き方になるため、"
-            "最初から止めています"
+            "最初から止めています。MF の仕訳なら、移行の画面（MF→JDL）は税込経理・簡易課税の会社にも書き出せます"
         )
 
 
