@@ -322,3 +322,39 @@ class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
         record = (self.dir / "jdl_管理番号を外した仕訳.csv").read_text(encoding="utf-8-sig").splitlines()
         self.assertEqual("仕訳,外した管理番号", record[0])
         self.assertEqual(4, len(record) - 1)  # 出力に入った仕訳だけ
+
+
+class JdlSubaccountTest(FreeeToJdlCase):
+    """補助コードの書き出し（検証用 probe のときだけ。JDL での実機取込はまだ）."""
+
+    def plan(self, choice, probe):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(purchase()))
+        accounts = {("合成仕入", None): choice, ("合成現金", None): FreeeAccount("1111 現金", None)}
+        return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て", probe=probe)[0]
+
+    def test_subaccount_needs_probe_then_is_written(self):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        for choice in (FreeeAccount("8621 消耗品費", "0001 事務用"), FreeeAccount("8621-0001 消耗品費／事務用", None)):
+            with self.subTest(choice=choice):
+                self.assertIn("SYSTEM_EVIDENCE:JDL_TARGET_SUBACCOUNT_UNVERIFIED", self.plan(choice, False).blockers)
+                plan = self.plan(choice, True)
+                self.assertEqual([], plan.blockers)
+                self.assertEqual(["8621", "", "", "0001", ""], plan.rows[0][3:8])
+                self.assertEqual(["1111", "", "", "", ""], plan.rows[0][13:18])
+
+    def test_unclear_subaccount_stops(self):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        for choice in (FreeeAccount("8621 消耗品費", "事務用"), FreeeAccount("8621-0001 消耗品費", "0002 別")):
+            with self.subTest(choice=choice):
+                self.assertIn("HUMAN:JDL_SUBACCOUNT_CODE_MISSING", self.plan(choice, True).blockers)
+
+    def test_check_jdl_ignores_leading_zeros_of_subaccount(self):
+        from accounting_converter.application.jdl_target_check import _row_key
+        sent = ["1111", "", "20261121", "8621", "", "", "0001", "", "仕　入", "10%", "内税", "550", "50",
+                "1111", "", "", "", "", "", "", "", "550", ""] + [""] * 7
+        back = list(sent)
+        back[6], back[22] = "1", "0"
+        self.assertEqual(_row_key(sent), _row_key(back))
