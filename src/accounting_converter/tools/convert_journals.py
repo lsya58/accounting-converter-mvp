@@ -66,6 +66,7 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
                                   (ff.FIX_TRUNCATE, "truncate_long_descriptions"))
             if getattr(args, flag, False)
         ),
+        drop_freee_reference=getattr(args, "drop_freee_reference_number", False),
     )
 
 
@@ -124,7 +125,7 @@ def _quick_check(args: argparse.Namespace) -> int:
         source=args.source_vendor, target=args.target, source_path=args.source,
         target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
         jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
-        jdl_rounding=args.jdl_rounding,
+        jdl_rounding=args.jdl_rounding, drop_freee_reference=args.drop_freee_reference_number,
     )
     print(cc.check(request).render(), end="")
     return 0
@@ -148,6 +149,8 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS, help="MF の事業者設定の端数処理")
     parser.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS, help="JDL の会社の消費税の端数処理（変換先が JDL のとき）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
+    parser.add_argument("--drop-freee-reference-number", action="store_true",
+                        help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -166,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--mf-rounding", choices=jc.MF_ROUNDINGS)
     quick.add_argument("--jdl-rounding", choices=jc.JDL_ROUNDINGS)
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
+    quick.add_argument("--drop-freee-reference-number", action="store_true")
     quick.set_defaults(func=_quick_check)
     convert = sub.add_parser("convert", help="確定済みのシートで変換する")
     _common(convert)

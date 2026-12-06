@@ -252,7 +252,9 @@ class FreeeTaxInclusiveRealExportTest(FreeeToJdlCase):
             load_freee_entries(REAL_TAXINCL)
         message = str(caught.exception)
         self.assertIn("9 件を変換できません", message)
-        self.assertIn("勘定科目の表示名と科目名が違う", message)
+        # 決算書表示名の違いでは止めない（Reo の判断 2026-12-06）。管理番号は選んだときだけ外す
+        self.assertNotIn("勘定科目の表示名と科目名が違う", message)
+        self.assertIn("管理番号がある（9 件）".replace("（9", "（変換先に列がありません。「freee の管理番号を外して変換する」を選ぶと、外して変換し、外した番号を記録に残します）（9"), message)
         self.assertNotIn("課税の行に税額がない", message)
         self.assertNotIn("外税", message)
 
@@ -267,3 +269,56 @@ class FreeeTaxInclusiveRealExportTest(FreeeToJdlCase):
         self.assertEqual({("売上高", Decimal("11111"), Decimal("1010")), ("売上高", Decimal("10800"), Decimal("800")),
                           ("消耗品費", Decimal("3334"), Decimal("303")), ("会議費", Decimal("1234"), Decimal("91")),
                           ("消耗品費", Decimal("1100"), Decimal("80"))}, taxes)
+
+
+class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
+    """実際の freee の出力で止まっていた2点の扱い（Reo の判断 2026-12-06）."""
+
+    def test_drop_reference_numbers_only_when_chosen(self):
+        dropped: list = []
+        with self.assertRaises(FreeeSourceError) as caught:  # 非課仕入 の1仕訳はほかの理由で止まる
+            load_freee_entries(REAL_TAXINCL, drop_reference_numbers=True, dropped=dropped)
+        self.assertIn("1 件を変換できません", str(caught.exception))
+        self.assertNotIn("管理番号", str(caught.exception))
+
+    def real_without_unobserved(self):
+        rows = list(csv.reader(io.StringIO(REAL_TAXINCL.read_bytes().decode("cp932"))))
+        kept = [rows[0]] + [row for row in rows[1:] if row[rows[0].index("借方勘定科目")] != "支払利息"]
+        out = io.StringIO()
+        csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n").writerows(kept)
+        path = self.dir / "real8.csv"
+        path.write_bytes(out.getvalue().encode("cp932"))
+        return path
+
+    def test_dropped_references_are_listed(self):
+        dropped: list = []
+        entries = load_freee_entries(self.real_without_unobserved(), drop_reference_numbers=True, dropped=dropped)
+        self.assertEqual(8, len(entries))
+        self.assertEqual({"9701", "9702", "9703", "9704", "9705", "9707", "9708", "9709"}, {ref for _, ref in dropped})
+
+    def test_sheet_shows_display_name_and_cli_writes_reference_record(self):
+        source = self.real_without_unobserved()
+        accounts = self.accounts("1111 現金", "1311 普通預金", "6121 売上高", "8661 事務用品費", "8521 会議費",
+                                 "8631 租税公課", "9111 受取利息", "1551 売掛金")
+        common = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
+                  "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て")
+        sheet = self.dir / "sheet.csv"
+        code, out, err = self.run_tool("sheet", *common, "--out", str(sheet))
+        self.assertNotEqual(0, code, out + err)  # 管理番号を外すと選ばないと、シートも作らない
+        self.assertIn("管理番号", out + err)
+        code, out, err = self.run_tool("sheet", *common, "--drop-freee-reference-number", "--out", str(sheet))
+        self.assertEqual(0, code, out + err)
+        rows = list(csv.reader(io.StringIO(sheet.read_text(encoding="utf-8-sig"))))
+        self.assertEqual("元の科目の決算書表示名（参考）", rows[0][-1])
+        self.assertEqual("現金及び預金", {row[0]: row[-1] for row in rows[1:]}["現金"])
+        self.assertEqual("", {row[0]: row[-1] for row in rows[1:]}["売上高"])
+        filled = self.fill(sheet, {"現金": "1111 現金", "E5Dテスト口座": "1311 普通預金", "売上高": "6121 売上高",
+                                   "消耗品費": "8661 事務用品費", "会議費": "8521 会議費", "受取利息": "9111 受取利息",
+                                   "売掛金": "1551 売掛金", "租税公課": "8631 租税公課"})
+        out_path = self.dir / "jdl.csv"
+        code, report, err = self.run_tool("convert", *common, "--drop-freee-reference-number", "--sheet", str(filled),
+                                          "--out", str(out_path), "--ready-only")
+        self.assertIn("管理番号を外した仕訳 4 件", report + err)
+        record = (self.dir / "jdl_管理番号を外した仕訳.csv").read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual("仕訳,外した管理番号", record[0])
+        self.assertEqual(4, len(record) - 1)  # 出力に入った仕訳だけ

@@ -69,6 +69,8 @@ class ConversionRequest:
     jdl_rounding: str | None = None
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
+    # freee の管理番号を外して変換する（変換先に列がない。利用者が選んだときだけ。Reo の判断 2026-12-06）
+    drop_freee_reference: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ class ConversionResult:
     output_ids: tuple[str, ...] = ()        # 出力に入る仕訳の ID（次回の重複取込を防ぐ記録に使う）
     excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
     format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
+    dropped_references: tuple = ()         # 利用者の選択で外した freee の管理番号（(仕訳, 管理番号)）
 
     @property
     def complete(self) -> bool:
@@ -133,9 +136,28 @@ def changes_path(output: Path) -> Path:
     return output.with_name(output.stem + CHANGES_SUFFIX)
 
 
+REFERENCES_SUFFIX = "_管理番号を外した仕訳.csv"
+REFERENCES_HEADER = ("仕訳", "外した管理番号")
+
+
+def references_path(output: Path) -> Path:
+    return output.with_name(output.stem + REFERENCES_SUFFIX)
+
+
+def _record_paths(path: Path, result: "ConversionResult") -> tuple[Path, ...]:
+    return (*((changes_path(path),) if result.format_changes else ()),
+            *((references_path(path),) if result.dropped_references else ()))
+
+
 def _write_changes(path: Path, result: "ConversionResult") -> None:
     if result.format_changes:
         changes_path(path).write_text("\ufeff" + ff.changes_csv(result.format_changes), encoding="utf-8", newline="")
+    if result.dropped_references:
+        buffer = io.StringIO()
+        writer = csv.writer(buffer, lineterminator="\r\n")
+        writer.writerow(REFERENCES_HEADER)
+        writer.writerows(result.dropped_references)
+        references_path(path).write_text("\ufeff" + buffer.getvalue(), encoding="utf-8", newline="")
 
 
 def read_output_ids(path: Path) -> frozenset[str]:
@@ -189,10 +211,11 @@ def _check(request: ConversionRequest) -> None:
         )
 
 
-def load_entries(request: ConversionRequest) -> list[JournalEntry]:
+def load_entries(request: ConversionRequest, dropped: list | None = None) -> list[JournalEntry]:
     _check(request)
     if request.source == "freee":
-        return load_freee_entries(request.source_path)
+        return load_freee_entries(
+            request.source_path, drop_reference_numbers=request.drop_freee_reference, dropped=dropped)
     if request.source == "jdl":
         return load_jdl_entries(request.source_path, tax_method=request.jdl_tax_method or "")
     source_format = detect_format(request.source_path)
@@ -225,7 +248,7 @@ def write_output(path: Path, result: ConversionResult) -> None:
     if result.output_text is None:
         raise JournalConversionError("止まった仕訳があるため、取込用ファイルは作りません")
     ids = output_ids_path(path)
-    _refuse_existing(path, ids, *((changes_path(path),) if result.format_changes else ()))
+    _refuse_existing(path, ids, *_record_paths(path, result))
     path.write_bytes(result.output_text.encode(result.encoding))
     ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
     _write_changes(path, result)
@@ -241,7 +264,7 @@ def write_partial(path: Path, result: ConversionResult) -> tuple[Path, Path]:
         raise JournalConversionError(
             "変換できる仕訳だけの出力はありません（すべて変換できるか、変換できる仕訳が0件です）")
     stopped, ids = stopped_list_path(path), output_ids_path(path)
-    _refuse_existing(path, stopped, ids, *((changes_path(path),) if result.format_changes else ()))
+    _refuse_existing(path, stopped, ids, *_record_paths(path, result))
     path.write_bytes(result.partial_text.encode(result.encoding))
     stopped.write_text("\ufeff" + result.stopped_csv, encoding="utf-8", newline="")
     ids.write_text(_output_ids_text(result, path.name), encoding="utf-8", newline="")
@@ -317,7 +340,8 @@ def convert(
             "変換先が JDL のときは、JDL の会社の消費税の端数処理を確かめて選んでください"
             f"（確認済み: {'、'.join(JDL_ROUNDINGS)}）"
         )
-    entries = load_entries(request)
+    dropped: list[tuple[str, str]] = []
+    entries = load_entries(request, dropped)
     label = TARGETS[request.target]
     mapping = ft.load_account_sheet(
         sheet_text, request.target_accounts, target=label, allow_new_accounts=_allow_new(request.target)
@@ -378,6 +402,11 @@ def convert(
         report = (report.rstrip("\n") + f"\n\n選んだ直し方で、摘要を直した仕訳 {journals} 件（{len(format_changes)} 行・{kinds}）。"
                   "元の摘要と直した摘要は、出力と一緒に「_摘要を直した行.csv」に残します。\n"
                   + "\n".join(listed + more) + "\n")
+    output_ids = {plan.entry_id for plan in ready_plans}
+    dropped_references = tuple(item for item in dropped if item[0] in output_ids)
+    if dropped_references:
+        report = (report.rstrip("\n") + f"\n\n選んだとおり、freee の管理番号を外した仕訳 {len(dropped_references)} 件"
+                  "（変換先に列がないため）。外した番号は、出力と一緒に「_管理番号を外した仕訳.csv」に残します。\n")
     return ConversionResult(
         len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target],
         partial_text=partial,
@@ -385,6 +414,7 @@ def convert(
         output_ids=tuple(plan.entry_id for plan in ready_plans),
         excluded_already_output=excluded,
         format_changes=format_changes,
+        dropped_references=dropped_references,
     )
 
 

@@ -153,6 +153,21 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertEqual((evidence / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
 
+    def test_freee_reference_number_box_only_for_freee(self) -> None:
+        d = self.dialog
+        self.select(d.source_combo, "jdl")
+        self.assertFalse(d.drop_reference_box.isEnabled())
+        self.select(d.source_combo, "freee")
+        self.select(d.target_combo, "jdl")
+        self.assertTrue(d.drop_reference_box.isEnabled())
+        self.opens = [Path(__file__).parent / "evidence" / "freee_taxincl_source_t1" / "freee_taxincl_970_masked.csv",
+                      self.accounts]
+        self.click(d.source_button)
+        self.click(d.accounts_button)
+        self.assertFalse(d.request().drop_freee_reference)
+        d.drop_reference_box.setChecked(True)
+        self.assertTrue(d.request().drop_freee_reference)
+
     def test_decide_on_screen_then_convert_without_excel(self) -> None:
         d = self.dialog
         self.select(d.source_combo, "jdl")

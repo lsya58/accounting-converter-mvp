@@ -299,7 +299,7 @@ def draft_plan_from_sheet(sheet_text: str, before: JdlMasterObservation, *, targ
     import csv
     import io
 
-    from accounting_converter.application.freee_target import _check_header
+    from accounting_converter.application.freee_target import _check_header, fit_row
 
     reader = csv.reader(io.StringIO(sheet_text.lstrip("﻿")))
     header = _check_header(next(reader, None), target)
@@ -316,6 +316,7 @@ def draft_plan_from_sheet(sheet_text: str, before: JdlMasterObservation, *, targ
     problems: list[str] = []
     planned_accounts: set[str] = set()
     for number, row in enumerate(reader, start=2):
+        row = fit_row(row, header)
         if len(row) != len(header) or not row[9].strip():
             continue
         target_name, target_sub, allow_new = row[9].strip(), row[10].strip(), row[11].strip()

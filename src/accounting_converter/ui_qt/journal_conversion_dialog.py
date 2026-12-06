@@ -149,6 +149,13 @@ class JournalConversionDialog(QDialog):
             box.setAccessibleName(label)
             self.fix_boxes[fix] = box
             fixes_row.addWidget(box)
+        # freee の管理番号は変換先に列がない。選んだときだけ外す（外した番号は記録に残す。Reo の判断 2026-12-06）
+        self.drop_reference_box = QCheckBox("freee の管理番号を外して変換する")
+        self.drop_reference_box.setAccessibleName("freee の管理番号を外して変換する")
+        self.drop_reference_box.setToolTip(
+            "変換先に管理番号の列がないため、選んだときだけ外します。外した番号は出力と一緒に「_管理番号を外した仕訳.csv」に残します")
+        self.drop_reference_box.toggled.connect(lambda _checked: self._refresh())
+        fixes_row.addWidget(self.drop_reference_box)
         fixes_row.addStretch(1)
         layout.addLayout(fixes_row)
         self.hint = ui.WrappingLabel("")
@@ -286,6 +293,8 @@ class JournalConversionDialog(QDialog):
         self.jdl_method_combo.setEnabled(self.uses_jdl)
         self.jdl_rounding_combo.setEnabled(self.target == "jdl")
         self.mf_rounding_combo.setEnabled(self.target == "mf")
+        if getattr(self, "drop_reference_box", None) is not None:
+            self.drop_reference_box.setEnabled(self.source == "freee")
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
         self.sheet_button.setEnabled(not sheet_missing)
@@ -322,6 +331,7 @@ class JournalConversionDialog(QDialog):
             mf_rounding=self.mf_rounding_combo.currentData(),
             jdl_rounding=self.jdl_rounding_combo.currentData(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
+            drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
 
     # ------------------------------------------------------------------ file choices (tests replace these)

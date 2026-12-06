@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
 
-TARGET, TARGET_SUB, ALLOW_NEW, KEEP = 9, 10, 11, 12
+TARGET, TARGET_SUB, ALLOW_NEW, KEEP, DISPLAY = 9, 10, 11, 12, 13
 YES = "はい"
 
 
@@ -32,6 +32,7 @@ class SheetRow:
     target: str                     # 確定済みの科目（空欄なら未確定）
     keep_name: bool
     create_new: bool = False        # 新しく作る（作成許可「はい」）
+    display_name: str = ""          # freee の決算書表示名（科目名と違うときだけ。参考）
 
     @property
     def decided(self) -> bool:
@@ -39,7 +40,8 @@ class SheetRow:
 
     @property
     def label(self) -> str:
-        return f"{self.source}／{self.source_sub}" if self.source_sub else self.source
+        base = f"{self.source}／{self.source_sub}" if self.source_sub else self.source
+        return f"{base}（決算書表示名: {self.display_name}）" if self.display_name else base
 
 
 def _rows(sheet_text: str) -> list[list[str]]:
@@ -52,11 +54,11 @@ def read_rows(sheet_text: str) -> list[SheetRow]:
     for index, row in enumerate(rows[1:]):
         if not any(cell.strip() for cell in row):
             continue
-        row = row + [""] * (KEEP + 1 - len(row))
+        row = row + [""] * (DISPLAY + 1 - len(row))
         candidates = tuple(value.strip() for value in (row[3], row[5], row[7]) if value.strip())
         result.append(SheetRow(
             index, row[0], row[1], row[2], candidates, row[TARGET].strip(), row[KEEP].strip() == YES,
-            row[ALLOW_NEW].strip() == YES,
+            row[ALLOW_NEW].strip() == YES, row[DISPLAY].strip(),
         ))
     return result
 

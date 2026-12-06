@@ -364,12 +364,15 @@ def sheet_header(target: str = "freee") -> tuple[str, ...]:
         "元の科目", "元の補助科目", "使われている行数",
         "候補1", "候補1の根拠", "候補2", "候補2の根拠", "候補3", "候補3の根拠",
         "確定する科目", "確定する補助科目", f"{target}にない科目の新規作成を許可（はい/空欄）",
-        KEEP_NAME_COLUMN,
+        KEEP_NAME_COLUMN, DISPLAY_NAME_COLUMN,
     )
 
 
 # 顧問先が独自に作った科目を既存の科目にまとめるとき、元の科目名を摘要の先頭に【】で残す
 KEEP_NAME_COLUMN = "元の科目名を摘要に残す（はい/空欄）"
+# freee の決算書表示名が科目名と違うとき（現金 → 現金及び預金 など）、科目を決める参考に見せる（Reo の判断 2026-12-06）
+DISPLAY_NAME_COLUMN = "元の科目の決算書表示名（参考）"
+DISPLAY_NAME_KEY = "freee_account_display_name"
 
 
 SHEET_HEADER = sheet_header("freee")
@@ -381,6 +384,19 @@ def _source_accounts(entries: Iterable[JournalEntry]) -> Counter:
         for line in entry.lines:
             counts[(line.account or "", line.sub_account or None)] += 1
     return counts
+
+
+def _display_names(entries: Iterable[JournalEntry]) -> dict[AccountKey, str]:
+    """元の科目ごとの、科目名と違う決算書表示名（freee）。複数あれば「／」でつなぐ."""
+    found: dict[AccountKey, list[str]] = {}
+    for entry in entries:
+        for line in entry.lines:
+            display = line.metadata.get(DISPLAY_NAME_KEY)
+            if display and display != line.account:
+                names = found.setdefault((line.account or "", line.sub_account or None), [])
+                if display not in names:
+                    names.append(display)
+    return {key: "／".join(names) for key, names in found.items()}
 
 
 def build_account_sheet(
@@ -397,6 +413,7 @@ def build_account_sheet(
     targets = [TargetAccount(code=name, name=name) for name in freee_accounts]
     confirmed = confirmed or {}
     keep_names = set(keep_names)
+    displays = _display_names(entries)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\r\n")
     writer.writerow(sheet_header(target))
@@ -414,7 +431,7 @@ def build_account_sheet(
         writer.writerow(
             [account, sub or "", str(count)] + cells
             + [done.account if done else "", (done.sub_account or "") if done else "", "",
-               "はい" if (account, sub) in keep_names else ""]
+               "はい" if (account, sub) in keep_names else "", displays.get((account, sub), "")]
         )
     return buffer.getvalue()
 
@@ -423,10 +440,17 @@ class AccountSheetError(ValueError):
     pass
 
 
+def fit_row(row: list[str], header: Sequence[str]) -> list[str]:
+    """最後の「決算書表示名（参考）」の列だけが欠けた行は、空欄を足して読む（参考の列なので変換には使わない）."""
+    if header and header[-1] == DISPLAY_NAME_COLUMN and len(row) == len(header) - 1:
+        return row + [""]
+    return row
+
+
 def _check_header(header: Sequence[str] | None, target: str) -> tuple[str, ...]:
-    """今の見出しか、「元の科目名を摘要に残す」列がない以前の見出し（2026-12-05 版）を受け付ける。"""
+    """今の見出しか、以前の見出し（決算書表示名の列がない 2026-12-05 版、さらに「元の科目名を摘要に残す」列もない版）を受け付ける。"""
     current = sheet_header(target)
-    if tuple(header or ()) in (current, current[:-1]):
+    if tuple(header or ()) in (current, current[:-1], current[:-2]):
         return tuple(header or ())
     raise AccountSheetError("科目対応の確認シートの見出しが違います。このツールで作ったシートを使ってください。")
 
@@ -451,6 +475,7 @@ def load_account_sheet(
     for number, row in enumerate(reader, start=2):
         if not any(cell.strip() for cell in row):
             continue
+        row = fit_row(row, expected)
         if len(row) != len(expected):
             problems.append(f"{number}行目: 列の数が違います")
             continue
@@ -489,6 +514,7 @@ def load_keep_names(text: str, *, target: str = "freee") -> set[AccountKey]:
     if len(header) < 13:
         return keep
     for row in reader:
+        row = fit_row(row, header)
         if len(row) == len(header) and row[9].strip() and row[12].strip() == "はい":
             keep.add((row[0], row[1] or None))
     return keep
