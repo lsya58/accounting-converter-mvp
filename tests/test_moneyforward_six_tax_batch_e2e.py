@@ -50,6 +50,7 @@ from accounting_converter.domain.validation import BalanceRule
 from accounting_converter.infrastructure.adapter_registry import AdapterAvailabilityStatus, production_adapter_registry
 from accounting_converter.infrastructure.conversion_profile_store import ConversionProfileStore
 from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
+from accounting_converter.adapters.output.jdl.models import JdlTaxationMethod
 from accounting_converter.profiles.known_formats import (
     jdl_ibex_cashbook_official_journal_import_schema_definition,
     moneyforward_cloud_journal_export_observed_schema,
@@ -139,6 +140,39 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
             self.assertFalse(output.exists())
         self.assertNotEqual(result.status, ConversionStatus.SUCCESS)
         self.assertIn("JDL-OUT-TAX-LITERAL", {item.rule_id for item in result.validation_results})
+
+    def test_simplified_company_writes_sales_by_business_category(self) -> None:
+        # 0008（簡易・税込・第一種）: 売一種〜売六種は通り、「売　上」は拒否された
+        from accounting_converter.adapters.output.jdl import (
+            TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID, included_sales_scope,
+        )
+        from accounting_converter.adapters.output.jdl.models import JdlSimplifiedBusinessCategory, JdlTaxationMethod
+
+        context = self._context(simplified=JdlSimplifiedBusinessCategory.FIFTH)
+        self.assertEqual("売五種", included_sales_scope(context))
+        profile = self._profile()
+        tax = dict(profile.tax_mappings)
+        for name, label, code in (("課税売上 10%", "10%", "S10"), ("課税売上 (軽)8%", "軽減8%", "SR8")):
+            tax[name] = self._mapping(name, label, "売五種", code)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "simplified.csv"
+            result = self._convert(FIXTURE, output, replace(profile, tax_mappings=tax), context)
+            rows = self._rows(output) if output.exists() else []
+        self.assertEqual(result.status, ConversionStatus.SUCCESS, result.validation_results)
+        self.assertEqual([row[18] for row in rows[1:] if row[18]], ["売五種", "売五種"])
+        # 原則用の「売　上」は簡易課税の会社では止める（JDL がファイルごと拒否するため）
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "blocked.csv"
+            result = self._convert(FIXTURE, output, self._profile(), context)
+            self.assertFalse(output.exists())
+        self.assertIn("JDL-OUT-TAX-LITERAL", {item.rule_id for item in result.validation_results})
+        from accounting_converter.application.moneyforward_profile_setup import MoneyForwardProfileSetupService
+
+        items = MoneyForwardProfileSetupService._tax_items(("課税売上 10%", "課税仕入 10%", "非課税売上"), context)
+        self.assertEqual([(item.target_scope, item.target_value) for item in items],
+                         [("売五種", "10%"), ("仕\u3000入", "10%"), ("非売上", "")])
+        self.assertIn("主たる事業区分", items[0].target_display if hasattr(items[0], "target_display") else str(items[0]))
+        self.assertIs(context.effective_taxation_method, JdlTaxationMethod.SIMPLIFIED)
 
     def test_one_wrong_parent_subaccount_blocks_whole_batch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -411,7 +445,7 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
     def _mapping(source, target, scope, evidence):
         return MappingValue(source, target, MappingStatus.USER_CONFIRMED, metadata={"jdl_tax_scope": scope, "jdl_evidence_id": evidence})
 
-    def _context(self):
+    def _context(self, simplified=None):
         accounts = ("仕入甲", "仕入乙", "売上甲", "現金甲")
         codes = {name: str(1000 + i) for i, name in enumerate(accounts)}
         result = JdlTargetContextBuilder().build(
@@ -421,8 +455,10 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
                 JdlSubaccountIdentity("仕入乙", "補助甲", "1", "1", "補助甲", True, codes["仕入乙"], "補助甲"),
                 JdlSubaccountIdentity("売上甲", "補助乙", "1", "1", "補助乙", True, codes["売上甲"], "補助乙"),
             ), departments=(), tax_processing_mode=JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED,
-            department_processing_enabled=False, standard_taxation_confirmed=True,
-            individual_credit_method_confirmed=True, confirmation_state=JdlContextConfirmationState.CONFIRMED,
+            department_processing_enabled=False, standard_taxation_confirmed=simplified is None,
+            individual_credit_method_confirmed=simplified is None, confirmation_state=JdlContextConfirmationState.CONFIRMED,
+            **({} if simplified is None else {"taxation_method": JdlTaxationMethod.SIMPLIFIED,
+                                              "simplified_business_category": simplified}),
             provenance=JdlContextProvenance.USER_CONFIRMED_RUNTIME_SNAPSHOT,
             no_fuzzy_matching=True, no_automatic_replacement=True,
         )

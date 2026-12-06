@@ -32,6 +32,7 @@ from .models import (
     JdlInputTaxCreditMethod,
     JdlOutputPlan,
     JdlOutputRow,
+    JdlSimplifiedBusinessCategory,
     JdlSubaccountIdentity,
     JdlTargetContext,
     JdlTaxationMethod,
@@ -211,6 +212,8 @@ MIXED_BATCH_PROFILE_SEQUENCE = (
 # 税込経理の会社でも、JDL の CSV 取込は仕訳（group）を1件ずつ独立に受け付ける。税区分と日付を混ぜた
 # 28 仕訳が1ファイルで入り、書き出しで同じ値に戻った（tests/evidence/jdl_taxincl_multigroup、0003、2026-12-06）。
 TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-MULTIGROUP-0003-ROUNDTRIP-001"
+# 簡易課税・税込（0008、第一種）で売一種〜売六種・仕入・非課税・対象外の 34 仕訳が入り書き出しで一致
+TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-SIMPLIFIED-0008-ROUNDTRIP-001"
 TAX_INCLUDED_FAMILY = frozenset({
     JdlEvidenceProfile.TAX_INCLUDED_1111,
     JdlEvidenceProfile.TAX_PURCHASE_10_SUBACCOUNT_INCLUDED_1111,
@@ -222,17 +225,46 @@ TAX_INCLUDED_FAMILY = frozenset({
     JdlEvidenceProfile.TAX_NON_TAXABLE_SALES_SUBACCOUNT_INCLUDED_1111,
     JdlEvidenceProfile.TAX_OUT_OF_SCOPE_SUBACCOUNT_INCLUDED_1111,
 })
+def _scope_matches(actual: object, expected: str | frozenset[str]) -> bool:
+    return actual in expected if isinstance(expected, frozenset) else actual == expected
+
+
 def included_sales_scope(context: JdlTargetContext) -> str:
     """税込の売上の課区.
 
     原則課税の会社は「売　上」。0003（原則・税込）と 0002・会社A（原則・税抜）では「売一種」がファイルごと
     拒否された（黙って変わるのではなく、取込が止まる）。以前「売一種」が通った確認は、記録上は原則課税だが、
-    JDL の新規作成の初期値（簡易・第一種・税込）のままだった可能性がある。原則以外は「売一種」のまま
-    （簡易課税の事業区分ごとの課区は別に確認する）。
+    JDL の新規作成の初期値（簡易・第一種・税込）のままだった可能性がある。
+    簡易課税・税込の会社は主たる事業区分の「売N種」（0008 実機: 売一種〜売六種は仕訳ごとに通り、「売　上」は
+    拒否）。どちらでもない（未確認）ときは従来の「売一種」。
     """
     if context.effective_taxation_method is JdlTaxationMethod.STANDARD:
         return TAX_SCOPE_SALES_STANDARD
+    if simplified_included_context(context):
+        return SIMPLIFIED_SALES_SCOPES[context.simplified_business_category]
     return TAX_SCOPE_SALES
+
+
+SIMPLIFIED_SALES_SCOPES = {
+    category: f"売{kanji}種"
+    for category, kanji in zip(JdlSimplifiedBusinessCategory, "一二三四五六")
+}
+
+
+def simplified_included_context(context: JdlTargetContext) -> bool:
+    """簡易課税・税込で、主たる事業区分まで確かめた会社（0008 実機確認の範囲）."""
+    return bool(
+        context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED
+        and context.effective_taxation_method is JdlTaxationMethod.SIMPLIFIED
+        and context.simplified_business_category is not None
+    )
+
+
+def accepted_included_sales_scopes(context: JdlTargetContext) -> frozenset[str]:
+    """書き出し前のチェックで受け付ける税込の売上の課区。簡易課税は仕訳ごとの事業区分（売一種〜売六種）を受け付ける."""
+    if simplified_included_context(context):
+        return frozenset(SIMPLIFIED_SALES_SCOPES.values())
+    return frozenset({included_sales_scope(context)})
 
 
 SIX_TAX_BATCH_PROFILE_SEQUENCE = (
@@ -1066,7 +1098,7 @@ class JdlOutputPreflight:
         included: bool,
         errors: list[ValidationResult],
         tax_side: Side = Side.DEBIT,
-        expected_scope: str = TAX_SCOPE_PURCHASE,
+        expected_scope: str | frozenset[str] = TAX_SCOPE_PURCHASE,
         expected_category: str = TAX_CATEGORY_TEN_PERCENT,
         expected_reduced_rate: bool = False,
         allow_tax_side_subaccount: bool = False,
@@ -1081,7 +1113,9 @@ class JdlOutputPreflight:
             else JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED
         )
         self._require_tax_mode(expected_mode, entry, errors)
-        if (
+        # 簡易課税・税込（主たる事業区分を確認済み）の会社は仕入税額控除方式がない（0008 実機確認）
+        simplified_ok = included and expected_credit_method == "INDIVIDUAL" and simplified_included_context(self.context)
+        if not simplified_ok and (
             not self.context.standard_taxation_confirmed
             or self.context.effective_input_tax_credit_method.value != expected_credit_method
         ):
@@ -1117,7 +1151,7 @@ class JdlOutputPreflight:
                 )
             )
         info = tax_line.tax_info
-        if info is None or info.category != expected_category or info.metadata.get("jdl_tax_scope") != expected_scope:
+        if info is None or info.category != expected_category or not _scope_matches(info.metadata.get("jdl_tax_scope"), expected_scope):
             errors.append(self._error("JDL-OUT-TAX-LITERAL", "検証済み課区・税区のexact literalが必要です。", "tax", entry))
             return
         if (
@@ -1238,7 +1272,7 @@ class JdlOutputPreflight:
         if (
             info is None
             or info.category
-            or info.metadata.get("jdl_tax_scope") != expected_scope
+            or not _scope_matches(info.metadata.get("jdl_tax_scope"), expected_scope)
             or info.metadata.get("jdl_tax_input_method")
             or info.tax_amount is not None
             or info.rate is not None
@@ -1251,8 +1285,8 @@ class JdlOutputPreflight:
         self._validate_optional_subaccount(debit, entry, errors)
         self._validate_optional_subaccount(credit, entry, errors)
 
-    def _included_sales_scope(self) -> str:
-        return included_sales_scope(self.context)
+    def _included_sales_scope(self) -> frozenset[str]:
+        return accepted_included_sales_scopes(self.context)
 
     def _validate_file_combination(
         self,
