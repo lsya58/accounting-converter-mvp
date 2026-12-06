@@ -212,6 +212,16 @@ def verify_registration(
             problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
     if not _same_duplicates(before, after):
         problems.append("追加の前後で、同じ名前・同じコードの重なりが変わりました。照合できません")
+    # 古い形式の下書き（設定の印字を持たない）と新しく読んだ PDF を比べると、全科目が「変わった」と出てしまう
+    printed_before = any(item.setting_text for item in before.printed_accounts)
+    printed_after = any(item.setting_text for item in after.printed_accounts)
+    if printed_before != printed_after:
+        return RegistrationCheck(
+            False,
+            ("追加の前か後の一覧が古い形式の下書きで、課区などの印字を持っていません。両方とも科目一覧の PDF から読み直して照合してください",),
+            (),
+            0,
+        )
     # 名前・使用のほかに、略名称と設定の印字（課区・入力方法・固変・説明など）も、もとからある科目では変わっていないこと
     before_accounts = {item.code: item for item in before.printed_accounts}
     for code, old in before_accounts.items():

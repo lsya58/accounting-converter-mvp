@@ -127,6 +127,15 @@ class JdlInheritedSettingsVerifyTest(unittest.TestCase):
             self.assertIn("科目 8461 の略名称か設定の印字", "\n".join(result.problems))
 
 
+    def test_old_draft_without_printed_settings_asks_to_reread_pdf(self) -> None:
+        old_draft = master([("8621", "消耗品費", True), ("8461", "外注費", True)])
+        after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", self.SETTINGS))
+        result = reg.verify_registration(old_draft, after, [REQUEST], [])
+        self.assertFalse(result.passed)
+        self.assertEqual(1, len(result.problems))
+        self.assertIn("PDF から読み直して", result.problems[0])
+
+
 class JdlDefaultDuplicateNamesTest(unittest.TestCase):
     """JDL の初期の科目一覧には、同じ名前で別コードの科目がある（貸倒引当金 1621/2081/2841 など）。"""
 
