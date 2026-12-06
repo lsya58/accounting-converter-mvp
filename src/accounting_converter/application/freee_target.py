@@ -222,6 +222,11 @@ BLOCKER_TEXTS: dict[str, BlockerText] = {
         "元のソフトで税額を確認してください。違いを受け入れるかは事務所でご判断ください。自動では変えません。",
         "利用者",
     ),
+    "JDL_TRANSITIONAL_TAX_ROUNDING_UNVERIFIED": BlockerText(
+        "経過措置（80%・70%控除）の消費税に端数が出る金額です。JDL での端数の出し方はまだ確認していません。",
+        "開発側で確認するまで、この仕訳は変換しません。JDL で手入力してください。",
+        "開発（実機確認）",
+    ),
     "JDL_TARGET_CLOSING_UNVERIFIED": BlockerText(
         "決算整理の仕訳は、この経路ではまだ JDL に書き出せません。",
         "決算整理は JDL で直接入力してください。",

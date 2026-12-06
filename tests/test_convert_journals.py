@@ -189,7 +189,7 @@ class JdlSourceTest(ToolCase):
 
     def test_jdl_to_freee_stops_on_unobserved_tax_and_hidden_tax(self) -> None:
         rows = jdl_rows()
-        rows[0] = jdl_row("1111", "1", "20261110", debit=("7311", "消耗品費", "仕　入", "10%免80", "内税", 1100, 80),
+        rows[0] = jdl_row("1111", "1", "20261110", debit=("7311", "消耗品費", "仕　入", "10%免50", "内税", 1100, 50),
                           credit=side(CASH, 1100))
         rows[1] = jdl_row("1111", "2", "20261110", debit=("7311", "消耗品費", "", "", "", 1100, 100),
                           credit=side(CASH, 1100))
@@ -205,6 +205,26 @@ class JdlSourceTest(ToolCase):
         self.assertFalse(out.exists())
         self.assertIn("実機でまだ確認していません", report)
         self.assertIn("税額が消えます", report)
+
+    def test_jdl_transitional_and_nontaxable_to_freee(self) -> None:
+        # JDL 0002 で取り込んだ 10%免80・非仕入（coverage_jdl_pc3）→ freee の取込で一致した名前（共通Probe 9501–9539）
+        rows = jdl_rows()
+        rows[0] = jdl_row("1111", "1", "20261110", debit=("7311", "消耗品費", "仕　入", "10%免80", "内税", 1100, 80),
+                          credit=side(CASH, 1100))
+        rows[1] = jdl_row("1111", "2", "20261110", debit=("7311", "消耗品費", "非仕入", "", "", 1000, 0),
+                          credit=side(CASH, 1000))
+        source = self.source(rows)
+        accounts = self.accounts("現金", "消耗品費", "会議費", "売上高")
+        sheet = self.dir / "sheet.csv"
+        common = ("--from", "jdl", "--to", "freee", str(source), "--target-accounts", str(accounts),
+                  "--jdl-tax-method", "一括比例配分")
+        self.run_tool("sheet", *common, "--out", str(sheet))
+        out = self.dir / "freee.csv"
+        code, report, _ = self.run_tool("convert", *common, "--sheet", str(self.fill(sheet, JDL_MAP)), "--out", str(out))
+        self.assertEqual(0, code, report)
+        rows = list(csv.reader(io.StringIO(out.read_text(encoding="utf-8"))))
+        self.assertEqual(["1100", "課対仕入（控80）10%", "80"], [rows[1][15], rows[1][16], rows[1][17]])
+        self.assertEqual(["1000", "非課仕入"], [rows[2][15], rows[2][16]])
 
     def test_jdl_to_mf(self) -> None:
         source = self.source(jdl_rows())
