@@ -172,8 +172,11 @@ def _autoinput(args, accounts, subs, before) -> int:
     # 環境の確認は JDL に何も打たないので、実行記録より前に行う（ここで止まっても、同じ組でやり直せる）
     if not _environment_ok(JdlUiDriver(), args.company):
         return 1
-    log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
-    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    def started() -> None:
+        # 自己点検に合格してから記録する（自己点検で止まった場合は何も保存していないので、同じ組でやり直せる）
+        log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
+        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+
     print("これから JDL に入力します。終わるまで、マウスとキーボードに触らないでください（確認の Enter だけ押してください）。")
     print("入力中は、ほかの人もこの会社の科目設定を触らないでください。")
 
@@ -181,12 +184,14 @@ def _autoinput(args, accounts, subs, before) -> int:
         return input(f"{prompt}\n  Enter で実行、q で止める: ").strip().lower() != "q"
 
     try:
-        done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True)
+        done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True, on_started=started)
     except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
-        log[run_key].update(status=f"stopped: {error}")
-        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        if run_key in log:
+            log[run_key].update(status=f"stopped: {error}")
+            log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
         return 2
+    log.setdefault(run_key, {"plan": args.plan.name, "company": args.company, "total": len(plan.actions)})
     log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")

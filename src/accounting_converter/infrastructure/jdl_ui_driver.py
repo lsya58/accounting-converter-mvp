@@ -73,6 +73,11 @@ class _Win32:
         u.GetKeyboardLayout.argtypes = [w.DWORD]
         u.SendMessageW.restype = ctypes.c_ssize_t
         u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        u.AttachThreadInput.argtypes = [w.DWORD, w.DWORD, w.BOOL]
+        k.GetCurrentThreadId.restype = w.DWORD
+        u.BringWindowToTop.argtypes = [w.HWND]
+        u.SetForegroundWindow.argtypes = [w.HWND]
+        u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
         i.ImmGetDefaultIMEWnd.restype = w.HWND
         i.ImmGetDefaultIMEWnd.argtypes = [w.HWND]
         i.ImmGetDescriptionW.argtypes = [ctypes.c_void_p, w.LPWSTR, w.UINT]
@@ -90,10 +95,37 @@ class _Win32:
         return int(self._user32.GetForegroundWindow() or 0)
 
     def set_foreground(self, hwnd: int) -> None:
-        # SetForegroundWindow だけでは端末から戻らなかった（2026-12-06 実機）。pywinauto の set_focus では戻った
-        from pywinauto.controls.hwndwrapper import HwndWrapper
+        """窓を前に出す。すでに前面なら何もしない（入力位置を動かさない）。
 
-        HwndWrapper(hwnd).set_focus()
+        2026-12-06 実機: pywinauto の set_focus は、すでに前面の画面にも働き、マウスを画面の外へ動かしてから
+        前面を切り替える。そのあと入力位置がなくなり、ESC が届かない・日本語入力を OFF にできないことがあった。
+        自前で、入力のつながりを一時的に結んでから前に出す（マウスは動かさない）。"""
+        if self.foreground() == hwnd:
+            return
+        u, k = self._user32, self._kernel32
+        current = k.GetCurrentThreadId()
+        front_thread = u.GetWindowThreadProcessId(self.foreground(), None)
+        target_thread = u.GetWindowThreadProcessId(hwnd, None)
+        attached = []
+        for thread in {front_thread, target_thread} - {current, 0}:
+            if u.AttachThreadInput(current, thread, True):
+                attached.append(thread)
+        try:
+            u.BringWindowToTop(self._wintypes.HWND(hwnd))
+            u.SetForegroundWindow(self._wintypes.HWND(hwnd))
+        finally:
+            for thread in attached:
+                u.AttachThreadInput(current, thread, False)
+
+    def root(self, hwnd: int) -> int:
+        """その部品が属する最上位の窓（GA_ROOT）。"""
+        return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), 2) or 0)
+
+    def class_name(self, hwnd: int) -> str:
+        """窓の種類の名前（見出しは顧問先名を含みうるので使わない）。"""
+        buffer = self._ctypes.create_unicode_buffer(256)
+        self._user32.GetClassNameW(self._wintypes.HWND(hwnd), buffer, 256)
+        return buffer.value
 
     def focus(self) -> int:
         """前面の窓のスレッドで、いま入力を受けている部品（hwndFocus）。分からなければ 0。"""
@@ -326,7 +358,7 @@ class JdlUiDriver:
             raise RuntimeError(f"JDL のウィンドウが1つに決まりません（{len(candidates)} 個）。何もしないで止めます。")
         return candidates[0]
 
-    def run(self, plan: AutoInputPlan, *, step: bool, evidence_only: bool) -> int:
+    def run(self, plan: AutoInputPlan, *, step: bool, evidence_only: bool, on_started: Callable[[], None] | None = None) -> int:
         if not step:
             raise RuntimeError("試作のあいだは1手ずつ確認する（--step）ときだけ動かします。")
         window = self._window()
@@ -335,11 +367,13 @@ class JdlUiDriver:
         reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
         if reason:
             raise RuntimeError(reason)
-        window.set_focus()
+        self.win32.set_foreground(window.handle)
         self.pause(0.3)
         # 入力前の自己点検（保存しない操作だけ）。1つでも違えば何もしないで止める
         self.self_check(window)
-        window.set_focus()
+        if on_started:
+            on_started()  # 自己点検に合格してから、実行記録（二重登録の防止）を残す
+        self.win32.set_foreground(window.handle)
         self.pause(0.3)
         expected_focus = self.win32.focus()
         focus_may_move = False
@@ -365,7 +399,9 @@ class JdlUiDriver:
                 if not self._expected_front:
                     reason = "入力の画面が開いていません（思ったより早く閉じた可能性）。JDL 本体にはキーを送らないので止めます。"
                 elif self.win32.foreground() != self._expected_front:
-                    reason = "前面が、開いている入力の画面ではありません。何もしないで止めます。"
+                    reason = "前面が、開いている入力の画面ではありません。" + self._where() + "何もしないで止めます。"
+                elif not self._focus_inside(self._expected_front):
+                    reason = "入力の画面に入力位置がありません。" + self._where() + "何もしないで止めます。"
             # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
             if not reason and not focus_may_move and self.win32.focus() != expected_focus:
                 reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
@@ -376,6 +412,19 @@ class JdlUiDriver:
             focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
             expected_focus = self.win32.focus()
         return len(plan.actions)
+
+    def _focus_inside(self, dialog: int) -> bool:
+        focus = self.win32.focus()
+        return bool(focus) and (focus == dialog or self.win32.root(focus) == dialog)
+
+    def _wait_focus_inside(self, dialog: int, seconds: float = 2) -> bool:
+        return self._wait(lambda: self.win32.foreground() == dialog and self._focus_inside(dialog), seconds)
+
+    def _where(self) -> str:
+        """止まったときの手がかり（窓の種類の名前だけ。見出しの文字は出さない）。"""
+        front, focus = self.win32.foreground(), self.win32.focus()
+        front_kind = "JDL 本体" if front == getattr(self, "_main_handle", -1) else self.win32.class_name(front) if front else "なし"
+        return f"（前面: {front_kind}、入力位置: {self.win32.class_name(focus) if focus else 'なし'}）"
 
     def fingerprint(self) -> EnvironmentFingerprint:
         """この PC と JDL の環境の指紋。読めない値は、一覧に合わない（＝手順書になる）側に倒れる。"""
@@ -446,25 +495,24 @@ class JdlUiDriver:
         add = Desktop(backend="uia").window(handle=add_handle)
         items = [(item.window_text(), item.rectangle()) for item in add.descendants()]
         # 2026-12-06 実機: 前面が JDL 本体のまま ESC を送り、本体の画面が閉じた（科目追加は残った）。
-        # 科目追加の画面そのものを前に出し、前面がその画面であることを確かめてから、日本語入力の確認と ESC を行う
+        # 科目追加の画面が前面で、入力位置がその画面の中にあることを確かめてから、日本語入力の確認と ESC を行う
         self.win32.set_foreground(add_handle)
-        self.pause(0.3)
-        if self.win32.foreground() != add_handle:
-            raise RuntimeError("自己点検: 科目追加の画面を前に出せません。その画面の「キャンセル」を押して閉じてください。止めます。")
+        if not self._wait_focus_inside(add_handle):
+            raise RuntimeError("自己点検: 科目追加の画面が前面で入力位置がその中にある、を確かめられません。" + self._where() + "その画面の「キャンセル」を押して閉じてください。止めます。")
         problem = None
         if not any(text == "KamokuAddInputCtrl" for text, _ in items):
             problem = "科目追加の画面の部品が確かめた版と違います"
         elif isinstance(pick_dialog_button(items, "確定", add.rectangle()), str):
             problem = "科目追加の画面の確定ボタンを決められません"
         elif not self.win32.ime_off_for_focus():
-            problem = "日本語入力を OFF にできません"
+            problem = "日本語入力を OFF にできません" + self._where()
         from pywinauto.keyboard import send_keys
 
-        if self.win32.foreground() != add_handle:
-            raise RuntimeError("自己点検: 前面が科目追加の画面ではありません。その画面の「キャンセル」を押して閉じてください。止めます。")
+        if not (self.win32.foreground() == add_handle and self._focus_inside(add_handle)):
+            raise RuntimeError("自己点検: ESC の直前に、前面か入力位置が科目追加の画面ではなくなりました。" + self._where() + "その画面の「キャンセル」を押して閉じてください。止めます。")
         send_keys("{ESC}")
         if not self._wait(lambda: not self._owned_dialogs("科目追加")):
-            raise RuntimeError("自己点検: 科目追加の画面が ESC で閉じません（版が違う可能性）。画面の「キャンセル」を押して閉じてください。止めます。")
+            raise RuntimeError("自己点検: 科目追加の画面が ESC で閉じません。" + self._where() + "画面の「キャンセル」を押して閉じてください。止めます。")
         if problem:
             raise RuntimeError(f"自己点検: {problem}。止めます。")
         passed.append("科目追加の画面（保存せずに閉じた）")
@@ -519,9 +567,8 @@ class JdlUiDriver:
                         # この画面を前に出し、前面になったことを確かめる（以後のキー入力はこの画面だけに送る）
                         self._expected_front = candidate.handle
                         self.win32.set_foreground(candidate.handle)
-                        time.sleep(0.3)
-                        if self.win32.foreground() != candidate.handle:
-                            raise RuntimeError(f"画面「{action.value}」を前に出せません。何もしないで止めます。")
+                        if not self._wait_focus_inside(candidate.handle):
+                            raise RuntimeError(f"画面「{action.value}」が前面になり入力位置がそこにある、を確かめられません。{self._where()}何もしないで止めます。")
                         return
                 time.sleep(0.2)
             raise RuntimeError(f"画面「{action.value}」が出ません。何もしないで止めます。")
