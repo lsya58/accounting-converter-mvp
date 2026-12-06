@@ -53,6 +53,35 @@ from accounting_converter.profiles.known_formats import (
 )
 
 
+
+def unverified_company_reason(context: JdlTargetContext) -> str:
+    """JDL の会社設定が確認済みでも、移行の書き出し（MF→JDL）がまだ実機で確かめていない組み合わせなら、その理由.
+
+    経路によって書ける会社が違う（freee・JDL の変換画面は journal_import 側の表）ので、「未確認」であることと
+    次の道を利用者に示す。どちらも確かめるまで書かない（fail-closed）。"""
+    from accounting_converter.adapters.output.jdl.models import (
+        JdlContextConfirmationState, JdlInputTaxCreditMethod, JdlTaxationMethod,
+    )
+    from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
+
+    if context.confirmation_state is not JdlContextConfirmationState.CONFIRMED:
+        return ""
+    mode = context.tax_processing_mode
+    method = context.effective_taxation_method
+    if mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.SIMPLIFIED:
+        return ("税抜経理・簡易課税の会社への移行の書き出しは、まだ対応していません"
+                "（freee・JDL の仕訳なら「他の会計ソフト向けに変換」から書き出せます）")
+    if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.STANDARD
+            and context.effective_input_tax_credit_method is not JdlInputTaxCreditMethod.PROPORTIONAL):
+        return "税抜経理・原則課税の会社は、一括比例配分方式の会社でしか実機で確かめていません（ほかの控除方式は未確認）"
+    if (mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED and method is JdlTaxationMethod.STANDARD
+            and context.effective_input_tax_credit_method is not JdlInputTaxCreditMethod.INDIVIDUAL):
+        return "税込経理・原則課税の会社は、個別対応方式の会社でしか実機で確かめていません（一括比例配分・全額控除は未確認）"
+    if (mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED and method is JdlTaxationMethod.SIMPLIFIED
+            and context.simplified_business_category is None):
+        return "簡易課税の会社は、会社の設定で主たる事業区分を確かめてください"
+    return ""
+
 class MoneyForwardProfileSetupError(ValueError):
     pass
 
@@ -571,7 +600,8 @@ class MoneyForwardProfileSetupService:
             and context.tax_processing_mode
             is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED
             and context.standard_taxation_confirmed
-            and context.individual_credit_method_confirmed
+            # 出力の検査（preflight）と同じく、実際の控除方式で見る（個別対応を明示した会社も含める）
+            and context.effective_input_tax_credit_method.value == "INDIVIDUAL"
             and context.no_fuzzy_matching
             and context.no_automatic_replacement
         )
@@ -688,7 +718,8 @@ class MoneyForwardProfileSetupService:
         context: JdlTargetContext,
     ) -> str:
         if source_values and not cls._tax_context_compatible(context):
-            return "現在のJDL設定ではこの税区分を確認できません"
+            gap = unverified_company_reason(context)
+            return "現在のJDL設定ではこの税区分を確認できません" + (f"。{gap}" if gap else "")
         known = {
             item.source_value
             for item in cls._tax_items(source_values, context)

@@ -141,6 +141,31 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         self.assertNotEqual(result.status, ConversionStatus.SUCCESS)
         self.assertIn("JDL-OUT-TAX-LITERAL", {item.rule_id for item in result.validation_results})
 
+    def test_unverified_company_settings_say_why(self) -> None:
+        # 経路によって書ける JDL の会社が違うので、移行の画面で止まるときは「未確認」と次の道を示す（全体レビュー 2026-12-06）
+        from accounting_converter.adapters.output.jdl.models import JdlInputTaxCreditMethod
+        from accounting_converter.application.moneyforward_profile_setup import (
+            MoneyForwardProfileSetupService as Setup, unverified_company_reason,
+        )
+
+        context = self._context()
+        self.assertEqual("", unverified_company_reason(context))  # 0003（税込・原則・個別）は書ける
+        proportional = replace(context, individual_credit_method_confirmed=False,
+                               input_tax_credit_method=JdlInputTaxCreditMethod.PROPORTIONAL)
+        self.assertIn("個別対応方式の会社でしか", unverified_company_reason(proportional))
+        message = Setup._tax_context_message(("課税仕入 10%",), proportional)
+        self.assertTrue(message.startswith("現在のJDL設定ではこの税区分を確認できません"))
+        self.assertIn("一括比例配分・全額控除は未確認", message)
+        explicit = replace(context, individual_credit_method_confirmed=False,
+                           input_tax_credit_method=JdlInputTaxCreditMethod.INDIVIDUAL)
+        self.assertTrue(Setup._tax_context_compatible(explicit))  # 個別対応を明示した会社も同じに扱う
+        excluded_simplified = replace(
+            context, tax_processing_mode=JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED,
+            standard_taxation_confirmed=False, individual_credit_method_confirmed=False,
+            taxation_method=JdlTaxationMethod.SIMPLIFIED)
+        self.assertFalse(Setup._tax_context_compatible(excluded_simplified))
+        self.assertIn("他の会計ソフト向けに変換", unverified_company_reason(excluded_simplified))
+
     def test_simplified_company_writes_sales_by_business_category(self) -> None:
         # 0008（簡易・税込・第一種）: 売一種〜売六種は通り、「売　上」は拒否された
         from accounting_converter.adapters.output.jdl import (
