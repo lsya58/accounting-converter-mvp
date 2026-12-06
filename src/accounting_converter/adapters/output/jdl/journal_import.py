@@ -8,7 +8,8 @@ freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests
 書くもの（根拠）:
 - 列・識別フラグ（1111 / 1110・1100・1101）・日付 YYYYMMDD・金額は税込: profiles.jdl_official（公式仕様）
 - 科目はコードだけを書く（取扱説明書: コード・名称・正式名称のいずれか1つで取り込める）
-- 税: canonical_tax の JDL 表（「課区｜税区｜税入力方法」。MF→JDL の実機往復で取り込んだ組み合わせ）
+- 税: canonical_tax の JDL 表（「課区｜税区｜税入力方法」。MF→JDL の実機往復と 0002 の共通Probe で取り込んだ組み合わせ:
+  仕入 10%・軽減8%、売上 10%（外税）・軽減8%、非売上、非仕入、経過措置 10%免80・10%免70、対象外）
 - 消費税は明示する。JDL の端数（切捨て）で計算し直した値と同じときだけ通す（違う値を JDL が保つかは未確認）
 - 摘要: 長さは確認済みの規則（profiles.jdl_official.jdl_description_fits: 全角32文字・CP932 64バイトまで）。
   0002 の実機（tests/evidence/coverage_jdl_pc3 README §5）で髙・﨑・ⅲ が「・」に、末尾の空白が削除されたため、
@@ -105,6 +106,23 @@ def floor_tax(amount: int, rate: str) -> int:
     return int((Decimal(amount) * r / (Decimal(100) + r)).to_integral_value(rounding=ROUND_FLOOR))
 
 
+# 経過措置（免80・免70）: JDL の消費税欄は控除できる額。0002 では 1,100／80・70 がそのまま戻った。
+# 端数の出し方（10%税額を出してから掛けるか、まとめて掛けるか）は未確認なので、どちらでも同じ値になるときだけ通す。
+_TRANSITIONAL_SHARE = {ct.Invoice.DEDUCT_80: Decimal("0.8"), ct.Invoice.DEDUCT_70: Decimal("0.7")}
+
+
+def expected_tax(amount: int, tax: ct.CanonicalTax) -> int | None:
+    """JDL（切捨て）が持つはずの消費税。端数の出し方で値が割れるときは None."""
+    full = floor_tax(amount, tax.rate)
+    share = _TRANSITIONAL_SHARE.get(tax.invoice)
+    if share is None:
+        return full
+    stepwise = int((Decimal(full) * share).to_integral_value(rounding=ROUND_FLOOR))
+    r = Decimal(tax.rate)
+    direct = int((Decimal(amount) * r / (Decimal(100) + r) * share).to_integral_value(rounding=ROUND_FLOOR))
+    return stepwise if stepwise == direct else None
+
+
 def _side(
     line: JournalLine | None,
     source_vendor: str,
@@ -155,7 +173,10 @@ def _side(
         if tax_amount is None:
             blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_TAX_AMOUNT_MISSING")
             return empty
-        expected = floor_tax(amount, entry.tax.rate)
+        expected = expected_tax(amount, entry.tax)
+        if expected is None:
+            blockers.append("SYSTEM_EVIDENCE:JDL_TRANSITIONAL_TAX_ROUNDING_UNVERIFIED")
+            return empty
         if tax_amount != expected:
             blockers.append(f"HUMAN:JDL_TAX_WOULD_CHANGE:{tax_amount}→{expected}")
             return empty

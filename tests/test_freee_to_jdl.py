@@ -318,10 +318,10 @@ class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
         out_path = self.dir / "jdl.csv"
         code, report, err = self.run_tool("convert", *common, "--drop-freee-reference-number", "--sheet", str(filled),
                                           "--out", str(out_path), "--ready-only")
-        self.assertIn("管理番号を外した仕訳 4 件", report + err)
+        self.assertIn("管理番号を外した仕訳 6 件", report + err)
         record = (self.dir / "jdl_管理番号を外した仕訳.csv").read_text(encoding="utf-8-sig").splitlines()
         self.assertEqual("仕訳,外した管理番号", record[0])
-        self.assertEqual(4, len(record) - 1)  # 出力に入った仕訳だけ
+        self.assertEqual(6, len(record) - 1)  # 出力に入った仕訳だけ
 
 
 class JdlSubaccountTest(FreeeToJdlCase):
@@ -378,3 +378,55 @@ class JdlSubaccountRealImportTest(FreeeToJdlCase):
         code, report, err = self.run_tool("check-jdl", "--sent", str(sent), "--reexport", str(SUB_EVIDENCE / "jdl_reexport_20261121.csv"))
         self.assertEqual(0, code, report + err)
         self.assertIn("一致", report)
+
+
+def _sale8(no="21", jid="8800000121"):  # 軽減8% 売上 10,800（本体 10,000・仮受 800）
+    return journal(no, jid, [
+        {**side("借方", "合成現金", "10800"), **side("貸方", "合成売上", "10000", "課税売上8%（軽）", "8", "500")},
+        tax_row("貸方", "800", "課税売上8%（軽）", rate="8"),
+    ])
+
+
+def _transitional(name, base, tax, no="22", jid="8800000122"):
+    day = "2026-09-30" if "控80" in name else "2026-10-01"  # 80% は 2026-09-30 まで、70% は 2026-10-01 から
+    return journal(no, jid, day=day, rows=[
+        {**side("借方", "合成仕入", base, name, "10", "610"), **side("貸方", "合成現金", str(int(base) + int(tax)))},
+        tax_row("借方", tax, name),
+    ])
+
+
+class JdlMoreTaxCategoriesTest(FreeeToJdlCase):
+    """売上軽減8%・経過措置（0002 の共通Probe で実機取込・再Export済み、tests/evidence/coverage_jdl_pc3）."""
+
+    def plans(self, *journals):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(*journals))
+        accounts = {("合成仕入", None): FreeeAccount("8661 事務用品費", None),
+                    ("合成売上", None): FreeeAccount("6121 売上高", None),
+                    ("合成現金", None): FreeeAccount("1111 現金", None)}
+        return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て")
+
+    def test_written_as_imported_in_0002(self):
+        plans = self.plans(_sale8(), _transitional("課対仕入（控80）10%", "1020", "80"),
+                           _transitional("課対仕入（控70）10%", "1030", "70", "24", "8800000124"))
+        self.assertEqual([[]] * 3, [p.blockers for p in plans])
+        self.assertEqual(["売　上", "軽減8%", "内税", "10800", "800"], plans[0].rows[0][18:23])
+        self.assertEqual(["仕　入", "10%免80", "内税", "1100", "80"], plans[1].rows[0][8:13])
+        self.assertEqual(["仕　入", "10%免70", "内税", "1100", "70"], plans[2].rows[0][8:13])
+
+    def test_transitional_tax_with_unclear_rounding_stops(self):
+        # 1,011: 10%税額 91 → 80% は 72.8 → 72、まとめて掛けると 73.5… → 73。JDL の出し方が未確認なので止める
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        tax = ct.purchase("10", invoice=ct.Invoice.DEDUCT_80)
+        self.assertIsNone(jdi.expected_tax(1011, tax))
+        self.assertEqual(242, jdi.expected_tax(3334, tax))
+        self.assertEqual(80, jdi.expected_tax(1100, tax))
+        plans = self.plans(_transitional("課対仕入（控80）10%", "939", "72"))
+        self.assertIn("SYSTEM_EVIDENCE:JDL_TRANSITIONAL_TAX_ROUNDING_UNVERIFIED", plans[0].blockers)
+
+    def test_wrong_transitional_tax_stops(self):
+        plans = self.plans(_transitional("課対仕入（控80）10%", "1000", "100"))
+        self.assertIn("HUMAN:JDL_TAX_WOULD_CHANGE:100→80", plans[0].blockers)

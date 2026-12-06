@@ -142,6 +142,10 @@ _JDL_EXPORT = "adapters/output/jdl/tax_semantics.py (real JDL import + re-export
 # JDL 0007（原則・個別対応・税抜・切捨て）: 課区 31 仕　入 / 32 仕非売 / 33 仕共通 × 10%・軽減8% 内税を取込・再Export
 # (tests/evidence/coverage_jdl_pc3_more §5, 2026-12-06)。用途区分は課区そのもの。
 _JDL_INDIVIDUAL = "tests/evidence/coverage_jdl_pc3_more/0007 (real JDL import + re-export, 税抜・個別対応)"
+# JDL 0002（原則・一括比例・税抜・切捨て）: 共通Probe U-T02 売上軽減8%（10,800／800）、U-T05 非売上、U-T06 非仕入、
+# U-T09 10%免80（1,100／80）、U-T10 10%免70（1,100／70）を取込・再Export して、どれも送った値のまま戻った
+# (tests/evidence/coverage_jdl_pc3 README, 2026-12-06)。免80・免70 の消費税は控除できる額（10%税額の80%・70%）。
+_JDL_0002 = "tests/evidence/coverage_jdl_pc3 (real JDL import + re-export in 0002, 税抜・一括比例, 2026-12-06)"
 
 # 弥生 support page_id=18111 / 18545 (retrieved 2026-12-05): 税抜経理 writes 内税 as
 # 課税売上内10% / 課対仕入内10%, 軽減 as 課…内軽減8%, the invoice as a suffix (適格).
@@ -166,6 +170,8 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         # Full-width parentheses: the half-width spelling did not match on import.
         TaxNameEntry(FREEE, "課対仕入8%（軽）", purchase("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
         TaxNameEntry(FREEE, "課税売上10%", sales("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_IMPORT_T1),
+        # Probe U-T02: matched without a pick, 10,800 with explicit 800 came back unchanged.
+        TaxNameEntry(FREEE, "課税売上8%（軽）", sales("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205),
         TaxNameEntry(
             FREEE, "共対仕入10%", purchase("10", allocation=Allocation.COMMON),
             EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
@@ -220,6 +226,25 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(JDL, "仕　入｜10%｜内税", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         TaxNameEntry(JDL, "仕　入｜軽減8%｜内税", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         TaxNameEntry(JDL, "売　上｜10%｜外税", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        # Not here: 売　上｜10%｜内税 (also imported in 0002) would give sales 10% two JDL names, and
+        # target_entry needs exactly one; 輸出売 has evidence only from 会社A's scoped copy, not 0002.
+        TaxNameEntry(JDL, "売　上｜軽減8%｜内税", sales("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_0002),
+        TaxNameEntry(
+            JDL, "非売上｜｜", CanonicalTax(Direction.SALES, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_0002,
+        ),
+        TaxNameEntry(
+            JDL, "非仕入｜｜", CanonicalTax(Direction.PURCHASE, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_0002,
+        ),
+        TaxNameEntry(
+            JDL, "仕　入｜10%免80｜内税", purchase("10", invoice=Invoice.DEDUCT_80),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_0002,
+        ),
+        TaxNameEntry(
+            JDL, "仕　入｜10%免70｜内税", purchase("10", invoice=Invoice.DEDUCT_70),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_0002,
+        ),
         TaxNameEntry(
             JDL, "仕非売｜10%｜内税", purchase("10", allocation=Allocation.NON_TAXABLE),
             EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
