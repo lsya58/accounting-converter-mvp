@@ -4,7 +4,7 @@ Reo の決定（2026-12-06）: 自動入力は、確かめた環境だけで使�
 ここは読み取った値の比べ方だけ（Windows に依存しない）。読み取りは infrastructure/jdl_ui_driver.py。
 
 比べる細かさ（毎月の Windows 更新で使えなくならないように）:
-- JDL: 製品名と「版の番号」（例 35.5。ファイルバージョンの先頭2つ）
+- JDL: 製品名と suito.exe のファイルバージョンの先頭2つ（例 39.0。2026-12-06 の PC は 39.0.0.3。画面に出る版の表記 35.5 とは別の番号）
 - Windows: 「メジャーなビルド」（例 10.0.22631。月例更新で変わる4つ目の番号は比べない）
 - 拡大率（DPI）・日本語入力の名前・キーボード配列・JDL が 32bit か: そのまま
 """
@@ -26,7 +26,7 @@ def _head(version: str, parts: int) -> str:
 @dataclass(frozen=True)
 class EnvironmentFingerprint:
     jdl_product: str
-    jdl_file_version: str  # 例 35.5.0.12
+    jdl_file_version: str  # suito.exe のファイルバージョン（例 39.0.0.3）
     jdl_is_32bit: bool
     jdl_runs_with_higher_privilege: bool  # 自分より高い権限（管理者）で動いていると、キー入力が届かない
     windows_version: str  # 例 10.0.22631.4460

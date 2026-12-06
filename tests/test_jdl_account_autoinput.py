@@ -23,7 +23,7 @@ MAIN, PID = 100, 7
 
 from accounting_converter.application import jdl_autoinput_environment as env  # noqa: E402
 
-FINGERPRINT = env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411")
+FINGERPRINT = env.EnvironmentFingerprint("JDL IBEX出納帳", "39.0.0.3", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411")
 
 
 class FakeWin32:
@@ -44,6 +44,9 @@ class FakeWin32:
 
     def focus(self):
         return getattr(self, "_focus", 1)
+
+    def is_window(self, _hwnd):
+        return True
 
 
 class FakeWindow:
@@ -70,7 +73,12 @@ def driver_with(window, win32=None, confirm=None, done=None):
     driver.pause = lambda _seconds: None
     driver.self_check = lambda _window: ["stub"]  # type: ignore[method-assign]
     driver._window = lambda: window  # type: ignore[method-assign]
-    driver._do = (lambda _w, action: done.append(action)) if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
+    def fake_do(_window, action):
+        done.append(action)
+        if action.kind == "expect_dialog":  # 本物と同じく、開いた画面（ここでは今の前面）を入力の画面として覚える
+            driver._expected_front = driver.win32.foreground()
+
+    driver._do = fake_do if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
     return driver
 
 
@@ -242,6 +250,51 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertEqual([], done)
 
+    def test_keys_only_go_to_the_open_dialog(self) -> None:
+        win32 = FakeWin32(foreground=MAIN)
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+
+        def do(_window, action):
+            done.append(action)
+            if action.kind == "expect_dialog":
+                driver._expected_front = 200  # 検索の画面が開いた。前面は JDL 本体のまま（2026-12-06 実機と同じ形）
+
+        driver._do = do  # type: ignore[method-assign]
+        win32.set_foreground = lambda _hwnd: None  # 前に出せない
+        with self.assertRaisesRegex(RuntimeError, "開いている入力の画面"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual(["press_button", "expect_dialog"], [a.kind for a in done])
+
+    def test_no_key_is_planned_for_the_main_window(self) -> None:
+        """操作の列で、文字・キーの手の前には必ず「画面の確認」があり、その間に画面を閉じうる手（ボタン）がない。"""
+        plan = auto.build_actions([REQUEST, reg.AccountRequest("8461", "外注費", "テスト外注")], [SUB], BEFORE, "0002")
+        last_non_key = None
+        for action in plan.actions:
+            if action.kind in ("type_text", "key"):
+                self.assertEqual("expect_dialog", last_non_key.kind, action.describe())
+            else:
+                last_non_key = action
+
+    def test_keys_stop_when_dialog_closed_early(self) -> None:
+        win32 = FakeWin32(foreground=MAIN)
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+
+        def do(_window, action):
+            done.append(action)
+            if action.kind == "expect_dialog":
+                driver._expected_front = 200
+                win32._foreground = 200
+
+        driver._do = do  # type: ignore[method-assign]
+        win32.set_foreground = lambda _hwnd: None
+        closed = {"after": 3}  # 「8621」のあと、1回目の Enter で画面が閉じてしまった
+        win32.is_window = lambda _hwnd: len(done) < closed["after"] + 1  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "JDL 本体にはキーを送らない"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual(["press_button", "expect_dialog", "type_text", "key"], [a.kind for a in done])
+
     def test_foreground_allows_main_window_and_its_dialogs(self) -> None:
         self.assertIsNone(foreground_problem(FakeWin32(), MAIN, PID))
         self.assertIsNone(foreground_problem(FakeWin32(foreground=200, owner=MAIN), MAIN, PID))
@@ -364,16 +417,16 @@ class EnvironmentTest(unittest.TestCase):
 
     def test_granularity_ignores_monthly_windows_update_and_jdl_build(self) -> None:
         verified, _ = self.load(self.entry())
-        later = env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.1.3", True, False, "10.0.22631.4890", 144, "Microsoft IME", "04110411")
+        later = env.EnvironmentFingerprint("JDL IBEX出納帳", "39.0.1.5", True, False, "10.0.22631.4890", 144, "Microsoft IME", "04110411")
         self.assertIsNotNone(env.match_environment(later, verified)[0])
 
     def test_any_real_difference_falls_back_to_guide(self) -> None:
         verified, _ = self.load(self.entry())
         for changed in (
-            env.EnvironmentFingerprint("JDL IBEX出納帳", "36.0.0.1", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411"),
-            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.26100.1", 144, "Microsoft IME", "04110411"),
-            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 96, "Microsoft IME", "04110411"),
-            env.EnvironmentFingerprint("JDL IBEX出納帳", "35.5.0.12", True, False, "10.0.22631.4460", 144, "ATOK", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "40.0.0.1", True, False, "10.0.22631.4460", 144, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "39.0.0.3", True, False, "10.0.26100.1", 144, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "39.0.0.3", True, False, "10.0.22631.4460", 96, "Microsoft IME", "04110411"),
+            env.EnvironmentFingerprint("JDL IBEX出納帳", "39.0.0.3", True, False, "10.0.22631.4460", 144, "ATOK", "04110411"),
         ):
             matched, differences = env.match_environment(changed, verified)
             self.assertIsNone(matched)
@@ -385,7 +438,7 @@ class EnvironmentTest(unittest.TestCase):
             self.entry(verify_result="FAIL"),
             self.entry(company_code="0514"),
             {"key": FINGERPRINT.key()},
-            self.entry(key={"jdl_version": "35.5"}),
+            self.entry(key={"jdl_version": "39.0"}),
         )
         self.assertEqual([], verified)
         self.assertEqual(5, len(skipped))
@@ -394,7 +447,7 @@ class EnvironmentTest(unittest.TestCase):
         matched, differences = env.match_environment(FINGERPRINT, [])
         self.assertIsNone(matched)
         self.assertIn("まだ1つも", differences[0])
-        admin = env.EnvironmentFingerprint("JDL", "35.5.0.12", True, True, "10.0.22631.1", 144, "Microsoft IME", "04110411")
+        admin = env.EnvironmentFingerprint("JDL", "39.0.0.3", True, True, "10.0.22631.1", 144, "Microsoft IME", "04110411")
         self.assertIn("管理者", admin.blocking_problems()[0])
 
     def test_shipped_list_loads(self) -> None:
