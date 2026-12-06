@@ -10,7 +10,7 @@ import csv
 import io
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QStandardPaths, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit,
     QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
@@ -40,6 +40,25 @@ JDL_ROUNDING_NOTE = ("JDL の会社の消費税の端数処理です。今は「
                      "freee から JDL へは、freee の仕訳帳を「新しいCSV形式」で出力したファイルを使います（税抜経理・税込経理のどちらでも）。")
 
 
+PARTIAL_LABEL = "変換できる分だけ保存…"
+
+
+def check_message(result: cc.CheckResult, note: str = "") -> str:
+    """変換チェックの一言。「科目を決めれば0件」のような読み違えやすい言い方をしない."""
+    decide = len(result.to_decide)
+    if result.total == 0:
+        lead = "変換する仕訳が見つかりませんでした。"
+    elif result.ready_if_accounts_decided == 0:
+        lead = (f"{result.total:,}件のうち、今のままでは変換できる仕訳がありません。"
+                "科目のほかにも止まる理由があります（下の結果をご覧ください）。")
+    elif decide == 0:
+        lead = f"{result.total:,}件のうち、{result.ready_if_accounts_decided:,}件を変換できる見込みです。"
+    else:
+        lead = (f"{result.total:,}件のうち、科目の対応を決めると{result.ready_if_accounts_decided:,}件を変換できる見込みです"
+                f"（今のままで変換できるのは{result.ready_now:,}件）。")
+    return lead + f"決める必要がある科目は{decide:,}件です{note}。何も保存していません。"
+
+
 class JournalConversionDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -57,6 +76,7 @@ class JournalConversionDialog(QDialog):
         self.last_sheet_text: str | None = None  # 変換に使った（人が確定した）シート。保存できたら顧問先ごとに覚える
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
+        self.scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         body = QWidget()
@@ -169,20 +189,7 @@ class JournalConversionDialog(QDialog):
                         "ファイルは作りません")
         self.check_button.clicked.connect(self._check)
         steps.addWidget(self.check_button)
-        self.sheet_button = ui.make_button(
-            "① 科目対応の確認シートを作る…",
-            description="元のファイルの科目を一覧にし、候補を添えた確認シート（CSV）を保存します")
-        self.sheet_button.clicked.connect(self._make_sheet)
-        self.convert_button = ui.make_button(
-            "② 確定したシートで変換する…", "primary",
-            description="記入済みの確認シートを選び、取込用CSVを作ります。止まった仕訳があればファイルは作りません")
-        self.convert_button.clicked.connect(self._convert)
-        self.partial_button = ui.make_button(
-            "③ 変換できる分だけ保存…",
-            description="止まった仕訳を除いて、変換できる仕訳だけの取込用CSVを保存します。止まった仕訳の一覧も横に保存します")
-        self.partial_button.clicked.connect(self._save_partial)
-        self.partial_button.setEnabled(False)
-        # 画面で決める（Excel を使わない）: ① 表を出す → ② この内容で変換
+        # 画面で決める（おすすめ）: ① 表を出す → ② この内容で変換。Excel で記入する道は番号なしで別の行に分ける
         self.decide_button = ui.make_button(
             "① 科目の対応を画面で決める", "primary",
             description="元のファイルの科目を表にします。変換先の科目をプルダウンで選び、そのまま変換できます（Excel は不要です）")
@@ -192,14 +199,35 @@ class JournalConversionDialog(QDialog):
             description="表で選んだ内容で取込用CSVを作ります。選んでいない科目の仕訳は止まります（自動では決めません）")
         self.convert_choices_button.clicked.connect(self._convert_choices)
         self.convert_choices_button.setEnabled(False)
-        self.convert_button.setText("② 確定したシートで変換する（Excel で記入した場合）…")
-        self.sheet_button.setText("① 確認シートを作る（Excel で記入する場合）…")
-        steps.addWidget(self.decide_button)
-        steps.addWidget(self.convert_choices_button)
-        steps.addWidget(self.partial_button)
+        self.partial_button = ui.make_button(
+            PARTIAL_LABEL,
+            description="止まった仕訳を除いて、変換できる仕訳だけの取込用CSVを保存します。止まった仕訳の一覧も横に保存します")
+        self.partial_button.clicked.connect(self._save_partial)
+        self.partial_button.setEnabled(False)
+        self.sheet_button = ui.make_button(
+            "確認シートを作る…",
+            description="元のファイルの科目を一覧にし、候補を添えた確認シート（CSV）を保存します。Excel で記入するときに使います")
+        self.sheet_button.clicked.connect(self._make_sheet)
+        self.convert_button = ui.make_button(
+            "記入したシートで変換する…",
+            description="記入済みの確認シートを選び、取込用CSVを作ります。止まった仕訳があればファイルは作りません")
+        self.convert_button.clicked.connect(self._convert)
+        for button in (self.check_button, self.decide_button, self.convert_choices_button, self.partial_button,
+                       self.sheet_button, self.convert_button):
+            # 狭い画面や拡大表示でも、ボタンの文字が切れないようにする
+            button.setMinimumWidth(button.sizeHint().width())
         steps.addStretch(1)
         layout.addLayout(steps)
+        choose_steps = QHBoxLayout()
+        choose_steps.addWidget(self.decide_button)
+        choose_steps.addWidget(self.convert_choices_button)
+        choose_steps.addWidget(self.partial_button)
+        choose_steps.addStretch(1)
+        layout.addLayout(choose_steps)
         excel_steps = QHBoxLayout()
+        excel_label = QLabel("Excel で記入したいとき:")
+        excel_label.setObjectName("muted")
+        excel_steps.addWidget(excel_label)
         excel_steps.addWidget(self.sheet_button)
         excel_steps.addWidget(self.convert_button)
         excel_steps.addStretch(1)
@@ -238,6 +266,8 @@ class JournalConversionDialog(QDialog):
         self.report.setPlaceholderText("変換の結果（件数・止まった理由・次にやること）がここに表示されます。")
         self.report.setMinimumHeight(220)
         layout.addWidget(self.report, 1)
+        # 結果が出たら、下へスクロールしなくても見えるようにする（メッセージと結果の先頭まで動かす）
+        self.report.textChanged.connect(lambda: QTimer.singleShot(0, self._reveal_result))
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -334,13 +364,36 @@ class JournalConversionDialog(QDialog):
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
 
+    def _reveal_result(self) -> None:
+        if not self.report.toPlainText():
+            return
+        self.scroll.ensureWidgetVisible(self.report, 0, 0)
+        self.scroll.ensureWidgetVisible(self.message, 0, 8)
+
     # ------------------------------------------------------------------ file choices (tests replace these)
+    def start_folder(self) -> Path:
+        """開く・保存の最初のフォルダ: 元のファイルのフォルダ、なければ「ドキュメント」（アプリを置いたフォルダにしない）."""
+        if self.source_path is not None:
+            return self.source_path.parent
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        return Path(documents) if documents else Path.home()
+
+    def suggested_name(self, caption: str, suffix: str) -> str:
+        """保存の名前の候補（例: 仕訳帳_JDL取込用.csv）。同じ名前があれば保存しないので、上書きにはならない."""
+        stem = self.source_path.stem if self.source_path is not None else "仕訳"
+        if "確認シート" in caption:
+            return f"{stem}_科目対応シート{suffix}"
+        short = jc.TARGETS.get(self.target_combo.currentData() or "", "")
+        partial = "_変換できる分" if "変換できる分だけ" in caption else ""
+        return f"{stem}_{short}取込用{partial}{suffix}"
+
     def ask_open(self, caption: str, file_filter: str) -> Path | None:
-        chosen, _ = QFileDialog.getOpenFileName(self, caption, "", file_filter)
+        chosen, _ = QFileDialog.getOpenFileName(self, caption, str(self.start_folder()), file_filter)
         return Path(chosen) if chosen else None
 
     def ask_save(self, caption: str, file_filter: str, suffix: str) -> Path | None:
-        path, existing = choose_new_file(self, caption, file_filter, suffix=suffix)
+        start = self.start_folder() / self.suggested_name(caption, suffix)
+        path, existing = choose_new_file(self, caption, file_filter, suffix=suffix, start=str(start))
         if path is not None and existing:
             self.message.show_message("warning", f"同じ名前のファイルがあるため保存しません。別の名前にしてください: {path.name}")
             return None
@@ -433,7 +486,7 @@ class JournalConversionDialog(QDialog):
         self.report.setPlainText(result.summary() + "\n\n" + result.report)
         if not result.complete:
             self.partial_button.setEnabled(result.partial_text is not None)
-            more = ("「③ 変換できる分だけ保存…」で、変換できる仕訳だけを先に保存できます（止まった仕訳の一覧も一緒に保存します）。"
+            more = ("「変換できる分だけ保存…」で、変換できる仕訳だけを先に保存できます（止まった仕訳の一覧も一緒に保存します）。"
                     if result.partial_text is not None else "")
             fix_note = self._offer_fixes(request, sheet_text, already)
             self.message.show_message(
@@ -559,13 +612,25 @@ class JournalConversionDialog(QDialog):
                 combo.setCurrentIndex(combo.findData(self.NEW_ITEM))
             elif row.target:
                 combo.setCurrentIndex(max(combo.findData(row.target), 0))
+            # 文字が切れないよう、いちばん長い項目の幅に合わせる（長すぎる名前は 30 文字で止める）
+            longest = max((len(combo.itemText(i)) for i in range(combo.count())), default=8)
+            combo.setMinimumContentsLength(min(max(longest, 8), 30))
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             keep = QCheckBox()
             keep.setAccessibleName(f"{row.label} の元の科目名を摘要に残す")
             keep.setChecked(row.keep_name if row.decided else keep_default)
             keep.toggled.connect(self._remember_keep_default)
+            keep_cell = QWidget()  # チェックを列の中央に置き、行からはみ出さないようにする
+            keep_layout = QHBoxLayout(keep_cell)
+            keep_layout.setContentsMargins(0, 0, 0, 0)
+            keep_layout.addWidget(keep, 0, Qt.AlignmentFlag.AlignCenter)
             table.setCellWidget(position, 3, combo)
-            table.setCellWidget(position, 4, keep)
+            table.setCellWidget(position, 4, keep_cell)
             self.choice_widgets.append((combo, keep))
+        # プルダウンが上下の行に重ならないよう、行の高さをプルダウンに合わせる
+        table.resizeColumnsToContents()
+        for position, (combo, _keep) in enumerate(self.choice_widgets):
+            table.setRowHeight(position, max(table.rowHeight(position), combo.sizeHint().height() + 8))
         table.setVisible(True)
         self.choices_note.setVisible(True)
         self.convert_choices_button.setEnabled(True)
@@ -656,11 +721,7 @@ class JournalConversionDialog(QDialog):
         self.last_check = result
         self.report.setPlainText(result.render())
         note = "" if self.accounts_path is not None else "（変換先の科目一覧を選ぶと、同じ名前の科目を数えます）"
-        self.message.show_message(
-            "info",
-            f"{result.total:,}件のうち、科目を決めれば{result.ready_if_accounts_decided:,}件変換できる見込みです。"
-            f"決める必要がある科目は{len(result.to_decide):,}件です{note}。何も保存していません。",
-        )
+        self.message.show_message("info", check_message(result, note))
 
     # ------------------------------------------------------------------ sample (架空データ)
     def sample_folder(self) -> Path:

@@ -24,9 +24,12 @@ def choose_new_file(
     *,
     related_paths: Callable[[Path], Iterable[Path]] = lambda path: (path,),
     suffix: str | None = None,
+    start: str = "",
 ) -> tuple[Path | None, tuple[str, ...]]:
-    """(chosen path or None when cancelled, names of the files of that export that already exist)."""
-    chosen, _ = QFileDialog.getSaveFileName(parent, caption, "", file_filter, "", SAVE_OPTIONS)
+    """(chosen path or None when cancelled, names of the files of that export that already exist).
+
+    `start` is the folder and suggested file name the dialog opens with (empty: the system default)."""
+    chosen, _ = QFileDialog.getSaveFileName(parent, caption, start, file_filter, "", SAVE_OPTIONS)
     if not chosen:
         return None, ()
     path = Path(chosen)

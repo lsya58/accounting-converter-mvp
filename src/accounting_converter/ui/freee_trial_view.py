@@ -29,16 +29,16 @@ from accounting_converter.ui.home_view import Metric
 
 TRIAL_BADGE = "試験対応・診断のみ"
 SCOPE_LINES = (
-    "弥生会計・Money Forward: 正式対応（保存済みの会社設定とJDL実機Evidenceの範囲で、正式READYの仕訳だけを出力できます）",
-    "freee会計: 試験対応・診断のみ（仕訳を読み取って診断します。JDL用CSVの作成・READYのみ出力はできません）",
+    "弥生会計・Money Forward: 正式対応（保存した会社設定と、JDLの実機で確かめた範囲で、正式に変換できる仕訳だけを出力します）",
+    "freee会計: 試験対応・診断のみ（この画面は仕訳を読み取って診断します。JDL用CSVはこの画面では作りません。freee から JDL への変換は「freee・MF・JDL 向けに変換する…」から行えます）",
 )
 TRIAL_NOTE = (
     "freeeの仕訳帳CSV（新CSV・旧CSV）を読み取り、どこまで解析できるかを表示します。"
     "会社設定・承認は変更せず、元のファイルも変更しません。"
 )
 PARSED_IS_NOT_READY = (
-    "「正常に解析できた仕訳」は、CSVを読み取れたという意味です。JDL向けの正式READYではありません。"
-    "freeeからJDLへの正式な変換は、freee側の追加Evidenceと JDL実機での確認が揃うまで行いません（正式READYは0のまま）。"
+    "「正常に解析できた仕訳」は、CSVを読み取れたという意味です。正式に変換できる仕訳ではありません。"
+    "この画面では JDL 用のCSVを作らないため、正式に変換できる仕訳は0のままです。"
 )
 RETENTION_NOTE = (
     "この表は、値のある列の名前と件数の集計です。列ごとの扱い（区分）を示すもので、"
@@ -46,7 +46,7 @@ RETENTION_NOTE = (
     "旧CSVの決算整理仕訳の「0」（通常仕訳）と、空欄の片側の「0／対象外」は、値ではなく印の有無・空欄の形として扱います。"
 )
 OUTPUT_DISABLED_REASON = (
-    "freeeは試験対応のため、READYのみ出力・JDL用CSVの作成はできません。"
+    "この画面は診断のみのため、JDL用CSVは作りません。"
     "診断結果の確認だけができます。"
 )
 
@@ -59,7 +59,7 @@ ENCODING_LABELS = {"utf-8": "UTF-8（BOMなし）", "utf-8-sig": "UTF-8（BOMあ
 
 OWNER_LABELS = {
     "HUMAN": "人の判断が必要",
-    "SYSTEM_EVIDENCE": "確認資料（Evidence）が不足",
+    "SYSTEM_EVIDENCE": "実機での確認が不足",
     "SYSTEM_IMPLEMENTATION": "変換方向が試験段階",
 }
 OWNER_ORDER = ("SYSTEM_IMPLEMENTATION", "SYSTEM_EVIDENCE", "HUMAN")
@@ -239,7 +239,7 @@ def present(diagnosis: FreeeDiagnosis, file_name: str) -> FreeeTrialView:
     format_hint = ""
     if header is not None and variant is not FreeeJournalVariant.UNKNOWN and not header.observed:
         format_hint = "観測済みのヘッダーと列の構成が異なります"
-    ready_metric = Metric("JDL向け正式READY", _n(formal_ready), "freeeは試験対応のため0です", "block")
+    ready_metric = Metric("正式に変換できる仕訳", _n(formal_ready), "この画面は診断のみのため0です", "block")
     if not diagnosis.parse.file_readable:
         problems = tuple(
             dict.fromkeys(
@@ -297,7 +297,7 @@ def present(diagnosis: FreeeDiagnosis, file_name: str) -> FreeeTrialView:
         (
             journal.display_number or "—",
             _rows_text(journal.rows),
-            "解析済み（正式READYではありません）" if journal.parsed else "未対応（解析できません）",
+            "解析済み（正式に変換できる仕訳ではありません）" if journal.parsed else "未対応（解析できません）",
             _shape_text(journal),
             _main_reason(journal),
         )
@@ -305,9 +305,9 @@ def present(diagnosis: FreeeDiagnosis, file_name: str) -> FreeeTrialView:
     )
     if rejected:
         headline = (f"{_n(read)}仕訳のうち{_n(parsed)}仕訳を解析できました。{_n(rejected)}仕訳は解析できませんでした"
-                    "（理由を下に表示します）。JDL向け正式READYは0です。")
+                    "（理由を下に表示します）。正式に変換できる仕訳は0です。")
     else:
-        headline = f"{_n(read)}仕訳すべてを解析できました。JDL向け正式READYは0です（解析できたことと正式READYは別です）。"
+        headline = f"{_n(read)}仕訳すべてを解析できました。正式に変換できる仕訳は0です（読み取れたことと、正式に変換できることは別です）。"
     return FreeeTrialView(
         file_name=file_name, readable=True, headline=headline, metrics=metrics,
         format_lines=_format_lines(diagnosis), rejected_rows=rejected_rows, reason_rows=reason_rows,

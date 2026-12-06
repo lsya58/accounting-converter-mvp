@@ -41,7 +41,7 @@ class NavigationRail(QFrame):
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.clicked.connect(lambda _checked=False: self.set_compact(not self.compact, user=True))
         layout.addWidget(self.toggle)
-        self.brand = QLabel("会計データ変換")
+        self.brand = QLabel("仕訳コンバーター")
         self.brand.setObjectName("navBrand")
         layout.addWidget(self.brand)
         self.group = QButtonGroup(self)

@@ -33,6 +33,7 @@ class SampleMfJdlDialog(QDialog):
         self.resize(760, 620)
         self.session: sm.SampleSession | None = None
         self.result: sm.SampleResult | None = None
+        self.sections: dict[str, str] = {}  # ① / ② A / ② B の結果。あとから押したボタンで前の結果を消さない
 
         layout = QVBoxLayout(self)
         intro = QLabel(INTRO)
@@ -93,7 +94,8 @@ class SampleMfJdlDialog(QDialog):
         self.check_button.setEnabled(False)
         for button in (self.merge_button, self.guide_button, self.folder_button):
             button.setEnabled(True)
-        self.report.setPlainText("【① チェック（架空データ）】\n" + self.session.check.render())
+        self.sections = {"check": "【① チェック（架空データ）】\n" + self.session.check.render()}
+        self._show_sections()
         self.message.show_message("info", "チェックしました。② で A か B を選んでください。")
 
     def run_merge(self) -> None:
@@ -106,8 +108,8 @@ class SampleMfJdlDialog(QDialog):
                 self.message.show_message("error", f"サンプルを変換できませんでした。\n{error}")
                 return
         self.merge_button.setEnabled(False)
-        self.report.setPlainText(
-            "【① チェック（架空データ）】\n" + self.session.check.render() + "\n【② 結果】\n" + self.result.render())
+        self.sections["merge"] = "【② A. まとめた結果】\n" + self.result.render()
+        self._show_sections()
         if self.result.ok:
             self.message.show_message(
                 "success",
@@ -120,11 +122,16 @@ class SampleMfJdlDialog(QDialog):
     def show_guide(self) -> None:
         if self.session is None:
             return
-        self.report.setPlainText(
+        self.sections["guide"] = (
             "【② B. JDL に科目を追加する場合（架空データ）】\n"
             "追加したあとで科目一覧PDFを読み直すと、追加した科目をそのまま対応先に選べます。\n\n"
             + self.session.guide.read_text(encoding="utf-8"))
+        self._show_sections()
         self.message.show_message("info", f"手順書は {self.session.guide.name} として保存してあります。")
+
+    def _show_sections(self) -> None:
+        self.report.setPlainText("\n\n".join(
+            self.sections[key] for key in ("check", "merge", "guide") if key in self.sections))
 
     def open_folder(self) -> None:
         if self.session is not None:

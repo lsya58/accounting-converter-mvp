@@ -54,6 +54,7 @@ class SampleMfJdlDialogTest(unittest.TestCase):
             self.assertTrue((folder / "サンプル_JDL取込用.csv").exists())
             self._click(dialog.guide_button)
             self.assertIn("正式名称: 社長車両費", dialog.report.toPlainText())
+            self.assertIn("5 件すべてを JDL 取込用CSV", dialog.report.toPlainText())  # B を押しても A の結果は消えない
 
     def test_a_folder_that_is_not_empty_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -340,13 +340,13 @@ class TrialViewTest(unittest.TestCase):
                 view = fv.present(diagnosis, "synthetic.csv")
                 self.assertTrue(view.readable)
                 self.assertEqual([m.label for m in view.metrics],
-                                 ["CSV形式", "読み取った仕訳", "正常に解析できた仕訳", "未対応の仕訳", "JDL向け正式READY"])
+                                 ["CSV形式", "読み取った仕訳", "正常に解析できた仕訳", "未対応の仕訳", "正式に変換できる仕訳"])
                 self.assertEqual([m.value for m in view.metrics[1:]], ["6仕訳", "6仕訳", "0仕訳", "0"])
                 self.assertEqual(view.metrics[0].value, fv.VARIANT_LABELS[variant])
                 self.assertEqual(view.formal_ready, 0)
                 self.assertFalse(view.output_enabled)
-                self.assertIn("正式READYではありません", view.notes[0])
-                self.assertTrue(all("正式READYではありません" in row[2] for row in view.journal_rows))
+                self.assertIn("正式に変換できる仕訳ではありません", view.notes[0])
+                self.assertTrue(all("正式に変換できる仕訳ではありません" in row[2] for row in view.journal_rows))
                 self.assertEqual(view.reason_rows[0][1], fv.REASON_LABELS["SYSTEM_IMPLEMENTATION:DIRECTION_NOT_PRODUCTION"])
                 self.assertEqual(view.reason_rows[0][2], "6仕訳")
                 for _owner, text, _count in view.reason_rows:
