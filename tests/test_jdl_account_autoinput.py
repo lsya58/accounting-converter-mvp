@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from accounting_converter.application import jdl_account_autoinput as auto
 from accounting_converter.application import jdl_account_registration as reg
@@ -326,6 +327,46 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "日本語入力"):
                 driver._type_text("テスト自", lambda text, **_kw: sent.append(text))
             self.assertEqual([] if when == "前" else ["テスト自"], sent, when)
+
+    def test_every_typed_name_goes_through_the_ime_check(self) -> None:
+        """正式名称・略名称・補助名称は、欄ごとに別の type_text の手で、どれも _type_text（日本語入力の確認）を通る。"""
+        plan = auto.build_actions([REQUEST], [SUB], BEFORE, "0002")
+        typed = [a.value for a in plan.actions if a.kind == "type_text"]
+        self.assertIn("テスト追加科目０１", typed)
+        self.assertIn("テスト追", typed)
+        self.assertIn("テスト補助01", typed)
+        driver = JdlUiDriver(win32=FakeWin32())
+        through: list = []
+        driver._type_text = lambda text, _send: through.append(text)  # type: ignore[method-assign]
+        import sys
+        import types
+
+        fake = types.ModuleType("pywinauto")
+        fake.keyboard = types.ModuleType("pywinauto.keyboard")
+        fake.keyboard.send_keys = lambda *_a, **_k: None
+        with mock.patch.dict(sys.modules, {"pywinauto": fake, "pywinauto.keyboard": fake.keyboard}):
+            for action in plan.actions:
+                if action.kind == "type_text":
+                    driver._do(None, action)
+        self.assertEqual(typed, through)
+
+    def test_short_name_field_ime_back_on_stops_before_save(self) -> None:
+        """略名称の欄で日本語入力が ON に戻ったら、確定を押さずに止まる。"""
+        win32 = FakeWin32()
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=lambda _p: True, done=done)
+
+        def do(_window, action):
+            done.append(action)
+            if action.kind == "expect_dialog":
+                driver._expected_front = driver.win32.foreground()
+            if action.kind == "type_text" and action.value == "テスト追":
+                raise RuntimeError("「テスト追」を打ったあと、日本語入力が ON になっています")
+
+        driver._do = do  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "日本語入力"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
 
     def test_typing_passes_when_ime_stays_off(self) -> None:
         win32 = FakeWin32()

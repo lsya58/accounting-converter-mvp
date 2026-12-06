@@ -212,6 +212,12 @@ def verify_registration(
             problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
     if not _same_duplicates(before, after):
         problems.append("追加の前後で、同じ名前・同じコードの重なりが変わりました。照合できません")
+    # 名前・使用のほかに、略名称と設定の印字（課区・入力方法・固変・説明など）も、もとからある科目では変わっていないこと
+    before_accounts = {item.code: item for item in before.printed_accounts}
+    for code, old in before_accounts.items():
+        new = after_accounts.get(code)
+        if new is not None and (old.abbreviation, old.setting_text) != (new.abbreviation, new.setting_text):
+            problems.append(f"予定にない変化があります（科目 {code} の略名称か設定の印字が変わりました）")
     names_added = {name: code for code, name in added.items()}
     matched: list[tuple[str, str]] = []
     for request in accounts:
@@ -226,6 +232,15 @@ def verify_registration(
         if saved_abbreviation != request.saved_short_name:
             problems.append(
                 f"科目「{request.saved_name}」（{code}）の略名称が「{saved_abbreviation}」です（予定は「{request.saved_short_name}」）"
+            )
+        # 親科目から引き継ぐ値（課区・税区・入力方法・固変・比率・説明など、PDF に印字されるもの）が親と同じこと
+        parent = after_accounts.get(request.parent_code)
+        if parent is None:
+            problems.append(f"科目「{request.saved_name}」の親科目 {request.parent_code} が、追加後の一覧にありません")
+        elif after_accounts[code].setting_text != parent.setting_text:
+            problems.append(
+                f"科目「{request.saved_name}」（{code}）の課区・入力方法などの印字が、親科目 {request.parent_code} と違います"
+                f"（追加: 「{after_accounts[code].setting_text}」／親: 「{parent.setting_text}」）"
             )
         matched.append((code, request.saved_name))
     for name, code in names_added.items():

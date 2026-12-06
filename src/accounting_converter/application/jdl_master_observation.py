@@ -72,6 +72,8 @@ class JdlPrintedAccount:
     normal_balance: str
     enabled: bool
     has_observed_setting_values: bool = False
+    # 使用欄より右（課区・税区・入力方法・固変・比率・説明など）の印字を、空白を1つにまとめた文字。照合で親科目と比べる
+    setting_text: str = ""
 
 
 @dataclass(frozen=True)
