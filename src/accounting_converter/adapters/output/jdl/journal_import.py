@@ -14,7 +14,10 @@ freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests
   0002 の実機（tests/evidence/coverage_jdl_pc3 README §5）で髙・﨑・ⅲ が「・」に、末尾の空白が削除されたため、
   profiles.jdl_official.jdl_replaced_characters（CP932 の IBM 拡張）に当たる文字と末尾の空白も止める。
 
-止めるもの: 未確定の科目、補助（検証用の出力 probe でだけ書く。補助コードは「確定する補助科目」か「8621-0001 名称」の形）・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
+補助: コードだけを書く（「確定する補助科目」か科目一覧の「8621-0001 名称」の形で指定）。2026-12-06 に 0002 の
+8621-0001 へ取り込み、再Exportと check-jdl で一致（tests/evidence/jdl_subaccount_freee_t1）。
+
+止めるもの: 未確定の科目、補助コードが数字でない・2か所で指定、部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
 課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
 """
 from __future__ import annotations
@@ -124,9 +127,6 @@ def _side(
     if sub and (not sub.isdigit() or len(sub) > 4):
         blockers.append("HUMAN:JDL_SUBACCOUNT_CODE_MISSING")
         return empty
-    if sub and not probe:
-        # 補助コードを書く形は、この書き出しではまだ JDL に取り込んでいない（検証用の出力だけ）
-        blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_SUBACCOUNT_UNVERIFIED")
     if line.department:
         blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_DEPARTMENT_UNVERIFIED")
     if line.metadata.get(LINE_COUNTERPARTY_KEY):
@@ -176,7 +176,7 @@ def plan_entries(
     probe: bool = False,
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
-    `probe`: 実機で未確認の形（補助コード）も、検証用として書く（2026-12-06 時点で補助だけ）."""
+    `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、補助を含め検証用の制限は外した）."""
     if tax_method not in ACCEPTED_TAX_METHODS:
         raise JdlJournalImportError(
             f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
