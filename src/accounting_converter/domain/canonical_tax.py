@@ -136,6 +136,9 @@ _YAYOI_REPORT = "docs/design/yayoi_journal_report_source.md (real 仕訳日記�
 # 内税 and 外税 (e.g. 売　上/10%/外税: 3,300 with 消費税 300). Valid only for a
 # company that does not use 個別対応方式 (the caller must state it).
 _JDL_EXPORT = "adapters/output/jdl/tax_semantics.py (real JDL import + re-export, 税抜・一括比例)"
+# JDL 0007（原則・個別対応・税抜・切捨て）: 課区 31 仕　入 / 32 仕非売 / 33 仕共通 × 10%・軽減8% 内税を取込・再Export
+# (tests/evidence/coverage_jdl_pc3_more §5, 2026-12-06)。用途区分は課区そのもの。
+_JDL_INDIVIDUAL = "tests/evidence/coverage_jdl_pc3_more/0007 (real JDL import + re-export, 税抜・個別対応)"
 
 # 弥生 support page_id=18111 / 18545 (retrieved 2026-12-05): 税抜経理 writes 内税 as
 # 課税売上内10% / 課対仕入内10%, 軽減 as 課…内軽減8%, the invoice as a suffix (適格).
@@ -206,6 +209,22 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(JDL, "仕　入｜10%｜内税", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         TaxNameEntry(JDL, "仕　入｜軽減8%｜内税", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
         TaxNameEntry(JDL, "売　上｜10%｜外税", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _JDL_EXPORT),
+        TaxNameEntry(
+            JDL, "仕非売｜10%｜内税", purchase("10", allocation=Allocation.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
+        ),
+        TaxNameEntry(
+            JDL, "仕非売｜軽減8%｜内税", purchase("8", True, allocation=Allocation.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
+        ),
+        TaxNameEntry(
+            JDL, "仕共通｜10%｜内税", purchase("10", allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
+        ),
+        TaxNameEntry(
+            JDL, "仕共通｜軽減8%｜内税", purchase("8", True, allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
+        ),
     ),
 }
 
