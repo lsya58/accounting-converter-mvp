@@ -9,7 +9,7 @@
      python -m accounting_converter.tools.jdl_account_registration verify 予定表.csv --before 追加前.pdf --after 追加後.pdf
 
 （試作）2 の代わりに自動入力する。--run を付けないときは、打つ内容を表示するだけで何もしない
-     python -m accounting_converter.tools.jdl_account_registration autoinput 予定表.csv --before 追加前.pdf --company 0002 [--run --step]
+     python -m accounting_converter.tools.jdl_account_registration autoinput 予定表.csv --before 追加前.pdf --company 0002 [--run --step]（試作中は --run に --step が必須）
 
 予定表.csv の見出し: 種類,親科目コード,親科目名,名前,略名称,補助コード
   種類は「科目」か「補助」。科目は 略名称 を空にすると名前の先頭4文字。補助は 補助コード（1〜9999）が必要。
@@ -121,6 +121,9 @@ def _autoinput(args, accounts, subs, before) -> int:
     if not args.run:
         print("内容の表示だけです（JDL は操作していません）。動かすときは --run を付けてください。")
         return 0
+    if not args.step:
+        print("試作のあいだは --run と一緒に --step を付けてください（1手ずつ確認します）。JDL は操作していません。", file=sys.stderr)
+        return 1
     from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
 
     def ask(prompt: str) -> bool:
