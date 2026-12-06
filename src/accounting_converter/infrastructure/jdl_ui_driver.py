@@ -51,7 +51,10 @@ class _Win32:
         return int(self._user32.GetForegroundWindow() or 0)
 
     def set_foreground(self, hwnd: int) -> None:
-        self._user32.SetForegroundWindow(self._wintypes.HWND(hwnd))
+        # SetForegroundWindow だけでは端末から戻らなかった（2026-12-06 実機）。pywinauto の set_focus では戻った
+        from pywinauto.controls.hwndwrapper import HwndWrapper
+
+        HwndWrapper(hwnd).set_focus()
 
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
@@ -124,6 +127,7 @@ class JdlUiDriver:
             raise RuntimeError("試作のあいだは1手ずつ確認する（--step）ときだけ動かします。")
         window = self._window()
         main_handle, main_pid = window.handle, window.process_id()
+        self._main_handle = main_handle
         reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
         if reason:
             raise RuntimeError(reason)
@@ -158,12 +162,17 @@ class JdlUiDriver:
             # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。
             send_keys(escape_send_keys(action.value), with_spaces=True, pause=0.02)
         elif action.kind == "key":
-            send_keys({"TAB": "{TAB}", "ENTER": "{ENTER}", "ESC": "{ESC}"}[action.value])
+            send_keys({"TAB": "{TAB}", "ENTER": "{ENTER}", "CLEAR": "{HOME}+{END}"}[action.value])
         elif action.kind == "expect_dialog":
+            # 検索・科目追加・補助追加の画面は子ではなく、JDL のウィンドウが持つ独立した窓（2026-12-06 実機）
+            from pywinauto import Desktop
+
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline:
-                if window.child_window(title_re=f".*{action.value}.*").exists(timeout=0.2):
-                    return
+                for candidate in Desktop(backend="win32").windows(title_re=f".*{action.value}.*", visible_only=True):
+                    if self.win32.root_owner(candidate.handle) == self._main_handle:
+                        return
+                time.sleep(0.2)
             raise RuntimeError(f"画面「{action.value}」が出ません。何もしないで止めます。")
         else:
             raise ValueError(f"知らない操作です: {action.kind}")

@@ -38,7 +38,9 @@ EVIDENCE_COMPANY_CODES = frozenset(f"{number:04d}" for number in range(2, 9))
 
 MAX_ITEMS_PER_RUN = 30  # 1回で打つ件数の上限。多いときは分けて、間に照合を挟む
 
-_TITLE_CODE = re.compile(r"\[(\d{4})\]")
+# 見出しの例（2026-12-06 実機）: 「JDL IBEX出納帳 ［0002］エビデンス用テスト01 （令和 9年 3月31日決算）」。かっこは全角
+_TITLE_CODE = re.compile(r"[\[［]([0-9０-９]{4})[\]］]")
+_FULL_DIGITS = str.maketrans("０１２３４５６７８９", "0123456789")
 
 
 @dataclass(frozen=True)
@@ -48,7 +50,7 @@ class UiAction:
     kind:
       press_button  value = automation_id
       type_text     value = 入れる文字（Enter は含めない）
-      key           value = "TAB" / "ENTER" / "ESC"
+      key           value = "TAB" / "ENTER" / "CLEAR"（CLEAR は欄の中身を全部選ぶ。次の入力で置き換わる）
       expect_dialog value = 出てくるはずの画面の名前（出なければ止める）
     """
 
@@ -90,7 +92,8 @@ class AutoInputPlan:
 
 RECOVERY_STEPS = (
     "途中で止まったときの戻し方:\n"
-    "  1. JDL に入力の途中の画面が残っていれば、ESC キーで閉じる（Enter は押さない）\n"
+    "  1. JDL に入力の途中の画面が残っていれば、その画面の「キャンセル」ボタンで閉じる"
+    "（Enter は押さない。ESC は1つ前の欄に戻るだけで、補助追加では候補一覧が開くので使わない）\n"
     "  2. 「科目印刷」で今の科目一覧を PDF に保存する\n"
     "  3. verify で、追加前の PDF と今の PDF を照合する（まだ入れていない行は「追加されていません」と出るのが正常。"
     "予定にない変化が出たら、退避から復元する）\n"
@@ -100,7 +103,7 @@ RECOVERY_STEPS = (
 
 def company_code_from_title(title: str) -> str | None:
     """ウィンドウの見出しから会社コード（[0002] の形）を取り出す。1つに決まらなければ None。"""
-    codes = set(_TITLE_CODE.findall(title))
+    codes = {code.translate(_FULL_DIGITS) for code in _TITLE_CODE.findall(title)}
     return codes.pop() if len(codes) == 1 else None
 
 
@@ -117,11 +120,13 @@ def check_company(title: str, expected_code: str, *, evidence_only: bool) -> str
 
 
 def _select_parent(code: str, name: str) -> list[UiAction]:
+    # 2026-12-06 実機: 1回目の Enter で一覧が親科目だけに絞られ、2回目の Enter（確定）で閉じてカーソルが移る
     return [
         UiAction("press_button", BUTTON_SEARCH, f"親科目 {code} {name} を探す"),
-        UiAction("expect_dialog", "勘定科目選択", "検索の画面"),
-        UiAction("type_text", code, "コード欄（Edit id 101）に親科目のコード", confirmed_on_device=False),
-        UiAction("key", "ENTER", "確定して、一覧のカーソルを親科目へ移す", confirmed_on_device=False),
+        UiAction("expect_dialog", "勘定科目選択", "検索の画面（JDL のウィンドウが持つ独立した窓）"),
+        UiAction("type_text", code, "コード欄（Edit id 101、最初の入力位置）に親科目のコード"),
+        UiAction("key", "ENTER", "一覧を親科目だけに絞る（この画面の Enter は選択だけ）"),
+        UiAction("key", "ENTER", "確定して閉じ、一覧のカーソルを親科目へ移す"),
     ]
 
 
@@ -146,16 +151,20 @@ def build_actions(
         actions += _select_parent(request.parent_code, request.parent_name)
         actions += [
             UiAction("press_button", BUTTON_ACCOUNT_ADD, f"科目「{request.saved_name}」を追加"),
-            UiAction("expect_dialog", "科目追加", "親科目の値が入った追加の画面", confirmed_on_device=False),
-            UiAction("type_text", request.saved_name, "正式名称（最初の入力位置かは未確認）", confirmed_on_device=False),
-            UiAction("key", "TAB", "略名称へ"),
-            UiAction("type_text", request.saved_short_name, "略名称（全角4文字まで）"),
-            UiAction("key", "ENTER", "確定・保存（取り消せない）"),
+            UiAction("expect_dialog", "科目追加", "親科目の値が入った追加の画面"),
+            UiAction("key", "TAB", "最初の入力位置は科目コード（自動で振られる）。正式名称へ移る"),
+            UiAction("key", "CLEAR", "正式名称に入っている親科目の名前を全部選ぶ", confirmed_on_device=False),
+            UiAction("type_text", request.saved_name, "正式名称（選んだ文字と置き換わる）", confirmed_on_device=False),
+            UiAction("key", "TAB", "略名称へ", confirmed_on_device=False),
+            UiAction("key", "CLEAR", "略名称に入っている親科目の略名称を全部選ぶ", confirmed_on_device=False),
+            UiAction("type_text", request.saved_short_name, "略名称（全角4文字まで）", confirmed_on_device=False),
+            UiAction("key", "ENTER", "確定・保存（取り消せない）", confirmed_on_device=False),
         ]
     for request in subaccounts:
         actions += _select_parent(request.parent_code, request.parent_name)
         actions += [
             UiAction("press_button", BUTTON_SUBACCOUNT_ADD, f"補助「{request.saved_name}」を追加"),
+            UiAction("expect_dialog", "補助追加", "補助の表の画面（最初の入力位置は新しい行のコード欄）"),
             UiAction("type_text", str(int(request.code)), f"コード（{request.saved_code} になる）", confirmed_on_device=False),
             UiAction("key", "TAB", "補助名称へ", confirmed_on_device=False),
             UiAction("type_text", request.saved_name, "補助名称", confirmed_on_device=False),

@@ -73,6 +73,10 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertEqual(first, second)
         typed = [a.value for a in first.actions if a.kind == "type_text"]
         self.assertEqual(["8621", "テスト追加科目０１", "テスト追", "8621", "1", "テスト補助01"], typed)
+        keys = [a.value for a in first.actions if a.kind == "key"]
+        # 科目: 検索 Enter×2 → TAB（科目コード→正式名称）→ 全部選ぶ → TAB → 全部選ぶ → Enter
+        self.assertEqual(["ENTER", "ENTER", "TAB", "CLEAR", "TAB", "CLEAR", "ENTER"], keys[:7])
+        self.assertNotIn("ESC", keys)
         buttons = [a.value for a in first.actions if a.kind == "press_button"]
         self.assertEqual(["10007", "10006", "10007", "10003"], buttons)
         self.assertNotIn("10004", buttons)  # 訂正は押さない
@@ -98,6 +102,9 @@ class JdlAccountAutoInputTest(unittest.TestCase):
 
     def test_company_gate(self) -> None:
         self.assertEqual("0002", auto.company_code_from_title("JDL IBEX 出納帳 [0002] 何か"))
+        self.assertEqual("0002", auto.company_code_from_title("JDL IBEX出納帳 ［0002］エビデンス用テスト01 （令和 9年 3月31日決算）"))
+        self.assertEqual("0002", auto.company_code_from_title("JDL IBEX出納帳 ［０００２］エビデンス用テスト01"))
+        self.assertIsNone(auto.check_company("JDL IBEX出納帳 ［0002］エビデンス用テスト01", "0002", evidence_only=True))
         self.assertIsNone(auto.company_code_from_title("JDL IBEX 出納帳"))
         self.assertIsNone(auto.company_code_from_title("[0002] [0514]"))
         self.assertIsNone(auto.check_company("出納帳 [0002]", "0002", evidence_only=True))
@@ -250,7 +257,7 @@ class AutoInputCliTest(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(2, self.cli.main(self.args("--run", "--step")))
             self.assertEqual(1, self.cli.main(self.args("--run", "--step")))
-        self.assertIn("ESC", err.getvalue())
+        self.assertIn("キャンセル", err.getvalue())
         self.assertIn("verify", err.getvalue())
         self.assertEqual(1, len(self.calls))
 
