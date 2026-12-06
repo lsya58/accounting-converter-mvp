@@ -597,7 +597,7 @@ def _individual(no, base, tax, name, rate="10"):
 
 
 class JdlIndividualCompanyTest(FreeeToJdlCase):
-    """個別対応方式の会社: 元の用途区分をそのまま課区に運ぶ（0007 税抜・個別、0003 税込・個別）。利用者の確認が要る."""
+    """個別対応方式の会社: 元の用途区分をそのまま課区に使う（0007 税抜・個別、0003 税込・個別）。利用者の確認が要る."""
 
     def plans(self, company, *journals, confirmed=True):
         from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
@@ -658,3 +658,16 @@ class JdlIndividualCompanyTest(FreeeToJdlCase):
                                           "--out", str(out_path))
         self.assertEqual(0, code, report + err)
         self.assertIn(",仕共通,10%,内税,1100,100,", out_path.read_bytes().decode("cp932"))
+        self.assertIn("仕共通（共通対応） 1 行", report)
+        self.assertNotIn("もう一度確かめてください", report)
+
+    def test_usage_note_counts_classes_and_warns_when_only_taxable(self):
+        from accounting_converter.application.journal_conversion import individual_usage_note
+        plans = self.plans("税抜経理・原則課税", _individual("61", "1000", "100", "課対仕入10%"),
+                           _individual("62", "1000", "100", "課対仕入10%"))
+        note = individual_usage_note(plans)
+        self.assertIn("仕　入（課税売上対応） 2 行・仕共通（共通対応） 0 行・仕非売（非課税売上対応） 0 行", note)
+        self.assertIn("元の会社が個別対応方式か、もう一度確かめてください", note)
+        mixed = self.plans("税抜経理・原則課税", _individual("63", "1000", "100", "課対仕入10%"),
+                           _individual("64", "1000", "100", "非対仕入10%"))
+        self.assertNotIn("もう一度確かめてください", individual_usage_note(mixed))

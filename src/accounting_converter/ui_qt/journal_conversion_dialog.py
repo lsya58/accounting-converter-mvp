@@ -37,7 +37,7 @@ NOTE = (
     "1件でも止まった仕訳があれば取込用CSVは作りません。止まった理由と次にやることを表示します。"
 )
 MF_ROUNDING_NOTE = "MF の「各種設定 → 事業者」で端数処理を確かめて選んでください。今は「切り捨て」だけ実機で確認済みです。"
-JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式は JDL から読むときだけ対応しています（JDL へ書き出すときは一括比例配分・全額控除の会社だけ）。"
+JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式の会社へ書き出すときは、元の会社も個別対応方式であることを確かめてください。"
 JDL_ROUNDING_NOTE = ("JDL の会社の消費税の端数処理です。今は「切捨て」だけ実機で確認済みです。"
                      "freee から JDL へは、freee の仕訳帳を「新しいCSV形式」で出力したファイルを使います（税抜経理・税込経理のどちらでも）。")
 
@@ -158,8 +158,8 @@ class JournalConversionDialog(QDialog):
         self.jdl_category_combo.addItem(CHOOSE, None)
         for category in jc.JDL_SIMPLIFIED_CATEGORIES:
             self.jdl_category_combo.addItem(category, category)
-        self.jdl_individual_box = QCheckBox("元の会社も個別対応方式で、用途区分を元の税区分のとおりに運ぶ")
-        self.jdl_individual_box.setAccessibleName("個別対応方式の用途区分を元のとおりに運ぶ")
+        self.jdl_individual_box = QCheckBox("元の会社も個別対応方式です（用途区分は元の税区分のまま使います）")
+        self.jdl_individual_box.setAccessibleName("元の会社も個別対応方式です")
         self.jdl_individual_box.setToolTip(
             "JDL の会社が個別対応方式のときだけ。課税仕入は「仕　入」（課税売上対応）、共通対応は「仕共通」、"
             "非課税売上対応は「仕非売」で書きます。用途区分は自動では振り分けません")
@@ -657,7 +657,7 @@ class JournalConversionDialog(QDialog):
             lines.append(fixed.strip())
             details = [text for text in details if text != fixed]
         category = self.last_result.business_category_note if self.last_result is not None else ""
-        if category:  # 簡易課税の事業区分は税務の判断に関わるので、お知らせに必ず出す
+        if category:  # 簡易課税の事業区分・個別対応方式の用途区分は税務の判断に関わるので、お知らせに必ず出す
             lines.append(category)
         more = [text.strip() for text in details + work[1:] if text and text.strip()]
         self.saved_folder = path.parent

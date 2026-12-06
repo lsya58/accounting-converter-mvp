@@ -43,8 +43,8 @@ from accounting_converter.profiles.jdl_official import (
 COLUMN_COUNT = 30
 ACCEPTED_TAX_METHODS = ("一括比例配分", "全額控除", "個別対応方式")
 INDIVIDUAL = "個別対応方式"
-# 個別対応方式の会社: 用途区分は課区そのもの（仕　入＝課税売上対応、仕非売、仕共通）。元の税区分の用途区分をそのまま運ぶ
-# （利用者が「元の会社も個別対応方式で、用途区分を元のとおり運ぶ」と確かめたときだけ。振り分けは自動ではしない）。
+# 個別対応方式の会社: 用途区分は課区そのもの（仕　入＝課税売上対応、仕非売、仕共通）。元の税区分の用途区分をそのまま使う
+# （利用者が「元の会社も個別対応方式」と確かめたときだけ。振り分けは自動ではしない）。
 # 0007（税抜・個別）: 仕　入／仕非売／仕共通 × 10%・軽減8%・内税・明示税額が取込・再Exportで一致。
 # 0003（税込・個別）: 仕　入／仕非売／仕共通 × 10%（方法空欄・消費税0）と、売　上 10%・軽減8%・非仕入・対象外が一致。
 _INDIVIDUAL_SPLIT = (ct.Allocation.COMMON, ct.Allocation.NON_TAXABLE)
@@ -272,8 +272,8 @@ def plan_entries(
     individual = company not in SIMPLIFIED_COMPANIES and tax_method == INDIVIDUAL
     if individual and not individual_confirmed:
         raise JdlJournalImportError(
-            "個別対応方式の JDL の会社に書くときは、元の会社も個別対応方式で、元の税区分の用途区分（課税売上対応・共通・"
-            "非課税売上対応）をそのまま運ぶことを確かめてください（用途区分は自動では振り分けません）"
+            "個別対応方式の JDL の会社に書くときは、元の会社も個別対応方式であることを確かめてください"
+            "（用途区分は元の税区分のまま使います。自動では振り分けません）"
         )
     if company in SIMPLIFIED_COMPANIES and simplified_category not in SIMPLIFIED_CATEGORIES:
         raise JdlJournalImportError(

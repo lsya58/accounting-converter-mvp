@@ -157,7 +157,7 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--jdl-company", choices=jc.JDL_COMPANIES,
                         help="JDL の会社の経理方式・課税方式（変換先が JDL のとき）")
     parser.add_argument("--jdl-individual-confirmed", action="store_true",
-                        help="個別対応方式の JDL の会社へ: 元の会社も個別対応方式で、元の用途区分をそのまま運ぶことを確かめた")
+                        help="個別対応方式の JDL の会社へ: 元の会社も個別対応方式であることを確かめた（用途区分は元の税区分のまま使う）")
     parser.add_argument("--jdl-simplified-category", choices=jc.JDL_SIMPLIFIED_CATEGORIES,
                         help="簡易課税の JDL の会社の主たる事業区分（課税売上はすべてこの売N種で書く）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
