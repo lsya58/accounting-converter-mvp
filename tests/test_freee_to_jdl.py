@@ -325,7 +325,7 @@ class FreeeReferenceAndDisplayNameTest(FreeeToJdlCase):
 
 
 class JdlSubaccountTest(FreeeToJdlCase):
-    """補助コードの書き出し（検証用 probe のときだけ。JDL での実機取込はまだ）."""
+    """補助コードの書き出し（2026-12-06 JDL 0002 で実機取込・再Export一致、tests/evidence/jdl_subaccount_freee_t1）."""
 
     def plan(self, choice, probe):
         from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
@@ -335,12 +335,11 @@ class JdlSubaccountTest(FreeeToJdlCase):
         accounts = {("合成仕入", None): choice, ("合成現金", None): FreeeAccount("1111 現金", None)}
         return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て", probe=probe)[0]
 
-    def test_subaccount_needs_probe_then_is_written(self):
+    def test_subaccount_is_written(self):
         from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
         for choice in (FreeeAccount("8621 消耗品費", "0001 事務用"), FreeeAccount("8621-0001 消耗品費／事務用", None)):
             with self.subTest(choice=choice):
-                self.assertIn("SYSTEM_EVIDENCE:JDL_TARGET_SUBACCOUNT_UNVERIFIED", self.plan(choice, False).blockers)
-                plan = self.plan(choice, True)
+                plan = self.plan(choice, False)
                 self.assertEqual([], plan.blockers)
                 self.assertEqual(["8621", "", "", "0001", ""], plan.rows[0][3:8])
                 self.assertEqual(["1111", "", "", "", ""], plan.rows[0][13:18])
@@ -358,3 +357,24 @@ class JdlSubaccountTest(FreeeToJdlCase):
         back = list(sent)
         back[6], back[22] = "1", "0"
         self.assertEqual(_row_key(sent), _row_key(back))
+
+
+SUB_EVIDENCE = Path(__file__).parent / "evidence" / "jdl_subaccount_freee_t1"
+
+
+class JdlSubaccountRealImportTest(FreeeToJdlCase):
+    def test_output_is_the_imported_file_and_reexport_matches(self):
+        out = self.dir / "jdl.csv"
+        code, report, err = self.run_tool(
+            "convert", "--from", "freee", "--to", "jdl", str(EVIDENCE / "freee_source_synthetic.csv"),
+            "--target-accounts", str(SUB_EVIDENCE / "acc_sub.txt"), "--jdl-tax-method", "一括比例配分",
+            "--jdl-rounding", "切捨て", "--sheet", str(SUB_EVIDENCE / "sheet_sub.csv"), "--out", str(out))
+        self.assertEqual(0, code, report + err)
+        self.assertEqual((SUB_EVIDENCE / "jdl_import_sub_probe.csv").read_bytes(), out.read_bytes())
+        sent = self.dir / "sent.csv"  # 0002 の 11-21 には T2 の3仕訳も入っている
+        t2 = (EVIDENCE / "freee_to_jdl_import_0002.csv").read_bytes().decode("cp932").split("\r\n")
+        now = out.read_bytes().decode("cp932").split("\r\n")
+        sent.write_bytes(("\r\n".join([t2[0], *[l for l in t2[1:] if l], *[l for l in now[1:] if l]]) + "\r\n").encode("cp932"))
+        code, report, err = self.run_tool("check-jdl", "--sent", str(sent), "--reexport", str(SUB_EVIDENCE / "jdl_reexport_20261121.csv"))
+        self.assertEqual(0, code, report + err)
+        self.assertIn("一致", report)
