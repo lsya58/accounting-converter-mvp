@@ -578,7 +578,7 @@ class JdlSimplifiedCompanyTest(FreeeToJdlCase):
         source = self.source(sale())
         accounts = self.accounts(*JDL_ACCOUNTS)
         base = ("--from", "freee", "--to", "jdl", str(source), "--target-accounts", str(accounts),
-                "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て",
+                "--jdl-rounding", "切捨て",  # 簡易課税には控除方式がないので聞かない
                 "--jdl-company", "税込経理・簡易課税", "--jdl-simplified-category", "第一種")
         sheet = self.dir / "sheet.csv"
         self.run_tool("sheet", *base, "--out", str(sheet))

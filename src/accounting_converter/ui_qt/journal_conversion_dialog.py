@@ -350,7 +350,10 @@ class JournalConversionDialog(QDialog):
 
     @property
     def uses_jdl(self) -> bool:
-        return "jdl" in (self.source, self.target)
+        """JDL の控除方式を聞くか（入力元が JDL、または変換先が簡易課税でない JDL の会社）."""
+        if self.source == "jdl":
+            return True
+        return self.target == "jdl" and not self.simplified_company
 
     def missing(self, *, for_convert: bool) -> list[str]:
         """まだ足りない入力（画面に出す文）."""
@@ -373,7 +376,8 @@ class JournalConversionDialog(QDialog):
 
     @property
     def simplified_company(self) -> bool:
-        return self.target == "jdl" and self.jdl_company_combo.currentData() in jc.JDL_SIMPLIFIED_COMPANIES
+        combo = getattr(self, "jdl_company_combo", None)
+        return self.target == "jdl" and combo is not None and combo.currentData() in jc.JDL_SIMPLIFIED_COMPANIES
 
     def blocked_reason(self) -> str:
         """設定の組み合わせだけで先に進めない理由（なければ空）。押してから止まるより、選んだ時点で知らせる."""
@@ -634,6 +638,9 @@ class JournalConversionDialog(QDialog):
         if fixed:  # 摘要を直したことは、選んだ人にも必ず見えるようにお知らせに残す
             lines.append(fixed.strip())
             details = [text for text in details if text != fixed]
+        category = self.last_result.business_category_note if self.last_result is not None else ""
+        if category:  # 簡易課税の事業区分は税務の判断に関わるので、お知らせに必ず出す
+            lines.append(category)
         more = [text.strip() for text in details + work[1:] if text and text.strip()]
         self.saved_folder = path.parent
         self.open_folder_button.setVisible(True)

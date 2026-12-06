@@ -246,7 +246,7 @@ def plan_entries(
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
     `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、補助を含め検証用の制限は外した）."""
-    if tax_method not in ACCEPTED_TAX_METHODS:
+    if company not in SIMPLIFIED_COMPANIES and tax_method not in ACCEPTED_TAX_METHODS:  # 簡易課税には控除方式がない
         raise JdlJournalImportError(
             f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
         )

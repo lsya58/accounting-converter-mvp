@@ -139,6 +139,26 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertTrue(d.open_folder_button.isVisible())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
+    def test_freee_to_simplified_jdl_company_shows_the_business_category(self) -> None:
+        """簡易課税の会社: 控除方式は聞かず、課税売上を売N種で書いたことを保存のお知らせに出す."""
+        evidence = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"
+        d = self.dialog
+        self.select(d.source_combo, "freee")
+        self.select(d.target_combo, "jdl")
+        self.select(d.jdl_rounding_combo, "切捨て")
+        self.select(d.jdl_company_combo, "税込経理・簡易課税")
+        self.select(d.jdl_category_combo, "第一種")
+        self.opens = [evidence / "freee_source_synthetic.csv", evidence / "jdl_accounts_0002_min.txt"]
+        self.click(d.source_button)
+        self.click(d.accounts_button)
+        self.assertTrue(d.convert_button.isEnabled(), d.hint.text())
+        out = self.dir / "jdl_simplified.csv"
+        self.opens, self.saves = [evidence / "freee_to_jdl_sheet_0002.csv"], [out]
+        self.click(d.convert_button)
+        self.assertEqual("success", d.message.level, d.message.text())
+        self.assertIn("売一種", d.message.text())
+        self.assertIn(",売一種,10%,,", out.read_bytes().decode("cp932"))
+
     def test_freee_to_jdl_with_the_real_evidence_files(self) -> None:
         """2026-12-06 JDL 0002 で一致した入力から、画面でも同じバイト列の JDL 取込用CSVを作る."""
         evidence = Path(__file__).parent / "evidence" / "freee_to_jdl_t2"
@@ -156,8 +176,10 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertFalse(d.jdl_category_combo.isEnabled())  # 事業区分は簡易課税の会社だけ
         self.select(d.jdl_company_combo, "税抜経理・簡易課税")
         self.assertTrue(d.jdl_category_combo.isEnabled())
+        self.assertFalse(d.jdl_method_combo.isEnabled())  # 簡易課税には控除方式がない
         self.assertFalse(d.convert_button.isEnabled())  # 主たる事業区分が未選択
         self.assertIn("JDL の主たる事業区分", d.hint.text())
+        self.assertNotIn("JDL の控除方式", d.hint.text().split("\n")[0])
         self.select(d.jdl_company_combo, "税抜経理・原則課税")
         self.assertEqual("info", d.message.level, d.message.text())  # 前の止まった知らせは残さない
         self.assertIn("変換できる見込み", d.report.toPlainText())
