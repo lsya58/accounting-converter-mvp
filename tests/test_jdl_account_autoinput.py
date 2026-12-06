@@ -530,6 +530,97 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
         self.assertEqual(len(plan.actions), driver.done)
 
+    def _window_driver(self, win32, done, should_stop=None, confirm=lambda _p: True):
+        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        driver.bring_terminal = False
+        driver.should_stop = should_stop
+        original = driver._do
+
+        def do(window, action):
+            original(window, action)
+            if action.kind == "expect_dialog":
+                driver._open_title = action.value
+
+        driver._do = do  # type: ignore[method-assign]
+        return driver
+
+    def test_confirm_window_flow_does_not_switch_to_terminal(self) -> None:
+        """確認の窓は前面を奪わない。端末を前に出さず、「黒い窓をクリック」とも言わない。"""
+        TERMINAL = 999
+
+        class Win(FakeWin32):
+            def __init__(self):
+                super().__init__(foreground=TERMINAL)
+                self.calls = []
+
+            def process_id(self, hwnd):
+                return 55 if hwnd == TERMINAL else PID
+
+            def set_foreground(self, hwnd):
+                self.calls.append(hwnd)
+                self._foreground = hwnd
+
+        win32 = Win()
+        prompts: list = []
+        done: list = []
+        driver = self._window_driver(win32, done, confirm=lambda p: prompts.append(p) or True)
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+        self.assertNotIn(TERMINAL, win32.calls)
+        self.assertFalse(any("黒い窓" in p for p in prompts))
+
+    def test_confirm_window_flow_stops_if_front_changed_while_asking(self) -> None:
+        win32 = FakeWin32()
+        done: list = []
+
+        def confirm(_prompt):
+            win32._foreground = 555  # 確認のあいだに、ほかの窓が前に出た
+            return True
+
+        driver = self._window_driver(win32, done, confirm=confirm)
+        with self.assertRaisesRegex(RuntimeError, "確認のあと、前面が JDL の画面ではありません"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual([], done)
+
+    def test_stop_before_first_step_types_nothing(self) -> None:
+        done: list = []
+        driver = self._window_driver(FakeWin32(), done, should_stop=lambda: "「止める」が押されました")
+        with self.assertRaisesRegex(RuntimeError, "1 手目の前で止めました: 「止める」が押されました"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual([], done)
+        self.assertEqual([], driver.cancelled)
+
+    def test_stop_inside_open_dialog_cancels_it_by_the_usual_rule(self) -> None:
+        """入力画面が開いたまま止めるときは、今の決まりどおり _cancel（名前で読めるキャンセルだけ・科目追加は人が閉じる）。"""
+        done: list = []
+        flag: dict = {}
+
+        def should_stop():
+            return flag.get("reason")
+
+        win32 = FakeWin32()
+        driver = self._window_driver(win32, done, should_stop=should_stop)
+        original = driver._do
+
+        def do(window, action):
+            original(window, action)
+            if action.kind == "expect_dialog" and action.value == "科目追加":
+                flag["reason"] = "キーボードが押されました"
+
+        driver._do = do  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "キーボードが押されました（画面「科目追加」は保存せずに閉じました）"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertEqual(["科目追加"], driver.cancelled)
+        self.assertEqual("expect_dialog", done[-1].kind)  # 開いたあとは1手も打っていない
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
+
+    def test_stop_while_asking_save_does_not_press_save(self) -> None:
+        done: list = []
+        driver = self._window_driver(FakeWin32(), done, confirm=lambda p: p.startswith("次の1件"))
+        driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
+        self.assertEqual(["科目追加"], driver.cancelled)
+
     def test_pick_dialog_button(self) -> None:
         from collections import namedtuple
 
@@ -673,8 +764,8 @@ class AutoInputCliTest(unittest.TestCase):
         test = self
 
         class FakeDriver:
-            def __init__(self, confirm=None, confirm_save=None, image_dir=None):
-                pass
+            def __init__(self, confirm=None, confirm_save=None, image_dir=None, **kwargs):
+                test.driver_kwargs = kwargs
 
             def run(self, plan, *, step, evidence_only, on_started=None):
                 test.calls.append(plan)
@@ -693,7 +784,57 @@ class AutoInputCliTest(unittest.TestCase):
         self.addCleanup(driver_patch.stop)
 
     def args(self, *extra):
-        return ["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0002", *extra]
+        # 既存のテストは黒い窓（端末）での確認。確認の窓のテストは window_args を使う
+        return ["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0002", *extra, "--terminal-confirm"]
+
+    def window_args(self):
+        return ["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0002", "--run", "--step"]
+
+    def run_window_flow(self, answers=(True, True)):
+        """確認の窓の流れを、窓を出さずに（偽の窓で）その場で動かす。"""
+        from unittest import mock
+
+        test = self
+
+        class FakeSession:
+            def should_stop(self):
+                return None
+
+        class FakeWindow:
+            session = FakeSession()
+
+            def confirm(self, _prompt):
+                return answers[0]
+
+            def confirm_save(self, _prompt):
+                return answers[1]
+
+        def fake_run(work, win32=None):
+            test.window_message = work(FakeWindow())
+
+        with mock.patch.object(self.cli, "_run_with_confirm_window", lambda work: fake_run(work)):
+            return self.cli.main(self.window_args())
+
+    def test_window_flow_runs_driver_without_terminal_and_with_stop_check(self) -> None:
+        self.assertEqual(0, self.run_window_flow())
+        self.assertEqual(1, len(self.calls))
+        self.assertFalse(self.driver_kwargs["bring_terminal"])
+        self.assertTrue(callable(self.driver_kwargs["should_stop"]))
+        self.assertIn("照合", self.window_message)
+        log = self.plan.with_name(self.plan.name + ".autoinput_log.json").read_text(encoding="utf-8")
+        self.assertIn("finished", log)
+
+    def test_window_flow_stop_is_logged_and_blocks_rerun(self) -> None:
+        import contextlib
+        import io
+
+        self.fail_with = "1 手目の前で止めました: 「止める」が押されました"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(2, self.run_window_flow())
+            self.assertEqual(1, self.run_window_flow())
+        self.assertIn("止める", err.getvalue())
+        self.assertEqual(1, len(self.calls))
 
     def test_display_only_without_run(self) -> None:
         self.assertEqual(0, self.cli.main(self.args()))
@@ -752,7 +893,7 @@ class AutoInputCliTest(unittest.TestCase):
             captured = {}
 
             class AskingDriver:
-                def __init__(self, confirm=None, confirm_save=None, image_dir=None):
+                def __init__(self, confirm=None, confirm_save=None, image_dir=None, **_kwargs):
                     captured["confirm"], captured["save"] = confirm, confirm_save
 
                 def run(self, plan, *, step, evidence_only, on_started=None):

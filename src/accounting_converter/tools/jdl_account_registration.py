@@ -76,6 +76,11 @@ def main(argv: list[str] | None = None) -> int:
     auto.add_argument("--company", required=True, help="JDL のウィンドウの見出しに出る会社コード（例: 0002）")
     auto.add_argument("--run", action="store_true", help="本当に JDL を操作する（Windows・pywinauto が必要）")
     auto.add_argument("--step", action="store_true", help="人が確認しながら操作する（1件ごとに1回、確定・実行の直前に画面を見てもう1回）")
+    auto.add_argument(
+        "--terminal-confirm",
+        action="store_true",
+        help="確認を、マウスで押す確認の窓ではなく、この黒い窓（Enter と y）で受ける（前のやり方）",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -177,6 +182,9 @@ def _autoinput(args, accounts, subs, before) -> int:
         log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
         log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
 
+    if not args.terminal_confirm:
+        return _autoinput_with_window(args, plan, log, log_path, run_key, started)
+
     _enable_console_colors()
     print("これから JDL に入力します。Enter を押すのは「いま Enter を押してください」と出たときだけです。")
     print("それ以外のときは、マウスとキーボードに触らないでください。ほかの人もこの会社の科目設定を触らないでください。")
@@ -218,6 +226,93 @@ def _autoinput(args, accounts, subs, before) -> int:
         print(RECOVERY_STEPS)
         return 1
     return 0
+
+
+def _autoinput_with_window(args, plan, log, log_path, run_key, started) -> int:
+    """マウスで押す確認の窓で確認を受ける（前面を奪わない・キーでは押せない・人のキーで止まる）。"""
+    import json
+
+    from accounting_converter.application.jdl_account_autoinput import RECOVERY_STEPS
+    from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
+
+    print("これから JDL に入力します。答えは、画面の端に出る小さい確認の窓のボタンを、マウスで押してください。")
+    print("キーボードは使いません（入力のあいだにキーを押すと、そこで止まります）。ほかの人もこの会社の科目設定を触らないでください。")
+    outcome: dict[str, object] = {}
+
+    def work(window) -> str:
+        # ドライバーは別のスレッドで動く。UI Automation（COM）はスレッドごとに初期化が要る
+        with _com_for_this_thread():
+            return _drive(window)
+
+    def _drive(window) -> str:
+        driver = JdlUiDriver(
+            confirm=window.confirm,
+            confirm_save=window.confirm_save,
+            image_dir=args.plan.parent / "確定前の画面",
+            should_stop=window.session.should_stop,
+            bring_terminal=False,
+        )
+        outcome["driver"] = driver
+        done = driver.run(plan, step=args.step, evidence_only=True, on_started=started)
+        outcome["done"] = done
+        if done == len(plan.actions):
+            return f"{done}/{len(plan.actions)} 手を実行しました。科目一覧の PDF を保存して照合してください。"
+        return f"{done} 手目のあとで止めました。黒い窓の戻し方を見てください。"
+
+    try:
+        _run_with_confirm_window(work)
+    except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
+        if run_key in log:
+            log[run_key].update(status=f"stopped: {error}", done=getattr(outcome.get("driver"), "done", 0))
+            log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
+        return 2
+    if "done" not in outcome:
+        # 窓が閉じられて、ドライバーが何も返さずに終わった（ふつうは例外になる）
+        print(f"止めました: 確認の窓が閉じられました\n{RECOVERY_STEPS}", file=sys.stderr)
+        return 2
+    done = int(outcome["done"])  # type: ignore[arg-type]
+    log.setdefault(run_key, {"plan": args.plan.name, "company": args.company, "total": len(plan.actions)})
+    log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
+    print("（入力前の自己点検では何も保存していません。照合で「予定にない変化」が出たら、退避から戻してください。）")
+    if done != len(plan.actions):
+        print(RECOVERY_STEPS)
+        return 1
+    return 0
+
+
+class _com_for_this_thread:
+    """このスレッドで COM を使えるようにする（Windows だけ。ほかでは何もしない）。"""
+
+    def __enter__(self):
+        self._done = False
+        if sys.platform == "win32":
+            import ctypes
+
+            result = ctypes.windll.ole32.CoInitializeEx(None, 0x2)  # COINIT_APARTMENTTHREADED（comtypes の既定と同じ）
+            self._done = result in (0, 1)  # S_OK / S_FALSE のときだけ後で戻す
+        return self
+
+    def __exit__(self, *_exc):
+        if self._done:
+            import ctypes
+
+            ctypes.windll.ole32.CoUninitialize()
+        return False
+
+
+def _run_with_confirm_window(work) -> None:
+    """確認の窓（Qt）を出して work を動かす。テストでは差し替える。"""
+    from accounting_converter.ui_qt.jdl_autoinput_confirm_window import run_with_confirm_window
+
+    win32 = None
+    if sys.platform == "win32":
+        from accounting_converter.infrastructure.jdl_confirm_window_win32 import Win32ForConfirmWindow
+
+        win32 = Win32ForConfirmWindow()
+    run_with_confirm_window(work, win32=win32)
 
 
 # 「いま押す」と「いまは触らない」を、ひと目で分かるように分ける（2026-12-06 G2: いつ押してよいか分からない、と Reo）

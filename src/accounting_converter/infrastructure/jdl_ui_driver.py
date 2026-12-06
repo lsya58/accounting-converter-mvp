@@ -385,6 +385,8 @@ class JdlUiDriver:
         process_names: frozenset[str] = JDL_PROCESS_NAMES,
         win32=None,
         image_dir: Path | None = None,
+        should_stop: Callable[[], str | None] | None = None,
+        bring_terminal: bool = True,
     ) -> None:
         self.title_pattern = title_pattern
         self.image_dir = image_dir  # 確定の前の画面の写しを置く場所（この PC の中だけ）
@@ -392,6 +394,10 @@ class JdlUiDriver:
         # 取り消せない確定・実行の前の確認（CLI では Enter だけでなく y を打たせる）。渡さなければ confirm を使う
         self.confirm_save = confirm_save or confirm
         self.process_names = process_names
+        # 確認の窓（マウスで押す）から「止める」を受ける。理由の文を返したら、次の手を打たずに止める
+        self.should_stop = should_stop
+        # True: 確認のたびに端末を前に出す（黒い窓で答える）。False: 前面を奪わない確認の窓で答える（前面は入れ替えない）
+        self.bring_terminal = bring_terminal
         self._win32 = win32
         self.pause = time.sleep
 
@@ -425,7 +431,8 @@ class JdlUiDriver:
             raise RuntimeError("試作のあいだは人が確認しながら動かす（--step）ときだけ動かします。")
         # 始めた時に前面にある窓（確認を打つ端末）を覚えておき、確認のたびに前に出す。
         # 2026-12-06 G2: 確認を待つあいだ端末が JDL の後ろに隠れ、人が JDL の画面で Enter を押しかけた（JDL の中で欄が進む・補助は登録される）
-        self._terminal = self.win32.foreground()
+        self._terminal = self.win32.foreground() if self.bring_terminal else 0
+        self._open_title = ""
         window = self._window()
         main_handle, main_pid = window.handle, window.process_id()
         self._main_handle, self._main_pid = main_handle, main_pid
@@ -457,6 +464,7 @@ class JdlUiDriver:
                 return number
             for action in body:
                 number += 1
+                self._check_stop(number)
                 self._step(number, action)
             if save is None:
                 continue
@@ -467,16 +475,32 @@ class JdlUiDriver:
             question = (
                 f"{number + 1}. {save.describe()}\n"
                 f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
-                "  JDL の画面ではキーを押さないでください（補助追加は Enter でそのまま登録されます）。答えはこの黒い窓で。\n"
-                "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
+                "  JDL の画面ではキーを押さないでください（補助追加は Enter でそのまま登録されます）。"
+                + ("答えはこの黒い窓で。\n" if self.bring_terminal else "答えは確認の窓のボタンをマウスで。\n")
+                + "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
             )
             if not self._ask(number + 1, question, save=True):
                 self._cancel(dialog_title)
                 print(f"{number + 1} 手目（{dialog_title}）の前で、キャンセルして止めました。この1件は保存していません。")
                 return number
             number += 1
+            self._check_stop(number)
             self._step(number, save)
         return len(plan.actions)
+
+    def _check_stop(self, number: int) -> None:
+        """「止める」が押された・人のキーがあった・確認の窓が閉じた、なら次の手を打たずに止める。
+
+        開いている入力の画面は、今の決まりどおり閉じる（名前で読めるキャンセルだけを押す。読めない科目追加は
+        人に閉じてもらい、閉じたことを確かめる）。"""
+        reason = self.should_stop() if self.should_stop else None
+        if not reason:
+            return
+        front = getattr(self, "_expected_front", 0)
+        if front and self.win32.is_window(front) and self._open_title:
+            self._cancel(self._open_title)
+            reason += f"（画面「{self._open_title}」は保存せずに閉じました）"
+        raise RuntimeError(f"{number} 手目の前で止めました: {reason}")
 
     def _ask(self, number: int, prompt: str, save: bool = False) -> bool:
         """端末で確認を受ける。確認のあいだは端末が前面になるので、確認のあとに JDL の窓を前に戻す。"""
@@ -487,6 +511,13 @@ class JdlUiDriver:
         if self._expected_front and not self.win32.is_window(self._expected_front):
             self._expected_front = 0
         jdl_front = self._expected_front or self.win32.foreground()
+        if not self.bring_terminal:
+            # 確認の窓は前面を奪わない。答えたあとも JDL が前面のままかを確かめる（違えば止める）
+            if not (self.confirm_save if save else self.confirm)(prompt):
+                return False
+            if self.win32.foreground() != jdl_front:
+                raise RuntimeError(f"{number} 手目: 確認のあと、前面が JDL の画面ではありません。{self._where()}何もしないで止めます。")
+            return True
         if getattr(self, "_terminal", 0):
             self.win32.set_foreground(self._terminal)
             self.pause(0.2)
@@ -774,6 +805,7 @@ class JdlUiDriver:
                     if self.win32.root_owner(candidate.handle) == self._main_handle:
                         # この画面を前に出し、前面になったことを確かめる（以後のキー入力はこの画面だけに送る）
                         self._expected_front = candidate.handle
+                        self._open_title = action.value
                         self.win32.set_foreground(candidate.handle)
                         if not self._wait_focus_inside(candidate.handle):
                             raise RuntimeError(f"画面「{action.value}」が前面になり入力位置がそこにある、を確かめられません。{self._where()}何もしないで止めます。")
