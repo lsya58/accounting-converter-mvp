@@ -39,7 +39,7 @@ class WorkSavedTest(unittest.TestCase):
             ("7399 社長車両費", "車両費"), ("7311 消耗品費", "消耗品費"), ("社長交際費", "交際費"), ("1111 現金", ""),
         ]))
         text = ws.saved_message(5, ws.Totals(5, 5, 1), 2, "（この会社設定の合計）")
-        self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 2件（この会社設定の合計）", text)
+        self.assertIn("今ある科目を選んで、新しく登録せずに済んだ科目: 2件（この会社設定の合計）", text)
         self.assertNotIn("省けた科目", ws.saved_message(5, ws.Totals(5, 5, 1)))
 
     def test_broken_rows_are_skipped_and_a_failed_write_still_reports(self) -> None:

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 from accounting_converter.ui_qt.main_window import AccountingConverterMainWindow
 from accounting_converter.ui_qt.theme import apply_light_theme
+from accounting_converter.ui_qt.widgets import install_wheel_guard
 
 
 def _preferred_font() -> QFont:
@@ -28,6 +29,7 @@ def main() -> int:
     app.setOrganizationName("AccountingConverter")
     app.setFont(_preferred_font())
     apply_light_theme(app)  # light palette even when Windows is in dark mode
+    install_wheel_guard(app)  # どの画面でも、ホイールで科目・数値・日付が勝手に変わらない
     window = AccountingConverterMainWindow()
     window.show()
     window.maybe_show_first_run_guide()  # 初回だけ。架空のサンプルへ誘導

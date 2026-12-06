@@ -93,7 +93,7 @@ def saved_message(journals: int, totals: Totals, merged_accounts: int = 0, merge
         return ""
     lines = [f"手で入力せずに済んだ仕訳: {journals:,}件（{_duration(journals)}の目安）"]
     if merged_accounts > 0:
-        lines.append(f"まとめ先を決めて、科目の登録を省けた科目: {merged_accounts:,}件{merged_scope}")
+        lines.append(f"今ある科目を選んで、新しく登録せずに済んだ科目: {merged_accounts:,}件{merged_scope}")
     if totals.runs > 1:
         lines.append(
             f"今月の合計 {totals.this_month:,}件（{_duration(totals.this_month)}）・"

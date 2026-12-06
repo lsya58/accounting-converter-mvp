@@ -80,7 +80,7 @@ class CheckResult:
                 lines.append(f"  担当: {item.owner}　次にやること: {item.next_action}")
         else:
             lines += ["", "科目のほかに止まる理由はありません。"]
-        lines += ["", "この結果は見通しです。実際の変換では、科目対応の確認シートで人が確定してから変換します。"]
+        lines += ["", "この結果は見通しです。実際の変換では、変換先の科目を人が決めてから（画面の表か確認シートで）変換します。"]
         return "\n".join(lines) + "\n"
 
 

@@ -131,7 +131,12 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
         self.assertIn("手で入力せずに済んだ仕訳", d.message.text())
-        self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 1件", d.message.text())
+        self.assertIn("今ある科目を選んで、新しく登録せずに済んだ科目: 1件", d.report.toPlainText())
+        # 保存後のお知らせは短く（保存した・次にやること・済んだ件数・くわしくは下）。くわしい取込設定は結果の欄へ
+        self.assertLessEqual(len(d.message.text().split("<br>")), 4)
+        self.assertIn("次は freee で", d.message.text())
+        self.assertIn("口座で管理する科目", d.report.toPlainText())
+        self.assertTrue(d.open_folder_button.isVisible())
         self.assertTrue(out.read_text(encoding="utf-8").startswith("[表題行]"))
 
     def test_freee_to_jdl_with_the_real_evidence_files(self) -> None:
@@ -299,7 +304,7 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.opens, self.saves = [self.fill(sheet, JDL_MAP)], [self.dir / "out1.csv"]
         self.click(d.convert_button)
         self.assertEqual("success", d.message.level, d.message.text())
-        self.assertIn("顧問先「架空商事」の科目対応を覚えました", d.message.text())
+        self.assertIn("顧問先「架空商事」の科目対応を覚えました", d.report.toPlainText())
         self.assertEqual(("架空商事",), memory.clients())
 
         # 2か月目: 別の画面で、顧問先名を選ぶだけで引き継ぐ。新しく出た「会議費」だけが残る
@@ -405,9 +410,17 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.select(d.target_combo, "freee")
         self.select(d.jdl_method_combo, "一括比例配分")
         self.assertFalse(d.check_button.isEnabled())
+        before = listing(self.dir)
         self.opens = [self.source]
         self.click(d.source_button)
-        before = listing(self.dir)
+        # ファイルを選んだだけで中身を見る（ボタンを押さなくてよい）。次の手順も示す
+        self.assertIn("変換できる見込み", d.report.toPlainText())
+        self.assertIn(jd.STEP1_LABEL, d.message.text())
+        self.assertEqual(before, listing(self.dir))
+        self.assertEqual("② freeeに取り込むファイルを作る", d.convert_choices_button.text())
+        self.select(d.target_combo, "jdl")
+        self.assertEqual("② JDLに取り込むファイルを作る", d.convert_choices_button.text())
+        self.select(d.target_combo, "freee")
         self.click(d.check_button)
         self.assertEqual("info", d.message.level, d.message.text())
         self.assertIn("何も保存していません", d.message.text())
@@ -538,6 +551,8 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("jdl_JDL取込用_変換できる分.csv",
                          d.suggested_name("JDL 取込用CSV（変換できる分だけ）を保存", ".csv"))
         self.assertEqual("jdl_科目対応シート.csv", d.suggested_name("科目対応の確認シートを保存", ".csv"))
+        (self.dir / "jdl_JDL取込用.csv").write_text("", encoding="utf-8")  # 1回目に保存した名前は出さない
+        self.assertEqual("jdl_JDL取込用_2.csv", d.suggested_name("JDL 取込用CSVを保存", ".csv"))
 
     def test_check_message_never_says_zero_if_decided(self) -> None:
         from accounting_converter.application import conversion_check as cc
