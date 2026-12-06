@@ -109,7 +109,7 @@ class SampleMfJdlDialog(QDialog):
                 return
         self.merge_button.setEnabled(False)
         self.sections["merge"] = "【② A. まとめた結果】\n" + self.result.render()
-        self._show_sections()
+        self._show_sections("merge")
         if self.result.ok:
             self.message.show_message(
                 "success",
@@ -126,12 +126,22 @@ class SampleMfJdlDialog(QDialog):
             "【② B. JDL に科目を追加する場合（架空データ）】\n"
             "追加したあとで科目一覧PDFを読み直すと、追加した科目をそのまま対応先に選べます。\n\n"
             + self.session.guide.read_text(encoding="utf-8"))
-        self._show_sections()
+        self._show_sections("guide")
         self.message.show_message("info", f"手順書は {self.session.guide.name} として保存してあります。")
 
-    def _show_sections(self) -> None:
-        self.report.setPlainText("\n\n".join(
-            self.sections[key] for key in ("check", "merge", "guide") if key in self.sections))
+    def _show_sections(self, focus: str = "check") -> None:
+        """結果を ①・A・B の順に並べ、いま押したボタンの結果の見出しを欄の上端に出す."""
+        parts = [self.sections[key] for key in ("check", "merge", "guide") if key in self.sections]
+        self.report.setPlainText("\n\n".join(parts))
+        heading = self.sections.get(focus, "").split("\n", 1)[0]
+        position = self.report.toPlainText().find(heading) if heading else -1
+        if position > 0:
+            cursor = self.report.textCursor()
+            cursor.setPosition(position)
+            self.report.setTextCursor(cursor)
+            bar = self.report.verticalScrollBar()
+            bar.setValue(bar.maximum())  # いったん最後まで動かしてから戻すと、見出しが上端に来る
+            self.report.ensureCursorVisible()
 
     def open_folder(self) -> None:
         if self.session is not None:

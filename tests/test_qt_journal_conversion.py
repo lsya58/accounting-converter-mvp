@@ -182,6 +182,17 @@ class JournalConversionDialogTest(unittest.TestCase):
         labels = [d.choices_table.item(i, 0).text() for i in range(d.choices_table.rowCount())]
         for position, (combo, _keep) in enumerate(d.choice_widgets):  # プルダウンが上下の行に重ならない
             self.assertGreaterEqual(d.choices_table.rowHeight(position), combo.sizeHint().height())
+            self.assertGreaterEqual(d.choices_table.columnWidth(3), combo.minimumWidth())  # 列が狭くて文字が切れない
+            widest = max(combo.fontMetrics().horizontalAdvance(combo.itemText(i)) for i in range(combo.count()))
+            self.assertGreater(combo.minimumWidth(), widest)
+        before_left = d.undecided_count()
+        if before_left:
+            combo = next(c for c, _k in d.choice_widgets if not c.currentData())
+            combo.setCurrentIndex(combo.count() - 1)
+            self.assertEqual(before_left - 1, d.undecided_count())  # 選ぶたびに数え直す
+            self.assertIn(f"{before_left - 1} 件" if before_left > 1 else "すべての科目が決まりました", d.message.text())
+            combo.setCurrentIndex(0)  # 元に戻す（このあとの確認は未選択の状態から）
+            self.assertEqual(before_left, d.undecided_count())
         self.assertIn("7311 消耗品費", labels)
         self.assertTrue(all(combo.currentData() == "" for combo, _keep in d.choice_widgets))  # 自動では選ばない
         taxes = [d.choices_table.item(i, 2).text() for i in range(d.choices_table.rowCount())]
