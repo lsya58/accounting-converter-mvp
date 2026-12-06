@@ -40,7 +40,11 @@ class JdlTargetCheck:
 
 def _normalize(value: str) -> str:
     value = value.strip()
-    return "" if value in ("0", "") else value  # 空欄の補助・消費税は JDL が 0 で書き出すことがある
+    if value.isdigit():
+        # 空欄の補助・消費税は JDL が 0 で書き出す。補助コードの先頭の0は省いて書き出す（0169→169、
+        # jdl_real_evidence_log.md 2026-11-07）。数字だけの欄は数として比べる
+        return str(int(value)) if int(value) else ""
+    return value
 
 
 def _row_key(row: list[str]) -> tuple:

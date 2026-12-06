@@ -14,7 +14,7 @@ freee→JDL の3仕訳を取り込み、再Exportと check-jdl で一致（tests
   0002 の実機（tests/evidence/coverage_jdl_pc3 README §5）で髙・﨑・ⅲ が「・」に、末尾の空白が削除されたため、
   profiles.jdl_official.jdl_replaced_characters（CP932 の IBM 拡張）に当たる文字と末尾の空白も止める。
 
-止めるもの: 未確定の科目、補助・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
+止めるもの: 未確定の科目、補助（検証用の出力 probe でだけ書く。補助コードは「確定する補助科目」か「8621-0001 名称」の形）・部門・取引先・決算整理、知らない税区分、税額なし・端数が違う税額、
 課税でない行の税額、0以下や小数の金額、摘要の長さ・文字、Shift_JIS で表せない文字、貸借不一致。
 """
 from __future__ import annotations
@@ -77,6 +77,20 @@ def split_account(value: str) -> tuple[str, str]:
     return code, name.strip()
 
 
+def account_and_sub(target: TargetAccountChoice) -> tuple[str, str]:
+    """確定した科目から（科目コード, 補助コード）。補助は「確定する補助科目」の欄（「0001 名称」か「0001」）か、
+    科目一覧の「8621-0001 名称」の形（科目-補助）で指定する。補助なしは空."""
+    code, _ = split_account(target.account)
+    sub = ""
+    if "-" in code:
+        code, _, sub = code.partition("-")
+    if target.sub_account:
+        if sub:
+            return code, "?"  # 2か所で指定: どちらか分からない
+        sub, _ = split_account(target.sub_account)
+    return code, sub
+
+
 def _integer(value: Decimal | None) -> int | None:
     if value is None or value != value.to_integral_value():
         return None
@@ -93,6 +107,7 @@ def _side(
     source_vendor: str,
     accounts: Mapping[AccountKey, TargetAccountChoice],
     blockers: list[str],
+    probe: bool = False,
 ) -> list[str]:
     """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
     if line is None:
@@ -102,11 +117,15 @@ def _side(
     if target is None:
         blockers.append(f"HUMAN:ACCOUNT_MAPPING:{line.account}/{line.sub_account or ''}")
         return empty
-    code, _ = split_account(target.account)
+    code, sub = account_and_sub(target)
     if not code.isdigit() or len(code) > 4:
         blockers.append("HUMAN:JDL_ACCOUNT_CODE_MISSING")
         return empty
-    if target.sub_account:
+    if sub and (not sub.isdigit() or len(sub) > 4):
+        blockers.append("HUMAN:JDL_SUBACCOUNT_CODE_MISSING")
+        return empty
+    if sub and not probe:
+        # 補助コードを書く形は、この書き出しではまだ JDL に取り込んでいない（検証用の出力だけ）
         blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_SUBACCOUNT_UNVERIFIED")
     if line.department:
         blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_DEPARTMENT_UNVERIFIED")
@@ -144,7 +163,7 @@ def _side(
     elif tax.tax_amount not in (None, Decimal("0")):
         blockers.append("SYSTEM_EVIDENCE:TAX_AMOUNT_ON_UNTAXED_LINE")
         return empty
-    return [code, "", "", "", "", scope, category, method, str(amount), tax_text]
+    return [code, "", "", sub, "", scope, category, method, str(amount), tax_text]
 
 
 def plan_entries(
@@ -157,7 +176,7 @@ def plan_entries(
     probe: bool = False,
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
-    `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、検証用の制限は外した）."""
+    `probe`: 実機で未確認の形（補助コード）も、検証用として書く（2026-12-06 時点で補助だけ）."""
     if tax_method not in ACCEPTED_TAX_METHODS:
         raise JdlJournalImportError(
             f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
@@ -183,8 +202,8 @@ def plan_entries(
             problem = description_problem(row.description)
             if problem:
                 plan.blockers.append(problem)
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers)
-            credit = _side(row.credit, source_vendor, accounts, plan.blockers)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe)
             if len(rows) == 1:
                 flag = "1111"
             else:
