@@ -368,6 +368,24 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertNotIn("press_dialog_button", [a.kind for a in done])
 
+    def test_ime_off_is_retried_and_reason_is_named(self) -> None:
+        """6回目: 1回目の OFF が効かなくても、読み直して OFF になれば打つ。最後まで効かなければ理由を書き分けて止める。"""
+        win32 = FakeWin32()
+        tries = iter([False, False, True])
+        win32.ime_off_for_focus = lambda: next(tries)  # type: ignore[attr-defined]
+        win32.ime_open_for_focus = lambda: False  # type: ignore[attr-defined]
+        driver = JdlUiDriver(win32=win32)
+        driver.pause = lambda _s: None
+        sent: list = []
+        driver._type_text("8621", lambda text, **_kw: sent.append(text))
+        self.assertEqual(["8621"], sent)
+        win32.ime_off_for_focus = lambda: False  # type: ignore[attr-defined]
+        for focus, why in ((1, "読み直すと ON のまま"), (0, "入力位置が取れません")):
+            win32._focus = focus
+            with self.assertRaisesRegex(RuntimeError, why):
+                driver._type_text("8621", lambda text, **_kw: sent.append(text))
+        self.assertEqual(["8621"], sent)
+
     def test_typing_passes_when_ime_stays_off(self) -> None:
         win32 = FakeWin32()
         win32.ime_off_for_focus = lambda: True  # type: ignore[attr-defined]
@@ -521,7 +539,7 @@ class AutoInputCliTest(unittest.TestCase):
         test = self
 
         class FakeDriver:
-            def __init__(self, confirm=None, image_dir=None):
+            def __init__(self, confirm=None, confirm_save=None, image_dir=None):
                 pass
 
             def run(self, plan, *, step, evidence_only, on_started=None):
@@ -588,6 +606,40 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertIn("キャンセル", err.getvalue())
         self.assertIn("verify", err.getvalue())
         self.assertEqual(1, len(self.calls))
+
+    def test_prompt_discards_keys_pressed_while_busy_and_shows_banners(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+
+        discarded: list = []
+        out = io.StringIO()
+        with mock.patch.object(self.cli, "_discard_pending_keys", lambda: discarded.append(1)), contextlib.redirect_stdout(out):
+            captured = {}
+
+            class AskingDriver:
+                def __init__(self, confirm=None, confirm_save=None, image_dir=None):
+                    captured["confirm"], captured["save"] = confirm, confirm_save
+
+                def run(self, plan, *, step, evidence_only, on_started=None):
+                    on_started()
+                    with mock.patch("builtins.input", lambda _p: ""):
+                        assert captured["confirm"]("次の1件")
+                        # 確定・実行の前は、Enter だけでは進まない
+                        assert not captured["save"]("確定の前")
+                    with mock.patch("builtins.input", lambda _p: "y"):
+                        assert captured["save"]("確定の前")
+                    return len(plan.actions)
+
+            AskingDriver.fingerprint = lambda self: FINGERPRINT  # type: ignore[attr-defined]
+            with mock.patch("accounting_converter.infrastructure.jdl_ui_driver.JdlUiDriver", AskingDriver):
+                self.assertEqual(0, self.cli.main(self.args("--run", "--step")))
+        self.assertEqual([1, 1, 1], discarded)
+        text = out.getvalue()
+        self.assertIn("いま Enter を押してください", text)
+        self.assertIn("y を押して Enter", text)
+        self.assertIn("入力中です。マウスとキーボードに触らないでください", text)
+        self.assertIn("もう触って大丈夫です", text)
 
     def test_self_check_stop_leaves_no_log_and_allows_rerun(self) -> None:
         import contextlib
