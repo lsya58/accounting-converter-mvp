@@ -360,8 +360,12 @@ class JdlUiDriver:
             # 打つ直前に、開いている会社と前面の窓をもう一度確かめる（確認を待つあいだに変わることがある）
             reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
             reason = reason or foreground_problem(self.win32, main_handle, main_pid)
-            if not reason and action.kind in ("type_text", "key") and self._expected_front and self.win32.foreground() != self._expected_front:
-                reason = "前面が、開いている入力の画面ではありません。何もしないで止めます。"
+            # 文字・キーは、開いている入力の画面（検索・科目追加・補助追加）が前面のときだけ送る。JDL 本体には1つも送らない
+            if not reason and action.kind in ("type_text", "key"):
+                if not self._expected_front:
+                    reason = "入力の画面が開いていません（思ったより早く閉じた可能性）。JDL 本体にはキーを送らないので止めます。"
+                elif self.win32.foreground() != self._expected_front:
+                    reason = "前面が、開いている入力の画面ではありません。何もしないで止めます。"
             # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
             if not reason and not focus_may_move and self.win32.focus() != expected_focus:
                 reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
