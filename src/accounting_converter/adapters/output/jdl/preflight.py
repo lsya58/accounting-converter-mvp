@@ -204,6 +204,20 @@ MIXED_BATCH_PROFILE_SEQUENCE = (
     JdlEvidenceProfile.COMPOUND_1D3C,
     JdlEvidenceProfile.BASIC_1111,
 )
+# 税込経理の会社でも、JDL の CSV 取込は仕訳（group）を1件ずつ独立に受け付ける。税区分と日付を混ぜた
+# 28 仕訳が1ファイルで入り、書き出しで同じ値に戻った（tests/evidence/jdl_taxincl_multigroup、0003、2026-12-06）。
+TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-MULTIGROUP-0003-ROUNDTRIP-001"
+TAX_INCLUDED_FAMILY = frozenset({
+    JdlEvidenceProfile.TAX_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_PURCHASE_10_SUBACCOUNT_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_PURCHASE_REDUCED_8_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_SALES_10_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_SALES_10_SUBACCOUNT_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_SALES_REDUCED_8_SUBACCOUNT_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_NON_TAXABLE_PURCHASE_SUBACCOUNT_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_NON_TAXABLE_SALES_SUBACCOUNT_INCLUDED_1111,
+    JdlEvidenceProfile.TAX_OUT_OF_SCOPE_SUBACCOUNT_INCLUDED_1111,
+})
 SIX_TAX_BATCH_PROFILE_SEQUENCE = (
     JdlEvidenceProfile.TAX_PURCHASE_10_SUBACCOUNT_INCLUDED_1111,
     JdlEvidenceProfile.TAX_SALES_10_SUBACCOUNT_INCLUDED_1111,
@@ -1251,6 +1265,12 @@ class JdlOutputPreflight:
         ):
             # Groups are independent in JDL Import: the mixed 13-group and
             # 11-group batches in this Context both passed strict re-export.
+            return
+        if (
+            set(profiles) <= TAX_INCLUDED_FAMILY
+            and self.context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED
+        ):
+            # 1件ずつの検証（税区分・科目・会社の税設定）は各 group で済んでいる。並べ方と日付は問わない
             return
         if len(profiles) == 1:
             return
