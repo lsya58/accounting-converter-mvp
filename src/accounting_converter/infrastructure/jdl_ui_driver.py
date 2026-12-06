@@ -95,6 +95,20 @@ class _Win32:
     def foreground(self) -> int:
         return int(self._user32.GetForegroundWindow() or 0)
 
+    def input_ticks(self) -> tuple[int, int] | None:
+        """(最後の入力の時刻, いまの時刻)。単位はミリ秒（GetTickCount、約49日で一周）。読めなければ None。
+        キーもマウスも、自分で送ったものも含む。"""
+        ctypes, w = self._ctypes, self._wintypes
+
+        class LASTINPUTINFO(ctypes.Structure):
+            _fields_ = [("cbSize", w.UINT), ("dwTime", w.DWORD)]
+
+        info = LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(LASTINPUTINFO)
+        if not self._user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        return int(info.dwTime), int(self._kernel32.GetTickCount())
+
     def set_foreground(self, hwnd: int) -> None:
         """窓を前に出す。すでに前面なら何もしない（入力位置を動かさない）。
 
@@ -399,6 +413,7 @@ class JdlUiDriver:
         # True: 確認のたびに端末を前に出す（黒い窓で答える）。False: 前面を奪わない確認の窓で答える（前面は入れ替えない）
         self.bring_terminal = bring_terminal
         self._win32 = win32
+        self._input_baseline: int | None = None  # 最後に自分が打ち終えた時刻（人の入力の見張り。確認の窓のときだけ）
         self.pause = time.sleep
 
     @property
@@ -513,10 +528,14 @@ class JdlUiDriver:
         jdl_front = self._expected_front or self.win32.foreground()
         if not self.bring_terminal:
             # 確認の窓は前面を奪わない。答えたあとも JDL が前面のままかを確かめる（違えば止める）
+            self._input_baseline = None  # 確認のあいだは、人がマウスで窓を押す
             if not (self.confirm_save if save else self.confirm)(prompt):
                 return False
             if self.win32.foreground() != jdl_front:
                 raise RuntimeError(f"{number} 手目: 確認のあと、前面が JDL の画面ではありません。{self._where()}何もしないで止めます。")
+            # 押した直後の手の動き（マウスを少し動かす）を人の入力と数えないよう、少し待ってから基準を取る
+            self.pause(self.AFTER_ANSWER_SECONDS)
+            self._mark_input_baseline()
             return True
         if getattr(self, "_terminal", 0):
             self.win32.set_foreground(self._terminal)
@@ -547,13 +566,40 @@ class JdlUiDriver:
         # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
         if not reason and not self._focus_may_move and self.win32.focus() != self._expected_focus:
             reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
+        # 人の入力の検知（キーもマウスも）: 自分が打ち終えたあとに入力があれば止める。
+        # キーの見張り（フック）が Windows に黙って外されても、これで止まる（PC なし磨きスレッドの指摘 2026-12-07）
+        if not reason:
+            reason = self._human_input_since_baseline()
         if reason:
             raise RuntimeError(f"{number} 手目の前: {reason}")
         self._do(window, action)
+        self._mark_input_baseline()
         self.done = number  # 止まったときの記録に使う（実行した手の数）
         # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
         self._focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
         self._expected_focus = self.win32.focus()
+
+    AFTER_ANSWER_SECONDS = 1.2  # 確認の窓で押したあと、手がマウスから離れるまで
+    INPUT_MARGIN_MS = 100  # 自分が送った入力の時刻の揺れ（GetTickCount の刻みは約 16ms）
+
+    def _mark_input_baseline(self) -> None:
+        if self.bring_terminal:
+            return  # 黒い窓の確認では、Enter を離した時刻があとに来るので使わない
+        ticks = getattr(self.win32, "input_ticks", lambda: None)()
+        self._input_baseline = ticks[1] if ticks else None
+
+    def _human_input_since_baseline(self) -> str | None:
+        if self.bring_terminal or self._input_baseline is None:
+            return None
+        ticks = getattr(self.win32, "input_ticks", lambda: None)()
+        if ticks is None:
+            return "最後の入力の時刻が読めません。何もしないで止めます。"
+        last_input = ticks[0]
+        if ((last_input - self._input_baseline) & 0xFFFFFFFF) < 0x80000000 and (
+            (last_input - self._input_baseline) & 0xFFFFFFFF
+        ) > self.INPUT_MARGIN_MS:
+            return "入力のあいだに、キーボードかマウスが使われました（画面に触れませんでしたか）。何もしないで止めます。"
+        return None
 
     def _capture(self, dialog: int, number: int) -> str | None:
         """確定の前の画面の写しを、この PC の中（image_dir）だけに保存する。保存できなければ None。
