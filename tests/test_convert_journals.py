@@ -151,7 +151,7 @@ class JdlSourceTest(ToolCase):
         with self.assertRaisesRegex(JdlSourceError, "個別対応方式の課区"):
             load_jdl_entries(path, tax_method="一括比例配分")
 
-    def test_individual_to_freee_uses_observed_freee_names_only(self) -> None:
+    def test_individual_to_freee_all_allocations(self) -> None:
         path = Path(__file__).parent / "evidence" / "jdl_individual_source_t1" / "jdl_0007_reexport.csv"
         accounts = self.accounts("現金", "事務用品費")
         sheet = self.dir / "sheet.csv"
@@ -162,15 +162,11 @@ class JdlSourceTest(ToolCase):
         filled = self.fill(sheet, {"1111 現金": "現金", "8661 事務用品費": "事務用品費"})
         out = self.dir / "freee.csv"
         code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(out))
-        self.assertEqual(1, code, report + err)  # 共対・非対の軽減8% は freee での取込が未確認
-        self.assertFalse(out.exists())
-        partial = self.dir / "freee_part.csv"
-        code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(partial), "--ready-only")
-        text = partial.read_text(encoding="utf-8")
-        for name in ("課対仕入10%", "非対仕入10%", "共対仕入10%", "課対仕入8%（軽）"):
+        self.assertEqual(0, code, report + err)
+        text = out.read_text(encoding="utf-8")
+        # freee で取込を確かめた名前（tests/evidence/freee_individual_reduced8_t1 ほか）
+        for name in ("課対仕入10%", "非対仕入10%", "共対仕入10%", "課対仕入8%（軽）", "共対仕入8%（軽）", "非対仕入8%（軽）"):
             self.assertIn(name, text)
-        self.assertNotIn("共対仕入8%", text)
-        self.assertNotIn("非対仕入8%", text)
 
     def test_jdl_to_freee_round(self) -> None:
         source = self.source(jdl_rows())

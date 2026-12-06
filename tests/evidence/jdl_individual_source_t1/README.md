@@ -12,4 +12,4 @@
 
 分かったこと: 個別対応方式の用途区分は別の列ではなく**課区そのもの**（31 仕　入 / 32 仕非売 / 33 仕共通）。取り込んだとおりに書き出される。
 
-この書き出しを `convert_journals --from jdl --jdl-tax-method 個別対応方式` で読むテストに使う（`tests/test_convert_journals.py`）。freee への取込は、freee 側で観測済みの 課対仕入10%・非対仕入10%・共対仕入10%・課対仕入8%（軽）だけ通り、共対・非対の軽減8% は止まる。
+この書き出しを `convert_journals --from jdl --jdl-tax-method 個別対応方式` で読むテストに使う（`tests/test_convert_journals.py`）。freee への取込は、freee 側で観測済みの 課対仕入10%・非対仕入10%・共対仕入10%・課対仕入8%（軽）だけ通り、共対・非対の軽減8% も、freee での取込確認（`tests/evidence/freee_individual_reduced8_t1`、2026-12-06）以降は通る。
