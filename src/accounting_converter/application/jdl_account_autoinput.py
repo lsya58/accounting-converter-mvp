@@ -21,6 +21,9 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from accounting_converter.application.jdl_account_registration import (
+    INHERITED_ADVICE,
+    inherited_line,
+    inherited_settings,
     AccountRequest,
     SubaccountRequest,
     check_requests,
@@ -151,10 +154,13 @@ def build_actions(
     if len(accounts) + len(subaccounts) > MAX_ITEMS_PER_RUN:
         raise ValueError(f"1回で入力できるのは {MAX_ITEMS_PER_RUN} 件までです。予定表を分けてください")
     actions: list[UiAction] = []
+    inherited = inherited_settings(before)
     for request in accounts:
         actions += _select_parent(request.parent_code, request.parent_name)
+        # G4: 親科目から引き継ぐ課区・入力方法などを、1件の確認の一覧に出す（税の判断はしない。見せるだけ）
+        inherit = f"{inherited_line(request.parent_code, inherited)}。{INHERITED_ADVICE}"
         actions += [
-            UiAction("press_button", BUTTON_ACCOUNT_ADD, f"科目「{request.saved_name}」を追加"),
+            UiAction("press_button", BUTTON_ACCOUNT_ADD, f"科目「{request.saved_name}」を追加（{inherit}）"),
             UiAction("expect_dialog", "科目追加", "親科目の値が入った追加の画面"),
             UiAction("key", "TAB", "最初の入力位置は科目コード（自動で振られる）。正式名称へ移る"),
             UiAction("key", "CLEAR", "正式名称に入っている親科目の名前を全部選ぶ"),

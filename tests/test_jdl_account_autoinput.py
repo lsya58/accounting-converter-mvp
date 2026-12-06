@@ -94,6 +94,21 @@ def driver_with(window, win32=None, confirm=None, done=None):
 
 
 class JdlAccountAutoInputTest(unittest.TestCase):
+    def test_inherited_settings_are_shown_before_typing(self) -> None:
+        """G4: 親科目から引き継ぐ課区・入力方法などを、1件の確認の一覧に出す（決めずに、税理士に確認する案内だけ）。"""
+        printed = JdlMasterObservation(
+            accounts=(), departments=(), sources=(),
+            printed_accounts=(JdlPrintedAccount("8621", "消耗品費", "消耗品", "DEBIT", True, setting_text="仕 入 内税 固定 少額の物品"),),
+            subaccounts=(),
+        )
+        plan = auto.build_actions([REQUEST], [], printed, "0002")
+        add = next(a for a in plan.actions if a.kind == "press_button" and a.value == auto.BUTTON_ACCOUNT_ADD)
+        self.assertIn("仕 入 内税 固定 少額の物品", add.describe())
+        self.assertIn("税理士に確認", add.describe())
+        # 印字が読めないときは、読めなかったと言う（空のまま黙らない）
+        add = next(a for a in auto.build_actions([REQUEST], [], BEFORE, "0002").actions if a.value == auto.BUTTON_ACCOUNT_ADD)
+        self.assertIn("読めませんでした", add.describe())
+
     def test_short_name_field_is_left_with_tab_before_save(self) -> None:
         """2026-12-06 8624・8625: 略名称の欄にいるまま確定すると親の略名称で保存された。打ったあと TAB で欄を出てから確定する。"""
         actions = auto.build_actions([REQUEST], [], BEFORE, "0002").actions

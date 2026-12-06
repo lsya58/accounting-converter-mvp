@@ -236,7 +236,7 @@ class JdlAccountRegistrationDialog(QDialog):
             self.report.setPlainText("予定表で直すところ:\n" + "\n".join(f"・{p}" for p in problems))
             self.message.show_message("warning", "予定表に直すところがあるため、手順書は作っていません。")
             return
-        guide = reg.render_entry_guide(accounts, subs)
+        guide = reg.render_entry_guide(accounts, subs, before=before)
         self.report.setPlainText(guide)
         path = self.ask_save("入力手順書を保存", "テキスト (*.txt)", ".txt")
         if path is None:

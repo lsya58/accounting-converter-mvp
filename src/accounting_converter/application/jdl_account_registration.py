@@ -110,12 +110,36 @@ def check_requests(
     return problems
 
 
+INHERITED_ADVICE = "親科目と同じ設定のまま登録されます。この科目で違う扱いにするかは、税理士に確認してから JDL で変更してください"
+
+
+def inherited_settings(before) -> dict[str, str]:
+    """科目一覧 PDF に印字された、科目ごとの課区・入力方法・固変・説明など（親から引き継がれる値）。読めなければ空。"""
+    if before is None:
+        return {}
+    return {item.code: item.setting_text for item in getattr(before, "printed_accounts", ()) if item.setting_text}
+
+
+def inherited_line(parent_code: str, inherited: dict[str, str]) -> str:
+    """親科目から引き継ぐ設定を、人が確かめられる1行にする（税の判断はしない。見せるだけ）。"""
+    setting = inherited.get(parent_code)
+    if not setting:
+        return "親科目から引き継ぐ設定（課区・入力方法など）は、追加前の PDF から読めませんでした。JDL の画面で確かめてください"
+    return f"親科目から引き継ぐ設定（追加前の PDF の印字）: {setting}"
+
+
 def render_entry_guide(
-    accounts: Sequence[AccountRequest], subaccounts: Sequence[SubaccountRequest], *, parent_is_suggestion: bool = False,
+    accounts: Sequence[AccountRequest],
+    subaccounts: Sequence[SubaccountRequest],
+    *,
+    parent_is_suggestion: bool = False,
+    before=None,
 ) -> str:
     """JDL で入力する手順（担当者向け）。
 
-    parent_is_suggestion: 親科目が人の決めたものではなく候補（名前の近さ）のとき。確定に見えないように書く。"""
+    parent_is_suggestion: 親科目が人の決めたものではなく候補（名前の近さ）のとき。確定に見えないように書く。
+    before: 追加前の科目一覧（あれば、親科目から引き継ぐ課区・入力方法などを手順書に出す。G4）。"""
+    inherited = inherited_settings(before)
     lines = [
         "JDL への科目・補助の追加手順（変換の前に行う準備）",
         "",
@@ -135,7 +159,11 @@ def render_entry_guide(
             f"科目 {number}. 基礎情報 → 科目設定・残高入力 で{place}を選び、「科目追加」",
             f"    正式名称: {request.saved_name}",
             f"    略名称:   {request.saved_short_name}",
-            "    そのほか（課区・税入力方法など）は親科目と同じ初期値のまま。違う場合は税理士に確認してから変更",
+            *(
+                [f"    {inherited_line(request.parent_code, inherited)}", f"    {INHERITED_ADVICE}"]
+                if before is not None and request.parent_code
+                else ["    そのほか（課区・税入力方法など）は親科目と同じ初期値のまま。違う場合は税理士に確認してから変更"]
+            ),
             "",
         ]
     for number, request in enumerate(subaccounts, start=1):
