@@ -31,7 +31,7 @@ STYLES = {
     "done": ("#eeeeee", "black"),
 }
 BUSY_TEXT = "入力中です。マウスとキーボードに触らないでください。\nJDL の画面をクリックしたり、キーを押したりすると、そこで止まります。"
-MOUSE_ONLY = "ボタンはマウスで押してください（キーボードは使いません。キーを押すと止まります）。"
+MOUSE_ONLY = "ボタンはマウスで押してください（キーボードは使いません。キーを押すと止まります）。押したら、マウスから手を離してください。"
 
 
 class ConfirmSession:
@@ -108,6 +108,7 @@ class ConfirmWindow(QWidget):
         self._placement_ok = win32 is None  # Windows でなければ置き方は確かめない（テスト）
         self._placement_failures = 0
         self._watching = False
+        self.jdl_root: Callable[[], int] | None = None  # JDL 本体の窓（分かれば、その画面だけを避ける）
 
         self.title = QLabel()
         self.body = QLabel()
@@ -261,8 +262,9 @@ class ConfirmWindow(QWidget):
 
     def _place_once(self) -> str | None:
         hwnd = int(self.winId())
+        root = self.jdl_root() if self.jdl_root else 0
         try:
-            avoid = self.win32.input_dialog_rect()
+            avoid = self.win32.input_dialog_rect(root) if root else self.win32.input_dialog_rect()
         except RuntimeError as error:
             return str(error)
         areas = self.win32.work_areas()

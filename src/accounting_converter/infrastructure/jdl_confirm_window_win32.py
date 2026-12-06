@@ -85,16 +85,18 @@ class Win32ForConfirmWindow:
         self._user32.EnumDisplayMonitors(None, None, proc_type(collect), 0)
         return areas
 
-    def input_dialog_rect(self) -> Rect | None:
-        """前面の窓の持ち主（JDL 本体）が持つ、見えている画面（検索・科目追加・補助追加）すべてを囲む外枠。
+    def input_dialog_rect(self, jdl_root: int = 0) -> Rect | None:
+        """JDL 本体（jdl_root。分からなければ前面の窓の持ち主）が持つ、見えている画面（検索・科目追加・補助追加）すべてを囲む外枠。
 
         前面でない瞬間の画面も避ける（前面だけを見ると、その瞬間に重なる場所へ置いてしまう）。
         画面がなければ None。外枠が読めなければ RuntimeError（止める側）。"""
         u = self._user32
-        front = u.GetForegroundWindow()
-        if not front:
-            return None
-        root = int(u.GetAncestor(front, GA_ROOTOWNER) or 0)
+        root = int(jdl_root or 0)
+        if not root:
+            front = u.GetForegroundWindow()
+            if not front:
+                return None
+            root = int(u.GetAncestor(front, GA_ROOTOWNER) or 0)
         if not root:
             return None
         pid = self._w.DWORD()

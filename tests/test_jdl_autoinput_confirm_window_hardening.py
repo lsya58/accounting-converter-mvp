@@ -55,6 +55,14 @@ class HumanInputDetectionTest(unittest.TestCase):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertEqual(3, len(done))
 
+    def test_waits_after_answer_before_taking_baseline(self) -> None:
+        """押した直後の手の動きで止めないよう、答えのあと少し待ってから基準を取る。"""
+        driver, _done = self.make()
+        pauses: list = []
+        driver.pause = pauses.append
+        driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertIn(driver.AFTER_ANSWER_SECONDS, pauses)
+
     def test_terminal_flow_does_not_use_it(self) -> None:
         driver, _done = self.make(human_at_step=3)
         driver.bring_terminal = True
@@ -132,6 +140,19 @@ class ConfirmWindowHardeningTest(unittest.TestCase):
         self.assertIn("読めません", window._place_once())  # noqa: SLF001
         _session, window = self.make(_Screen(avoid=RuntimeError("JDL の画面の位置が読めません")))
         self.assertIn("読めません", window._place_once())  # noqa: SLF001
+
+    def test_known_jdl_root_is_used_for_avoiding(self) -> None:
+        roots: list = []
+
+        class Rooted(_Screen):
+            def input_dialog_rect(self, root=0):
+                roots.append(root)
+                return None
+
+        _session, window = self.make(Rooted(rect=(1452, 892, 1912, 1152)))
+        window.jdl_root = lambda: 4242
+        window._place_once()  # noqa: SLF001
+        self.assertEqual(4242, roots[-1])
 
     def test_watcher_failure_is_reported_as_is(self) -> None:
         class Fails(_Screen):

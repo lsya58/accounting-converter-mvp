@@ -533,6 +533,8 @@ class JdlUiDriver:
                 return False
             if self.win32.foreground() != jdl_front:
                 raise RuntimeError(f"{number} 手目: 確認のあと、前面が JDL の画面ではありません。{self._where()}何もしないで止めます。")
+            # 押した直後の手の動き（マウスを少し動かす）を人の入力と数えないよう、少し待ってから基準を取る
+            self.pause(self.AFTER_ANSWER_SECONDS)
             self._mark_input_baseline()
             return True
         if getattr(self, "_terminal", 0):
@@ -577,6 +579,7 @@ class JdlUiDriver:
         self._focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
         self._expected_focus = self.win32.focus()
 
+    AFTER_ANSWER_SECONDS = 1.2  # 確認の窓で押したあと、手がマウスから離れるまで
     INPUT_MARGIN_MS = 100  # 自分が送った入力の時刻の揺れ（GetTickCount の刻みは約 16ms）
 
     def _mark_input_baseline(self) -> None:
