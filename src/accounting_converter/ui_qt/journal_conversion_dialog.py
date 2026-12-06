@@ -420,10 +420,18 @@ class JournalConversionDialog(QDialog):
         """保存の名前の候補（例: 仕訳帳_JDL取込用.csv）。同じ名前があれば保存しないので、上書きにはならない."""
         stem = self.source_path.stem if self.source_path is not None else "仕訳"
         if "確認シート" in caption:
-            return f"{stem}_科目対応シート{suffix}"
+            return self._unused_name(f"{stem}_科目対応シート", suffix)
         short = jc.TARGETS.get(self.target_combo.currentData() or "", "")
         partial = "_変換できる分" if "変換できる分だけ" in caption else ""
-        return f"{stem}_{short}取込用{partial}{suffix}"
+        return self._unused_name(f"{stem}_{short}取込用{partial}", suffix)
+
+    def _unused_name(self, base: str, suffix: str) -> str:
+        """同じ名前がもうあれば「_2」「_3」…を付ける（2回目の保存で同じ名前を出さない）."""
+        folder = self.start_folder()
+        name, number = f"{base}{suffix}", 2
+        while (folder / name).exists() and number < 100:
+            name, number = f"{base}_{number}{suffix}", number + 1
+        return name
 
     def ask_open(self, caption: str, file_filter: str) -> Path | None:
         chosen, _ = QFileDialog.getOpenFileName(self, caption, str(self.start_folder()), file_filter)

@@ -131,7 +131,7 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertIn("税額自動計算なし", d.message.text())
         self.assertIn("手で入力せずに済んだ仕訳", d.message.text())
-        self.assertIn("まとめ先を決めて、科目の登録を省けた科目: 1件", d.report.toPlainText())
+        self.assertIn("今ある科目を選んで、新しく登録せずに済んだ科目: 1件", d.report.toPlainText())
         # 保存後のお知らせは短く（保存した・次にやること・済んだ件数・くわしくは下）。くわしい取込設定は結果の欄へ
         self.assertLessEqual(len(d.message.text().split("<br>")), 4)
         self.assertIn("次は freee で", d.message.text())
@@ -551,6 +551,8 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertEqual("jdl_JDL取込用_変換できる分.csv",
                          d.suggested_name("JDL 取込用CSV（変換できる分だけ）を保存", ".csv"))
         self.assertEqual("jdl_科目対応シート.csv", d.suggested_name("科目対応の確認シートを保存", ".csv"))
+        (self.dir / "jdl_JDL取込用.csv").write_text("", encoding="utf-8")  # 1回目に保存した名前は出さない
+        self.assertEqual("jdl_JDL取込用_2.csv", d.suggested_name("JDL 取込用CSVを保存", ".csv"))
 
     def test_check_message_never_says_zero_if_decided(self) -> None:
         from accounting_converter.application import conversion_check as cc
