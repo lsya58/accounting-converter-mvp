@@ -222,3 +222,48 @@ class FreeeToJdlEvidenceTest(ToolCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REAL_TAXINCL = Path(__file__).parent / "evidence" / "freee_taxincl_source_t1" / "freee_taxincl_970_masked.csv"
+
+
+class FreeeTaxInclusiveRealExportTest(FreeeToJdlCase):
+    """freee 税込経理の事業所から実際に出力した（新）CSV（Shift_JIS）。tests/evidence/freee_taxincl_source_t1."""
+
+    def without_generic_stops(self, drop_account=None):
+        rows = list(csv.reader(io.StringIO(REAL_TAXINCL.read_bytes().decode("cp932"))))
+        header = rows[0]
+        kept = [header]
+        for row in rows[1:]:
+            if drop_account and row[header.index("借方勘定科目")] == drop_account:
+                continue
+            row[header.index("管理番号")] = ""
+            for side in ("借方", "貸方"):
+                row[header.index(side + "決算書表示名")] = row[header.index(side + "勘定科目")]
+            kept.append(row)
+        out = io.StringIO()
+        csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n").writerows(kept)
+        path = self.dir / "variant.csv"
+        path.write_bytes(out.getvalue().encode("cp932"))
+        return path
+
+    def test_real_export_stops_only_for_reasons_shared_with_tax_exclusive(self):
+        with self.assertRaises(FreeeSourceError) as caught:
+            load_freee_entries(REAL_TAXINCL)
+        message = str(caught.exception)
+        self.assertIn("9 件を変換できません", message)
+        self.assertIn("勘定科目の表示名と科目名が違う", message)
+        self.assertNotIn("課税の行に税額がない", message)
+        self.assertNotIn("外税", message)
+
+    def test_tax_inclusive_lines_are_read_with_freee_tax(self):
+        with self.assertRaises(FreeeSourceError) as caught:  # 非課仕入 は入力元の観測値にない
+            load_freee_entries(self.without_generic_stops())
+        self.assertIn("1 件を変換できません", str(caught.exception))
+        entries = load_freee_entries(self.without_generic_stops(drop_account="支払利息"))
+        self.assertEqual(8, len(entries))
+        taxes = {(l.account, l.amount, l.tax_info.tax_amount) for e in entries for l in e.lines
+                 if l.tax_info is not None and l.tax_info.tax_amount}
+        self.assertEqual({("売上高", Decimal("11111"), Decimal("1010")), ("売上高", Decimal("10800"), Decimal("800")),
+                          ("消耗品費", Decimal("3334"), Decimal("303")), ("会議費", Decimal("1234"), Decimal("91")),
+                          ("消耗品費", Decimal("1100"), Decimal("80"))}, taxes)
