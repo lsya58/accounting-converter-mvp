@@ -8,6 +8,7 @@ pywinauto が必要（Windows だけ。パッケージの依存には入れて�
 - 見出しの会社コードが指定と違う、またはエビデンス用の会社（0002〜0008）でない
 - いま前面にある窓が、確かめた JDL のウィンドウ自身か、そのウィンドウが持つダイアログでない
   （キー入力は前面の窓に届くので、途中で別の窓が前に出ると、確かめていない窓に打ってしまう）
+- 確認の前に前面が JDL でない（確認を待つあいだは端末が前に出るので、確認の前に前面の JDL の窓を覚え、確認のあとその窓を前に戻してから確かめる）
 - 人が確認で「止める」を選んだ（確認の関数を渡さないときは、何もしない）
 """
 from __future__ import annotations
@@ -48,6 +49,9 @@ class _Win32:
 
     def foreground(self) -> int:
         return int(self._user32.GetForegroundWindow() or 0)
+
+    def set_foreground(self, hwnd: int) -> None:
+        self._user32.SetForegroundWindow(self._wintypes.HWND(hwnd))
 
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
@@ -95,6 +99,7 @@ class JdlUiDriver:
         self.confirm = confirm  # 既定は「拒否」。渡さなければ1手も打たない（fail-closed）
         self.process_names = process_names
         self._win32 = win32
+        self.pause = time.sleep
 
     @property
     def win32(self):
@@ -123,10 +128,18 @@ class JdlUiDriver:
         if reason:
             raise RuntimeError(reason)
         window.set_focus()
+        self.pause(0.3)
         for number, action in enumerate(plan.actions, start=1):
+            # 確認を待つあいだは端末が前面になる。いま前面の JDL の窓（main かそのダイアログ）を覚えておき、確認のあとに戻す
+            reason = foreground_problem(self.win32, main_handle, main_pid)
+            if reason:
+                raise RuntimeError(f"{number} 手目の確認の前: {reason}")
+            jdl_front = self.win32.foreground()
             if not self.confirm(f"{number}. {action.describe()}"):
                 print(f"{number} 手目の前で止めました。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
                 return number - 1
+            self.win32.set_foreground(jdl_front)
+            self.pause(0.3)
             # 打つ直前に、開いている会社と前面の窓をもう一度確かめる（確認を待つあいだに変わることがある）
             reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
             reason = reason or foreground_problem(self.win32, main_handle, main_pid)

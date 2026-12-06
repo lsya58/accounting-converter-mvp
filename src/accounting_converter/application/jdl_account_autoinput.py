@@ -88,6 +88,16 @@ class AutoInputPlan:
         return "\n".join(lines) + "\n"
 
 
+RECOVERY_STEPS = (
+    "途中で止まったときの戻し方:\n"
+    "  1. JDL に入力の途中の画面が残っていれば、ESC キーで閉じる（Enter は押さない）\n"
+    "  2. 「科目印刷」で今の科目一覧を PDF に保存する\n"
+    "  3. verify で、追加前の PDF と今の PDF を照合する（まだ入れていない行は「追加されていません」と出るのが正常。"
+    "予定にない変化が出たら、退避から復元する）\n"
+    "  4. 続きを入れるときは、今の PDF から予定表を作り直す（同じ予定表と古い追加前 PDF ではもう動きません）"
+)
+
+
 def company_code_from_title(title: str) -> str | None:
     """ウィンドウの見出しから会社コード（[0002] の形）を取り出す。1つに決まらなければ None。"""
     codes = set(_TITLE_CODE.findall(title))

@@ -114,24 +114,49 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _autoinput(args, accounts, subs, before) -> int:
-    from accounting_converter.application.jdl_account_autoinput import build_actions
+    import json
+
+    from accounting_converter.application.jdl_account_autoinput import RECOVERY_STEPS, build_actions
 
     plan = build_actions(accounts, subs, before, args.company)
     print(plan.render())
     if not args.run:
-        print("内容の表示だけです（JDL は操作していません）。動かすときは --run を付けてください。")
+        print("内容の表示だけです（JDL は操作していません）。動かすときは --run --step を付けてください。")
         return 0
     if not args.step:
         print("試作のあいだは --run と一緒に --step を付けてください（1手ずつ確認します）。JDL は操作していません。", file=sys.stderr)
         return 1
+    # 二重登録を防ぐ: 同じ予定表と同じ追加前 PDF の組では、一度しか動かさない
+    run_key = hashlib.sha256(args.plan.read_bytes()).hexdigest() + ":" + hashlib.sha256(args.before.read_bytes()).hexdigest()
+    log_path = args.plan.with_name(args.plan.name + ".autoinput_log.json")
+    log = json.loads(log_path.read_text(encoding="utf-8")) if log_path.exists() else {}
+    if run_key in log:
+        print(
+            "この予定表と追加前 PDF の組では、もう一度動かしたことがあります（二重に登録しないため動かしません）。\n" + RECOVERY_STEPS,
+            file=sys.stderr,
+        )
+        return 1
+    log[run_key] = {"plan": args.plan.name, "company": args.company, "done": 0, "total": len(plan.actions), "status": "started"}
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
 
     def ask(prompt: str) -> bool:
         return input(f"{prompt}\n  Enter で実行、q で止める: ").strip().lower() != "q"
 
-    done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True)
+    try:
+        done = JdlUiDriver(confirm=ask).run(plan, step=args.step, evidence_only=True)
+    except Exception as error:  # noqa: BLE001 - 止まった理由と戻し方を必ず見せる
+        log[run_key].update(status=f"stopped: {error}")
+        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"止めました: {error}\n{RECOVERY_STEPS}", file=sys.stderr)
+        return 2
+    log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
+    log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
-    return 0 if done == len(plan.actions) else 1
+    if done != len(plan.actions):
+        print(RECOVERY_STEPS)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

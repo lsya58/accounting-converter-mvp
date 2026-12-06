@@ -35,6 +35,9 @@ class FakeWin32:
     def root_owner(self, _hwnd):
         return self._owner
 
+    def set_foreground(self, hwnd):
+        self.restored = hwnd
+
 
 class FakeWindow:
     handle = MAIN
@@ -57,6 +60,7 @@ def driver_with(window, win32=None, confirm=None, done=None):
     if confirm is not None:
         kwargs["confirm"] = confirm
     driver = JdlUiDriver(**kwargs)
+    driver.pause = lambda _seconds: None
     driver._window = lambda: window  # type: ignore[method-assign]
     driver._do = (lambda _w, action: done.append(action)) if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
     return driver
@@ -148,9 +152,108 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, message):
                 driver.run(plan, step=True, evidence_only=True)
 
+    def test_driver_restores_jdl_window_after_terminal_confirm(self) -> None:
+        class TerminalStealsFocus(FakeWin32):
+            """確認のあいだ端末（別プロセス）が前面になり、set_foreground で JDL のダイアログへ戻る。"""
+
+            def __init__(self):
+                super().__init__(foreground=200, owner=MAIN)
+                self.pids = {200: PID, 999: 55}
+
+            def process_id(self, hwnd):
+                return self.pids[hwnd]
+
+            def set_foreground(self, hwnd):
+                self._foreground = hwnd
+
+        win32 = TerminalStealsFocus()
+
+        def confirm(_prompt):
+            win32._foreground = 999  # 端末が前に出る
+            return True
+
+        done: list = []
+        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
+        self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
+
     def test_foreground_allows_main_window_and_its_dialogs(self) -> None:
         self.assertIsNone(foreground_problem(FakeWin32(), MAIN, PID))
         self.assertIsNone(foreground_problem(FakeWin32(foreground=200, owner=MAIN), MAIN, PID))
+
+
+class AutoInputCliTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from accounting_converter.tools import jdl_account_registration as cli
+
+        self.cli = cli
+        self.dir = Path(tempfile.mkdtemp())
+        self.plan = self.dir / "plan.csv"
+        self.plan.write_text("種類,親科目コード,親科目名,名前,略名称,補助コード\n科目,8621,消耗品費,テスト追加科目01,,\n", encoding="utf-8")
+        self.pdf = self.dir / "before.pdf"
+        self.pdf.write_bytes(b"pdf")
+        patcher = mock.patch.object(cli, "read_master", lambda _p: BEFORE)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.calls: list = []
+
+        test = self
+
+        class FakeDriver:
+            def __init__(self, confirm):
+                pass
+
+            def run(self, plan, *, step, evidence_only):
+                test.calls.append(plan)
+                if test.fail_with:
+                    raise RuntimeError(test.fail_with)
+                return len(plan.actions)
+
+        self.fail_with = ""
+        driver_patch = mock.patch("accounting_converter.infrastructure.jdl_ui_driver.JdlUiDriver", FakeDriver)
+        driver_patch.start()
+        self.addCleanup(driver_patch.stop)
+
+    def args(self, *extra):
+        return ["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0002", *extra]
+
+    def test_display_only_without_run(self) -> None:
+        self.assertEqual(0, self.cli.main(self.args()))
+        self.assertEqual([], self.calls)
+
+    def test_run_requires_step(self) -> None:
+        self.assertEqual(1, self.cli.main(self.args("--run")))
+        self.assertEqual([], self.calls)
+
+    def test_second_run_with_same_plan_and_pdf_is_refused(self) -> None:
+        import contextlib
+        import io
+
+        self.assertEqual(0, self.cli.main(self.args("--run", "--step")))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(1, self.cli.main(self.args("--run", "--step")))
+        self.assertEqual(1, len(self.calls))
+        self.assertIn("二重に登録しない", err.getvalue())
+        self.assertIn("作り直す", err.getvalue())
+
+    def test_stop_shows_recovery_and_blocks_rerun(self) -> None:
+        import contextlib
+        import io
+
+        self.fail_with = "前面に JDL ではない窓があります。"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(2, self.cli.main(self.args("--run", "--step")))
+            self.assertEqual(1, self.cli.main(self.args("--run", "--step")))
+        self.assertIn("ESC", err.getvalue())
+        self.assertIn("verify", err.getvalue())
+        self.assertEqual(1, len(self.calls))
+
 
 if __name__ == "__main__":
     unittest.main()
