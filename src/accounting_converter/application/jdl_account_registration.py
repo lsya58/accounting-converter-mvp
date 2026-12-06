@@ -221,6 +221,12 @@ def verify_registration(
             continue
         if not after_accounts[code].enabled:
             problems.append(f"科目「{request.saved_name}」（{code}）が「使用しない」になっています")
+        # 略名称も照合する（2026-12-06 G2 の5回目: 略名称が親科目のまま保存されたのに、正式名称だけ見て PASS になった）
+        saved_abbreviation = after_accounts[code].abbreviation.replace(" ", "").replace("\u3000", "")
+        if saved_abbreviation != request.saved_short_name:
+            problems.append(
+                f"科目「{request.saved_name}」（{code}）の略名称が「{saved_abbreviation}」です（予定は「{request.saved_short_name}」）"
+            )
         matched.append((code, request.saved_name))
     for name, code in names_added.items():
         problems.append(f"予定にない科目「{name}」（{code}）が追加されています")

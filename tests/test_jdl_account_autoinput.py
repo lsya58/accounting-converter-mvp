@@ -313,6 +313,30 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             driver.run(plan, step=True, evidence_only=True)
         self.assertNotIn("type_text", [a.kind for a in done])
 
+    def test_typing_stops_if_ime_turns_on(self) -> None:
+        """2026-12-06 G2 の5回目: 略名称の最後の文字が変換の途中で残った。打つ前・後に日本語入力が OFF のままかを確かめる。"""
+        for when, states in (("前", [True]), ("後", [False, True])):
+            win32 = FakeWin32()
+            win32.ime_off_for_focus = lambda: True  # type: ignore[attr-defined]
+            reads = list(states)
+            win32.ime_open_for_focus = lambda reads=reads: reads.pop(0)  # type: ignore[attr-defined]
+            driver = JdlUiDriver(win32=win32)
+            driver.pause = lambda _s: None
+            sent: list = []
+            with self.assertRaisesRegex(RuntimeError, "日本語入力"):
+                driver._type_text("テスト自", lambda text, **_kw: sent.append(text))
+            self.assertEqual([] if when == "前" else ["テスト自"], sent, when)
+
+    def test_typing_passes_when_ime_stays_off(self) -> None:
+        win32 = FakeWin32()
+        win32.ime_off_for_focus = lambda: True  # type: ignore[attr-defined]
+        win32.ime_open_for_focus = lambda: False  # type: ignore[attr-defined]
+        driver = JdlUiDriver(win32=win32)
+        driver.pause = lambda _s: None
+        sent: list = []
+        driver._type_text("テスト自", lambda text, **_kw: sent.append(text))
+        self.assertEqual(["テスト自"], sent)
+
     def test_pick_dialog_button(self) -> None:
         from collections import namedtuple
 

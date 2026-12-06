@@ -71,6 +71,24 @@ class JdlAccountRegistrationTest(unittest.TestCase):
             self.assertFalse(result.passed, label)
             self.assertIn("FAIL", result.summary())
 
+    def test_verify_fails_when_short_name_stayed_the_parents(self) -> None:
+        """2026-12-06 G2 の5回目: 正式名称は予定どおりでも、略名称が親科目のまま保存された。PASS にしない。"""
+        after = JdlMasterObservation(
+            accounts=(), departments=(), sources=(),
+            printed_accounts=(
+                JdlPrintedAccount("8621", "消耗品費", "消耗品費", "DEBIT", True),
+                JdlPrintedAccount("8461", "外注費", "外注費", "DEBIT", True),
+                JdlPrintedAccount("8622", "テスト追加科目０１", "消耗品費", "DEBIT", True),
+            ),
+            subaccounts=(),
+        )
+        before = JdlMasterObservation(
+            accounts=(), departments=(), sources=(), printed_accounts=after.printed_accounts[:2], subaccounts=()
+        )
+        result = reg.verify_registration(before, after, [REQUEST], [])
+        self.assertFalse(result.passed)
+        self.assertIn("略名称が「消耗品費」", "\n".join(result.problems))
+
 
 class JdlDefaultDuplicateNamesTest(unittest.TestCase):
     """JDL の初期の科目一覧には、同じ名前で別コードの科目がある（貸倒引当金 1621/2081/2841 など）。"""
