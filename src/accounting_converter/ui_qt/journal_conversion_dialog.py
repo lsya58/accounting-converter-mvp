@@ -250,6 +250,7 @@ class JournalConversionDialog(QDialog):
         self.choices_table.setVisible(False)
         layout.addWidget(self.choices_table)
         self.choices_sheet: str | None = None
+        self.choices_lead = ""
         self.choices_rows: list[sc.SheetRow] = []
         self.choice_widgets: list[tuple[QComboBox, QCheckBox]] = []
         self.message = ui.MessageBar()
@@ -367,8 +368,9 @@ class JournalConversionDialog(QDialog):
     def _reveal_result(self) -> None:
         if not self.report.toPlainText():
             return
-        self.scroll.ensureWidgetVisible(self.report, 0, 0)
-        self.scroll.ensureWidgetVisible(self.message, 0, 8)
+        # お知らせ枠を画面の上端に合わせ、その下の結果をできるだけ多く見せる
+        top = self.message.mapTo(self.scroll.widget(), self.message.rect().topLeft()).y()
+        self.scroll.verticalScrollBar().setValue(max(0, top - 8))
 
     # ------------------------------------------------------------------ file choices (tests replace these)
     def start_folder(self) -> Path:
@@ -613,9 +615,11 @@ class JournalConversionDialog(QDialog):
             elif row.target:
                 combo.setCurrentIndex(max(combo.findData(row.target), 0))
             # 文字が切れないよう、いちばん長い項目の幅に合わせる（長すぎる名前は 30 文字で止める）
-            longest = max((len(combo.itemText(i)) for i in range(combo.count())), default=8)
-            combo.setMinimumContentsLength(min(max(longest, 8), 30))
-            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            # 全角の文字は平均の文字幅より広いので、実際の文字の幅で測る（長すぎる名前は 30 文字分で止める）
+            metrics = combo.fontMetrics()
+            widest = max((metrics.horizontalAdvance(combo.itemText(i)[:30]) for i in range(combo.count())), default=0)
+            combo.setMinimumWidth(widest + 48)  # ▼ と余白の分
+            combo.currentIndexChanged.connect(lambda _index: self._show_undecided())
             keep = QCheckBox()
             keep.setAccessibleName(f"{row.label} の元の科目名を摘要に残す")
             keep.setChecked(row.keep_name if row.decided else keep_default)
@@ -627,17 +631,35 @@ class JournalConversionDialog(QDialog):
             table.setCellWidget(position, 3, combo)
             table.setCellWidget(position, 4, keep_cell)
             self.choice_widgets.append((combo, keep))
-        # プルダウンが上下の行に重ならないよう、行の高さをプルダウンに合わせる
+        # プルダウンが上下の行に重ならないよう、行の高さをプルダウンに合わせる。列の幅はプルダウンの文字に合わせる
         table.resizeColumnsToContents()
+        if self.choice_widgets:
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+            table.setColumnWidth(3, max(combo.minimumWidth() for combo, _keep in self.choice_widgets) + 8)
         for position, (combo, _keep) in enumerate(self.choice_widgets):
             table.setRowHeight(position, max(table.rowHeight(position), combo.sizeHint().height() + 8))
         table.setVisible(True)
         self.choices_note.setVisible(True)
         self.convert_choices_button.setEnabled(True)
         undecided = cm.undecided_accounts(text)
-        lead = f"顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render() if remembered else (
-            f"{len(self.choices_rows)} 科目のうち、まだ決まっていない科目は {len(undecided.names)} 件です。")
-        self.message.show_message("info", lead + "\n変換先の科目を選んで「② この内容で変換する」を押してください。")
+        self.choices_lead = (f"顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render()
+                             if remembered else "")
+        self._show_undecided()
+
+    def undecided_count(self) -> int:
+        return sum(1 for combo, _keep in self.choice_widgets if not combo.currentData())
+
+    def _show_undecided(self) -> None:
+        """科目を選ぶたびに「まだ決まっていない科目」の数を数え直す."""
+        left = self.undecided_count()
+        lead = self.choices_lead + ("\n" if self.choices_lead else "")
+        if left:
+            text = (f"{lead}{len(self.choices_rows)} 科目のうち、まだ決まっていない科目は {left} 件です。"
+                    "\n変換先の科目を選んで「② この内容で変換する」を押してください。")
+        else:
+            text = f"{lead}すべての科目が決まりました。「② この内容で変換する」を押してください。"
+        self.message.show_message("info", text)
 
     def current_choices_sheet(self) -> str:
         assert self.choices_sheet is not None
