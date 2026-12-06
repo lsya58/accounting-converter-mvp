@@ -94,6 +94,13 @@ def driver_with(window, win32=None, confirm=None, done=None):
 
 
 class JdlAccountAutoInputTest(unittest.TestCase):
+    def test_short_name_field_is_left_with_tab_before_save(self) -> None:
+        """2026-12-06 8624・8625: 略名称の欄にいるまま確定すると親の略名称で保存された。打ったあと TAB で欄を出てから確定する。"""
+        actions = auto.build_actions([REQUEST], [], BEFORE, "0002").actions
+        save = next(i for i, a in enumerate(actions) if a.value == "科目追加|確定")
+        self.assertEqual(("type_text", "テスト追"), (actions[save - 2].kind, actions[save - 2].value))
+        self.assertEqual(("key", "TAB"), (actions[save - 1].kind, actions[save - 1].value))
+
     def test_actions_are_deterministic_and_use_saved_names(self) -> None:
         first = auto.build_actions([REQUEST], [SUB], BEFORE, "0002")
         second = auto.build_actions([REQUEST], [SUB], BEFORE, "0002")
@@ -101,8 +108,8 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         typed = [a.value for a in first.actions if a.kind == "type_text"]
         self.assertEqual(["8621", "テスト追加科目０１", "テスト追", "8621", "1", "テスト補助01"], typed)
         keys = [a.value for a in first.actions if a.kind == "key"]
-        # 科目: 検索 Enter×2 → TAB（科目コード→正式名称）→ 全部選ぶ → TAB → 全部選ぶ → Enter
-        self.assertEqual(["ENTER", "ENTER", "TAB", "CLEAR", "TAB", "CLEAR", "ENTER", "ENTER"], keys[:8])
+        # 科目: 検索 Enter×2 → TAB（科目コード→正式名称）→ 全部選ぶ → TAB → 全部選ぶ → TAB（略名称を出る）→ Enter
+        self.assertEqual(["ENTER", "ENTER", "TAB", "CLEAR", "TAB", "CLEAR", "TAB", "ENTER", "ENTER"], keys[:9])
         saves = [a.value for a in first.actions if a.kind == "press_dialog_button"]
         self.assertEqual(["科目追加|確定", "補助追加|実行"], saves)
         self.assertNotIn("ESC", keys)
