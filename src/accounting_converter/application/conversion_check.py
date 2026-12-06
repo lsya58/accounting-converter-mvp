@@ -92,7 +92,8 @@ def _plans(request: jc.ConversionRequest, entries, mapping) -> Sequence:
         return jdi.plan_entries(entries, vendor, mapping, tax_method=request.jdl_tax_method or "",  # 簡易は使わない
                                 rounding=request.jdl_rounding or "",
                                 company=request.jdl_company or jdi.TAX_EXCLUSIVE,
-                                simplified_category=request.jdl_simplified_category)
+                                simplified_category=request.jdl_simplified_category,
+                                individual_confirmed=request.jdl_individual_confirmed)
     if request.target == "yayoi":
         return yif.plan_entries(entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=True)
     return mfi.plan_entries(entries, vendor, mapping, rounding=request.mf_rounding or "")

@@ -71,6 +71,7 @@ class ConversionRequest:
     yayoi_accounting: str | None = None
     jdl_rounding: str | None = None
     jdl_company: str | None = None  # 書き出し先の JDL の会社の経理方式・課税方式（jdi.JDL_COMPANIES。利用者が確かめた値）
+    jdl_individual_confirmed: bool = False  # 個別対応方式の JDL の会社へ: 元の会社も個別対応方式で、用途区分を元の税区分のまま使うことを利用者が確かめた
     jdl_simplified_category: str | None = None  # 簡易課税の会社の主たる事業区分（第一種〜第六種。利用者が確かめた値）
     probe: bool = False  # 実機未確認の変換先を、検証用として出力することを利用者が承知した
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
@@ -100,7 +101,7 @@ class ConversionResult:
     excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
     format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
     dropped_references: tuple = ()         # 利用者の選択で外した freee の管理番号（(仕訳, 管理番号)）
-    business_category_note: str = ""       # 簡易課税の JDL の会社で、課税売上を売N種で書いたお知らせ（税務の判断に関わる）
+    business_category_note: str = ""       # JDL の会社で、簡易課税の事業区分（売N種）・個別対応方式の用途区分の書き方のお知らせ（税務の判断に関わる）
 
     @property
     def complete(self) -> bool:
@@ -237,6 +238,12 @@ def check_jdl_company(request: ConversionRequest) -> None:
         raise JournalConversionError(
             f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
             f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）"
+        )
+    if (request.jdl_company not in jdi.SIMPLIFIED_COMPANIES and request.jdl_tax_method == jdi.INDIVIDUAL
+            and not request.jdl_individual_confirmed):
+        raise JournalConversionError(
+            "個別対応方式の JDL の会社に書くときは、元の会社も個別対応方式であることを確かめてください。用途区分は元の税区分の"
+            "まま使います（課税売上対応は「仕　入」、共通対応は「仕共通」、非課税売上対応は「仕非売」。自動では振り分けません）"
         )
     if request.jdl_company in jdi.SIMPLIFIED_COMPANIES and request.jdl_simplified_category not in JDL_SIMPLIFIED_CATEGORIES:
         raise JournalConversionError(
@@ -405,6 +412,7 @@ def convert(
             entries, vendor, mapping, tax_method=request.jdl_tax_method or "", rounding=request.jdl_rounding or "",
             probe=request.probe, company=request.jdl_company or jdi.TAX_EXCLUSIVE,
             simplified_category=request.jdl_simplified_category,
+            individual_confirmed=request.jdl_individual_confirmed,
         )
         render = jdi.render
     elif request.target == "yayoi":
@@ -455,6 +463,11 @@ def convert(
                              f"の課区「{scope}」で書きました。ほかの事業区分の売上があれば、取込のあと JDL で課区を直してください"
                              "（どの事業区分かは自動では決めません）。")
             report = report.rstrip("\n") + "\n\n" + category_note + "\n"
+    if (request.target == "jdl" and request.jdl_company not in jdi.SIMPLIFIED_COMPANIES
+            and request.jdl_tax_method == jdi.INDIVIDUAL):
+        category_note = individual_usage_note(ready_plans)
+        if category_note:
+            report = report.rstrip("\n") + "\n\n" + category_note + "\n"
     output_ids = {plan.entry_id for plan in ready_plans}
     dropped_references = tuple(item for item in dropped if item[0] in output_ids)
     if dropped_references:
@@ -470,6 +483,28 @@ def convert(
         dropped_references=dropped_references,
         business_category_note=category_note,
     )
+
+
+INDIVIDUAL_USAGE_SCOPES = (("仕　入", "課税売上対応"), ("仕共通", "共通対応"), ("仕非売", "非課税売上対応"))
+
+
+def individual_usage_note(plans: Sequence) -> str:
+    """個別対応方式の JDL の会社へ書いたとき、用途区分（課区）ごとの行数を知らせる。共通対応・非課税売上対応が
+    どちらも 0 行なら、元の会社が一括比例配分などで用途区分を持っていない取り違えかもしれないので、確かめてもらう."""
+    counts = {scope: 0 for scope, _ in INDIVIDUAL_USAGE_SCOPES}
+    for plan in plans:
+        for row in plan.rows:
+            for value in (row[8], row[18]):
+                if value in counts:
+                    counts[value] += 1
+    if not any(counts.values()):
+        return ""
+    listed = "・".join(f"{scope}（{label}） {counts[scope]} 行" for scope, label in INDIVIDUAL_USAGE_SCOPES)
+    note = f"用途区分は元の税区分のまま書きました: {listed}。"
+    if not counts["仕共通"] and not counts["仕非売"]:
+        note += ("共通対応・非課税売上対応が 0 行です。元の会社が個別対応方式か、もう一度確かめてください"
+                 "（一括比例配分などの会社のデータなら、課税仕入がすべて課税売上対応になっています）。")
+    return note
 
 
 def stopped_list_csv(plans: Sequence, target: str) -> str:

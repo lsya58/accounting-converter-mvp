@@ -37,7 +37,7 @@ NOTE = (
     "1件でも止まった仕訳があれば取込用CSVは作りません。止まった理由と次にやることを表示します。"
 )
 MF_ROUNDING_NOTE = "MF の「各種設定 → 事業者」で端数処理を確かめて選んでください。今は「切り捨て」だけ実機で確認済みです。"
-JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式は JDL から読むときだけ対応しています（JDL へ書き出すときは一括比例配分・全額控除の会社だけ）。"
+JDL_METHOD_NOTE = "JDL の会社の仕入税額控除の方式です。個別対応方式の会社へ書き出すときは、元の会社も個別対応方式であることを確かめてください。"
 JDL_ROUNDING_NOTE = ("JDL の会社の消費税の端数処理です。今は「切捨て」だけ実機で確認済みです。"
                      "freee から JDL へは、freee の仕訳帳を「新しいCSV形式」で出力したファイルを使います（税抜経理・税込経理のどちらでも）。")
 
@@ -158,6 +158,12 @@ class JournalConversionDialog(QDialog):
         self.jdl_category_combo.addItem(CHOOSE, None)
         for category in jc.JDL_SIMPLIFIED_CATEGORIES:
             self.jdl_category_combo.addItem(category, category)
+        self.jdl_individual_box = QCheckBox("元の会社も個別対応方式です（用途区分は元の税区分のまま使います）")
+        self.jdl_individual_box.setAccessibleName("元の会社も個別対応方式です")
+        self.jdl_individual_box.setToolTip(
+            "JDL の会社が個別対応方式のときだけ。課税仕入は「仕　入」（課税売上対応）、共通対応は「仕共通」、"
+            "非課税売上対応は「仕非売」で書きます。用途区分は自動では振り分けません")
+        self.jdl_individual_box.toggled.connect(lambda _checked: self._settings_changed())
         self.mf_rounding_combo = WheelSafeComboBox()
         self.mf_rounding_combo.setAccessibleName("MF の端数処理")
         self.mf_rounding_combo.setToolTip(MF_ROUNDING_NOTE)
@@ -177,6 +183,7 @@ class JournalConversionDialog(QDialog):
         form.addRow("JDL の端数処理", self.jdl_rounding_combo)
         form.addRow("JDL の経理・課税方式", self.jdl_company_combo)
         form.addRow("JDL の主たる事業区分", self.jdl_category_combo)
+        form.addRow("JDL の用途区分", self.jdl_individual_box)
         form.addRow("MF の端数処理", self.mf_rounding_combo)
         form.addRow("元のファイル", self._row(self.source_label, self.source_button))
         form.addRow("変換先の科目一覧", self._row(self.accounts_label, self.accounts_button))
@@ -368,11 +375,19 @@ class JournalConversionDialog(QDialog):
             items.append("JDL の端数処理")
         if for_convert and self.target == "jdl" and self.jdl_company_combo.currentData() is None:
             items.append("JDL の経理・課税方式")
+        if for_convert and self.individual_company and not self.jdl_individual_box.isChecked():
+            items.append("JDL の用途区分の確認")
         if for_convert and self.simplified_company and self.jdl_category_combo.currentData() is None:
             items.append("JDL の主たる事業区分")
         if for_convert and self.target == "mf" and self.mf_rounding_combo.currentData() is None:
             items.append("MF の端数処理")
         return items
+
+    @property
+    def individual_company(self) -> bool:
+        """変換先が個別対応方式の JDL の会社（簡易課税でない）."""
+        return (self.target == "jdl" and not self.simplified_company
+                and self.jdl_method_combo.currentData() == jc.jdi.INDIVIDUAL)
 
     @property
     def simplified_company(self) -> bool:
@@ -417,6 +432,8 @@ class JournalConversionDialog(QDialog):
         if getattr(self, "jdl_company_combo", None) is not None:
             self.jdl_company_combo.setEnabled(self.target == "jdl")
             self.jdl_category_combo.setEnabled(self.simplified_company)
+        if getattr(self, "jdl_individual_box", None) is not None:
+            self.jdl_individual_box.setEnabled(self.individual_company)
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         if getattr(self, "drop_reference_box", None) is not None:
             self.drop_reference_box.setEnabled(self.source == "freee")
@@ -463,6 +480,7 @@ class JournalConversionDialog(QDialog):
             jdl_rounding=self.jdl_rounding_combo.currentData(),
             jdl_company=self.jdl_company_combo.currentData(),
             jdl_simplified_category=self.jdl_category_combo.currentData(),
+            jdl_individual_confirmed=self.individual_company and self.jdl_individual_box.isChecked(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
         )
@@ -639,7 +657,7 @@ class JournalConversionDialog(QDialog):
             lines.append(fixed.strip())
             details = [text for text in details if text != fixed]
         category = self.last_result.business_category_note if self.last_result is not None else ""
-        if category:  # 簡易課税の事業区分は税務の判断に関わるので、お知らせに必ず出す
+        if category:  # 簡易課税の事業区分・個別対応方式の用途区分は税務の判断に関わるので、お知らせに必ず出す
             lines.append(category)
         more = [text.strip() for text in details + work[1:] if text and text.strip()]
         self.saved_folder = path.parent
