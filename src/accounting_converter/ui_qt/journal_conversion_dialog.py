@@ -268,7 +268,9 @@ class JournalConversionDialog(QDialog):
         self.report.setMinimumHeight(220)
         layout.addWidget(self.report, 1)
         # 結果が出たら、下へスクロールしなくても見えるようにする（メッセージと結果の先頭まで動かす）
+        # 保存の窓を閉じた直後は画面の高さが変わり続けるので、少し待ってからもう一度合わせる
         self.report.textChanged.connect(lambda: QTimer.singleShot(0, self._reveal_result))
+        self.report.textChanged.connect(lambda: QTimer.singleShot(200, self._reveal_result))
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -618,7 +620,7 @@ class JournalConversionDialog(QDialog):
             # 全角の文字は平均の文字幅より広いので、実際の文字の幅で測る（長すぎる名前は 30 文字分で止める）
             metrics = combo.fontMetrics()
             widest = max((metrics.horizontalAdvance(combo.itemText(i)[:30]) for i in range(combo.count())), default=0)
-            combo.setMinimumWidth(widest + 48)  # ▼ と余白の分
+            combo.setMinimumWidth(widest + 64)  # ▼・枠・余白の分（全角の括弧が切れないよう広めに）
             combo.currentIndexChanged.connect(lambda _index: self._show_undecided())
             keep = QCheckBox()
             keep.setAccessibleName(f"{row.label} の元の科目名を摘要に残す")
