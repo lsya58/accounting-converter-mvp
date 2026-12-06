@@ -384,6 +384,8 @@ class JournalConversionDialog(QDialog):
         reason = self.blocked_reason()
         if reason:
             self.message.show_message("warning", reason)
+            # お知らせはボタンの下にあるので、画面の外なら見える位置まで動かす
+            QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(self.message, 0, 16))
             return
         self._auto_check()
 
