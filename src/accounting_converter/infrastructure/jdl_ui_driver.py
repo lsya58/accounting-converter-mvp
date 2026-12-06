@@ -156,7 +156,11 @@ class JdlUiDriver:
         from pywinauto.keyboard import send_keys
 
         if action.kind == "press_button":
-            window.child_window(auto_id=action.value, control_type="Button").click_input()
+            # Desktop().windows() が返す UIAWrapper には child_window がないので、handle で窓を指定し直す（2026-12-06 実機）
+            from pywinauto import Desktop
+
+            spec = Desktop(backend="uia").window(handle=window.handle)
+            spec.child_window(auto_id=action.value, control_type="Button").click_input()
         elif action.kind == "type_text":
             # 入力欄は画面に1つの独自部品が動く作りで、コントロールを特定して打てない。
             # そのため send_keys（前面の窓へ）を使い、直前に foreground_problem で前面の窓を確かめている。
