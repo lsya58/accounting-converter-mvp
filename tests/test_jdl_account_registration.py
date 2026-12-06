@@ -56,6 +56,8 @@ class JdlAccountRegistrationTest(unittest.TestCase):
         self.assertTrue(result.passed, result.problems)
         self.assertEqual((("8622", "テスト追加科目０１"),), result.added_accounts)
         self.assertIn("科目 1 件・補助 1 件", result.summary())
+        # 課区などの印字が前後とも空なら、黙って PASS にせず「照合していない」と添える
+        self.assertIn("照合していません", result.summary())
 
     def test_verify_fails_on_any_unplanned_change(self) -> None:
         cases = {
@@ -111,6 +113,7 @@ class JdlInheritedSettingsVerifyTest(unittest.TestCase):
         after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", self.SETTINGS))
         result = reg.verify_registration(self.before, after, [REQUEST], [])
         self.assertTrue(result.passed, result.problems)
+        self.assertNotIn("照合していません", result.summary())
 
     def test_fail_when_inherited_settings_differ(self) -> None:
         after = self._master(self.parent, self.other, ("8622", "テスト追加科目０１", "テスト追", "売上 内税 固定 椅子・机などの少額な物品に支出した費用"))

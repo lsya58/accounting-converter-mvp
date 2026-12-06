@@ -154,10 +154,12 @@ class RegistrationCheck:
     problems: tuple[str, ...]
     added_accounts: tuple[tuple[str, str], ...]  # (コード, 名前)
     added_subaccounts: int = 0
+    notes: tuple[str, ...] = ()  # PASS でも利用者に伝えること（照合できなかった項目など）
 
     def summary(self) -> str:
         if self.passed:
-            return f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件・補助 {self.added_subaccounts} 件）。ほかの変化はありません。"
+            text = f"照合 PASS: 予定どおり追加されました（科目 {len(self.added_accounts)} 件・補助 {self.added_subaccounts} 件）。ほかの変化はありません。"
+            return "\n".join((text, *self.notes))
         return "照合 FAIL: " + "／".join(self.problems)
 
 
@@ -267,7 +269,8 @@ def verify_registration(
             )
     for parent, code in sorted(added_subs):
         problems.append(f"予定にない補助 {parent}-{code} が追加されています")
-    return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0)
+    notes = () if printed_after else ("注意: 課区・入力方法などの印字が読めなかったので、親科目から引き継いだ値は照合していません。",)
+    return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0, notes)
 
 
 # ---------------------------------------------------------------- 科目対応シートから予定表を作る
