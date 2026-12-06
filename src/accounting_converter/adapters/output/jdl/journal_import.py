@@ -125,6 +125,10 @@ def _side(
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
+    if entry.tax.allocation in (ct.Allocation.COMMON, ct.Allocation.NON_TAXABLE):
+        # 仕共通・仕非売は個別対応方式の会社だけの課区。この書き出しは一括比例配分・全額控除の会社向け
+        blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
+        return empty
     scope, category, method = entry.name.split("｜")
     tax_text = "0"
     if entry.tax.taxed:

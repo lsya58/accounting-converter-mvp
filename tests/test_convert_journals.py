@@ -114,8 +114,8 @@ class JdlSourceTest(ToolCase):
         self.assertEqual(ct.OUT_OF_SCOPE, ct.lookup(ct.JDL, "｜｜").tax)
 
     def test_individual_method_and_transaction_account_column_stop(self) -> None:
-        with self.assertRaisesRegex(JdlSourceError, "個別対応"):
-            load_jdl_entries(self.source(jdl_rows()), tax_method="個別対応方式")
+        with self.assertRaisesRegex(JdlSourceError, "対応"):
+            load_jdl_entries(self.source(jdl_rows()), tax_method="簡易課税")
         rows = jdl_rows()
         rows[0][24] = "1234"
         with self.assertRaisesRegex(JdlSourceError, "取引科目"):
@@ -137,6 +137,40 @@ class JdlSourceTest(ToolCase):
         rows[0][10], rows[0][12] = "", "0"  # 税込経理の会社: 税入力方法が空欄・消費税 0（0003）
         with self.assertRaisesRegex(JdlSourceError, "税込経理"):
             load_jdl_entries(self.source(rows), tax_method="一括比例配分")
+
+    def test_individual_method_real_export(self) -> None:
+        """JDL 0007（原則・個別対応・税抜・切捨て）の実機の書き出し: 用途区分は課区（仕　入／仕非売／仕共通）."""
+        path = Path(__file__).parent / "evidence" / "jdl_individual_source_t1" / "jdl_0007_reexport.csv"
+        entries = load_jdl_entries(path, tax_method="個別対応方式")
+        codes = [ct.lookup(ct.JDL, e.lines[0].tax_info.category).tax for e in entries]
+        self.assertEqual(
+            [ct.Allocation.TAXABLE, ct.Allocation.NON_TAXABLE, ct.Allocation.COMMON] * 2,
+            [tax.allocation for tax in codes],
+        )
+        # 一括比例配分と申告したのに 仕非売・仕共通 がある → 全体を止める
+        with self.assertRaisesRegex(JdlSourceError, "個別対応方式の課区"):
+            load_jdl_entries(path, tax_method="一括比例配分")
+
+    def test_individual_to_freee_uses_observed_freee_names_only(self) -> None:
+        path = Path(__file__).parent / "evidence" / "jdl_individual_source_t1" / "jdl_0007_reexport.csv"
+        accounts = self.accounts("現金", "事務用品費")
+        sheet = self.dir / "sheet.csv"
+        common = ("--from", "jdl", "--to", "freee", str(path), "--target-accounts", str(accounts),
+                  "--jdl-tax-method", "個別対応方式")
+        code, _, err = self.run_tool("sheet", *common, "--out", str(sheet))
+        self.assertEqual(0, code, err)
+        filled = self.fill(sheet, {"1111 現金": "現金", "8661 事務用品費": "事務用品費"})
+        out = self.dir / "freee.csv"
+        code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(out))
+        self.assertEqual(1, code, report + err)  # 共対・非対の軽減8% は freee での取込が未確認
+        self.assertFalse(out.exists())
+        partial = self.dir / "freee_part.csv"
+        code, report, err = self.run_tool("convert", *common, "--sheet", str(filled), "--out", str(partial), "--ready-only")
+        text = partial.read_text(encoding="utf-8")
+        for name in ("課対仕入10%", "非対仕入10%", "共対仕入10%", "課対仕入8%（軽）"):
+            self.assertIn(name, text)
+        self.assertNotIn("共対仕入8%", text)
+        self.assertNotIn("非対仕入8%", text)
 
     def test_jdl_to_freee_round(self) -> None:
         source = self.source(jdl_rows())

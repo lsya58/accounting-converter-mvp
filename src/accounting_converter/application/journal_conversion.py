@@ -180,7 +180,12 @@ def _check(request: ConversionRequest) -> None:
     if "jdl" in (request.source, request.target) and request.jdl_tax_method not in JDL_TAX_METHODS:
         raise JournalConversionError(
             "入力元か変換先が JDL のときは、JDL の会社の仕入税額控除の方式を選んでください"
-            f"（対応: {'、'.join(JDL_TAX_METHODS)}。個別対応方式は未対応）"
+            f"（対応: {'、'.join(JDL_TAX_METHODS)}）"
+        )
+    if request.target == "jdl" and request.jdl_tax_method not in jdi.ACCEPTED_TAX_METHODS:
+        raise JournalConversionError(
+            f"変換先が JDL のときは、控除方式「{request.jdl_tax_method}」の会社にはまだ書き出せません"
+            f"（対応: {'、'.join(jdi.ACCEPTED_TAX_METHODS)}）"
         )
 
 
