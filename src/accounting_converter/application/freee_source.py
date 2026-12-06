@@ -35,7 +35,9 @@ from accounting_converter.application.freee_tax_lines import (
     TaxLineStatus,
     classify_tax_lines,
 )
+from accounting_converter.application.freee_diagnosis import NO_JDL_COLUMN, information_class
 from accounting_converter.domain.journal import JournalEntry
+from accounting_converter.domain.source_information import source_fields
 from accounting_converter.domain.journal_rows import LINE_ROW_KEY, ROW_ORDER_KEY
 
 # 変換の確認シート・変換先の書き出し・この読み込みで扱うので、ここでは止めない理由
@@ -45,7 +47,12 @@ HANDLED_HERE = frozenset({
     "SYSTEM_EVIDENCE:FREEE_SOURCE_FORMAT_UNVERIFIED",
     "SYSTEM_IMPLEMENTATION:DIRECTION_NOT_PRODUCTION",
     "SYSTEM_EVIDENCE:FREEE_TAX_ACCOUNTING_METHOD_UNMAPPED",
+    # 決算書表示名が科目名と違う（現金 → 現金及び預金 など）: 確認シートに表示名を並べ、人が科目を確定する
+    # （Reo の判断 2026-12-06。変換は科目名で行い、表示名は参考）
+    "HUMAN:ACCOUNT_DISPLAY_NAME_DIFFERS",
 })
+REFERENCE_COLUMN = "管理番号"
+REFERENCE_BLOCKER = "FREEE_SOURCE:REFERENCE_NUMBER"
 # 消費税の行を本体に戻せた仕訳だけ、ここでは止めない理由
 HANDLED_BY_MERGE = frozenset({
     BLOCKER_JDL_UNVERIFIED,
@@ -79,6 +86,8 @@ REASON_TEXTS = {
     "HUMAN:COUNTERPARTY_POLICY": "取引先がある（変換先に移す方法が未決定）",
     "HUMAN:NON_RETAINED_INFORMATION": "変換先に列のない情報（品目・メモタグ など）がある",
     "HUMAN:TRANSITIONAL_CREDIT_PERIOD": "経過措置の割合が日付に合わない",
+    REFERENCE_BLOCKER: "管理番号がある（変換先に列がありません。「freee の管理番号を外して変換する」を選ぶと、"
+                       "外して変換し、外した番号を記録に残します）",
 }
 
 
@@ -117,11 +126,27 @@ def inclusive_lines_ready(entry: JournalEntry) -> bool:
     return all(line.tax_info.metadata.get("freee_tax_inclusion_raw") == "内税" for line in taxed)
 
 
+def _reference_value(entry: JournalEntry) -> str | None:
+    """「変換先に列のない情報」が管理番号だけなら、その値。ほかの列（品目・メモ など）もあれば None."""
+    values = [v for v in source_fields(entry) if information_class(v.field) == NO_JDL_COLUMN]
+    if not values or any(v.field != REFERENCE_COLUMN for v in values):
+        return None
+    return values[0].value
+
+
+def _unobserved_only_reference(entry: JournalEntry) -> bool:
+    return set(entry.metadata.get("freee_unobserved_values") or ()) == {REFERENCE_COLUMN}
+
+
 def _reason(code: str) -> str:
     return REASON_TEXTS.get(code, code)
 
 
-def load_freee_entries(path: Path) -> list[JournalEntry]:
+def load_freee_entries(
+    path: Path, *, drop_reference_numbers: bool = False, dropped: list[tuple[str, str]] | None = None,
+) -> list[JournalEntry]:
+    """drop_reference_numbers: 利用者が「管理番号を外して変換する」を選んだ（Reo の判断 2026-12-06）。
+    外した仕訳は dropped に (仕訳ID, 管理番号) で足す。管理番号のほかに止まる理由があれば外さない."""
     parsed = FreeeJournalCsvParser().parse_path(path)
     header = parsed.header
     if header is None or not parsed.file_readable or parsed.rejected_journals:
@@ -157,6 +182,16 @@ def load_freee_entries(path: Path) -> list[JournalEntry]:
         elif inclusive_lines_ready(entry):
             # 税金額の空欄（TAX_AMOUNT_ABSENT）は止めたまま。内税だけなので 内税/外税 の対応は決まる
             blockers.discard("SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED")
+        reference = _reference_value(entry)
+        if reference is not None and "HUMAN:NON_RETAINED_INFORMATION" in blockers:
+            # 管理番号だけが変換先に列のない情報（値は今回の実出力で観測。tests/evidence/freee_taxincl_source_t1）
+            blockers.discard("HUMAN:NON_RETAINED_INFORMATION")
+            if _unobserved_only_reference(entry):
+                blockers.discard("SYSTEM_EVIDENCE:FREEE_VALUE_UNOBSERVED")
+            if not drop_reference_numbers:
+                blockers.add(REFERENCE_BLOCKER)
+            elif not blockers and dropped is not None:
+                dropped.append((entry.id, reference))
         if blockers:
             stopped_journals += 1
             stopped.update(blockers)
