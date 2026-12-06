@@ -442,6 +442,7 @@ class JdlUiDriver:
             question = (
                 f"{number + 1}. {save.describe()}\n"
                 f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
+                "  JDL の画面ではキーを押さないでください（補助追加は Enter でそのまま登録されます）。答えはこの黒い窓で。\n"
                 "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
             )
             if not self._ask(number + 1, question, save=True):
