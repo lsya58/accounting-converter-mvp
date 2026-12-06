@@ -73,7 +73,12 @@ def driver_with(window, win32=None, confirm=None, done=None):
     driver.pause = lambda _seconds: None
     driver.self_check = lambda _window: ["stub"]  # type: ignore[method-assign]
     driver._window = lambda: window  # type: ignore[method-assign]
-    driver._do = (lambda _w, action: done.append(action)) if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
+    def fake_do(_window, action):
+        done.append(action)
+        if action.kind == "expect_dialog":  # 本物と同じく、開いた画面（ここでは今の前面）を入力の画面として覚える
+            driver._expected_front = driver.win32.foreground()
+
+    driver._do = fake_do if done is not None else (lambda *_: (_ for _ in ()).throw(AssertionError("操作してはいけない")))  # type: ignore[method-assign]
     return driver
 
 
