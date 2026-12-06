@@ -18,6 +18,7 @@ import time
 from typing import Callable
 
 from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company
+from accounting_converter.application.jdl_autoinput_environment import EnvironmentFingerprint
 
 _SEND_KEYS_SPECIAL = set("{}+^%~()")
 
@@ -57,10 +58,8 @@ class _Win32:
 
         HwndWrapper(hwnd).set_focus()
 
-    def ime_off_for_focus(self) -> bool:
-        """前面の窓のスレッドで入力中の欄の日本語入力を OFF にし、OFF になったかを読み直す。
-
-        JDL は名前の欄に移るたびに日本語入力を ON にする（2026-12-06 実機）。ON のまま送ると、文字が未確定のまま残る。"""
+    def focus(self) -> int:
+        """前面の窓のスレッドで、いま入力を受けている部品（hwndFocus）。分からなければ 0。"""
         wintypes = self._wintypes
 
         class GUITHREADINFO(self._ctypes.Structure):
@@ -70,18 +69,133 @@ class _Win32:
                 ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT),
             ]
 
-        foreground = self.foreground()
-        thread_id = self._user32.GetWindowThreadProcessId(wintypes.HWND(foreground), None)
+        thread_id = self._user32.GetWindowThreadProcessId(wintypes.HWND(self.foreground()), None)
         info = GUITHREADINFO(cbSize=self._ctypes.sizeof(GUITHREADINFO))
-        if not self._user32.GetGUIThreadInfo(thread_id, self._ctypes.byref(info)) or not info.hwndFocus:
+        if not self._user32.GetGUIThreadInfo(thread_id, self._ctypes.byref(info)):
+            return 0
+        return int(info.hwndFocus or 0)
+
+    def ime_off_for_focus(self) -> bool:
+        """入力中の欄の日本語入力を OFF にし、OFF になったかを読み直す。
+
+        JDL は名前の欄に移るたびに日本語入力を ON にする（2026-12-06 実機）。ON のまま送ると、文字が未確定のまま残る。"""
+        focus = self.focus()
+        if not focus:
             return False
         imm32 = self._ctypes.WinDLL("imm32")
-        ime_window = imm32.ImmGetDefaultIMEWnd(info.hwndFocus)
+        ime_window = imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus))
         if not ime_window:
             return True  # 日本語入力が付いていない欄
         WM_IME_CONTROL, IMC_GETOPENSTATUS, IMC_SETOPENSTATUS = 0x0283, 0x0005, 0x0006
-        self._user32.SendMessageW(wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_SETOPENSTATUS, 0)
-        return self._user32.SendMessageW(wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_GETOPENSTATUS, 0) == 0
+        self._user32.SendMessageW(self._wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_SETOPENSTATUS, 0)
+        return self._user32.SendMessageW(self._wintypes.HWND(ime_window), WM_IME_CONTROL, IMC_GETOPENSTATUS, 0) == 0
+
+    # --- 環境の指紋（読めないものは安全側の値にする） ---
+    def process_path(self, pid: int) -> str:
+        handle = self._kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return ""
+        try:
+            size = self._wintypes.DWORD(1024)
+            buffer = self._ctypes.create_unicode_buffer(size.value)
+            if not self._kernel32.QueryFullProcessImageNameW(handle, 0, buffer, self._ctypes.byref(size)):
+                return ""
+            return buffer.value
+        finally:
+            self._kernel32.CloseHandle(handle)
+
+    def file_version(self, path: str) -> tuple[str, str]:
+        """(製品名, ファイルバージョン)。読めなければ空。"""
+        version = self._ctypes.WinDLL("version")
+        size = version.GetFileVersionInfoSizeW(path, None)
+        if not size:
+            return "", ""
+        data = self._ctypes.create_string_buffer(size)
+        if not version.GetFileVersionInfoW(path, 0, size, data):
+            return "", ""
+        pointer, length = self._ctypes.c_void_p(), self._wintypes.UINT()
+        product = ""
+        if version.VerQueryValueW(data, "\\VarFileInfo\\Translation", self._ctypes.byref(pointer), self._ctypes.byref(length)) and length.value >= 4:
+            lang = self._ctypes.cast(pointer, self._ctypes.POINTER(self._wintypes.WORD * 2)).contents
+            sub = f"\\StringFileInfo\\{lang[0]:04x}{lang[1]:04x}\\ProductName"
+            if version.VerQueryValueW(data, sub, self._ctypes.byref(pointer), self._ctypes.byref(length)) and length.value:
+                product = self._ctypes.wstring_at(pointer, length.value).rstrip("\x00")
+
+        class VS_FIXEDFILEINFO(self._ctypes.Structure):
+            _fields_ = [(name, self._wintypes.DWORD) for name in (
+                "sig", "struc", "ms", "ls", "pms", "pls", "mask", "flags", "os", "type", "subtype", "dms", "dls")]
+
+        if not version.VerQueryValueW(data, "\\", self._ctypes.byref(pointer), self._ctypes.byref(length)):
+            return product, ""
+        info = self._ctypes.cast(pointer, self._ctypes.POINTER(VS_FIXEDFILEINFO)).contents
+        return product, f"{info.ms >> 16}.{info.ms & 0xFFFF}.{info.ls >> 16}.{info.ls & 0xFFFF}"
+
+    def is_32bit_process(self, pid: int) -> bool:
+        handle = self._kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return False
+        try:
+            wow = self._wintypes.BOOL()
+            return bool(self._kernel32.IsWow64Process(handle, self._ctypes.byref(wow)) and wow.value)
+        finally:
+            self._kernel32.CloseHandle(handle)
+
+    def _integrity(self, process_handle) -> int | None:
+        advapi = self._ctypes.WinDLL("advapi32")
+        token = self._wintypes.HANDLE()
+        if not advapi.OpenProcessToken(process_handle, 0x0008, self._ctypes.byref(token)):  # TOKEN_QUERY
+            return None
+        try:
+            needed = self._wintypes.DWORD()
+            advapi.GetTokenInformation(token, 25, None, 0, self._ctypes.byref(needed))  # TokenIntegrityLevel
+            buffer = self._ctypes.create_string_buffer(needed.value)
+            if not advapi.GetTokenInformation(token, 25, buffer, needed, self._ctypes.byref(needed)):
+                return None
+            sid = self._ctypes.cast(buffer, self._ctypes.POINTER(self._ctypes.c_void_p))[0]
+            count = advapi.GetSidSubAuthorityCount
+            count.restype = self._ctypes.POINTER(self._ctypes.c_ubyte)
+            last = advapi.GetSidSubAuthority
+            last.restype = self._ctypes.POINTER(self._wintypes.DWORD)
+            return int(last(self._ctypes.c_void_p(sid), count(self._ctypes.c_void_p(sid))[0] - 1)[0])
+        finally:
+            self._kernel32.CloseHandle(token)
+
+    def runs_with_higher_privilege(self, pid: int) -> bool:
+        """JDL のプロセスが自分より高い整合性レベルか。読めなければ「高い」とみなす（止まる側）。"""
+        own = self._integrity(self._kernel32.GetCurrentProcess())
+        handle = self._kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return True
+        try:
+            other = self._integrity(handle)
+        finally:
+            self._kernel32.CloseHandle(handle)
+        return own is None or other is None or other > own
+
+    def windows_version(self) -> str:
+        import platform
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as key:
+                ubr = winreg.QueryValueEx(key, "UBR")[0]
+        except OSError:
+            ubr = 0
+        return f"{platform.version()}.{ubr}"
+
+    def dpi(self, hwnd: int) -> int:
+        try:
+            return int(self._user32.GetDpiForWindow(self._wintypes.HWND(hwnd)))
+        except AttributeError:
+            return 0
+
+    def ime_and_layout(self, hwnd: int) -> tuple[str, str]:
+        thread_id = self._user32.GetWindowThreadProcessId(self._wintypes.HWND(hwnd), None)
+        layout = self._user32.GetKeyboardLayout(thread_id) or 0
+        imm32 = self._ctypes.WinDLL("imm32")
+        buffer = self._ctypes.create_unicode_buffer(256)
+        imm32.ImmGetDescriptionW(self._ctypes.c_void_p(layout), buffer, 256)
+        return buffer.value, f"{int(layout) & 0xFFFFFFFF:08x}"
 
     def root_owner(self, hwnd: int) -> int:
         return int(self._user32.GetAncestor(self._wintypes.HWND(hwnd), self.GA_ROOTOWNER) or 0)
@@ -189,6 +303,12 @@ class JdlUiDriver:
             raise RuntimeError(reason)
         window.set_focus()
         self.pause(0.3)
+        # 入力前の自己点検（保存しない操作だけ）。1つでも違えば何もしないで止める
+        self.self_check(window)
+        window.set_focus()
+        self.pause(0.3)
+        expected_focus = self.win32.focus()
+        focus_may_move = False
         for number, action in enumerate(plan.actions, start=1):
             # 確認を待つあいだは端末が前面になる。いま前面の JDL の窓（main かそのダイアログ）を覚えておき、確認のあとに戻す
             reason = foreground_problem(self.win32, main_handle, main_pid)
@@ -203,10 +323,103 @@ class JdlUiDriver:
             # 打つ直前に、開いている会社と前面の窓をもう一度確かめる（確認を待つあいだに変わることがある）
             reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
             reason = reason or foreground_problem(self.win32, main_handle, main_pid)
+            # 割り込みの検知: 入力を受けている部品が、前の手のあとと同じか（同じ画面の中でクリックされた場合を止める）
+            if not reason and not focus_may_move and self.win32.focus() != expected_focus:
+                reason = "入力中の欄が、前の手のあとから変わっています（画面に触れませんでしたか）。何もしないで止めます。"
             if reason:
                 raise RuntimeError(f"{number} 手目の前: {reason}")
             self._do(window, action)
+            # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
+            focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
+            expected_focus = self.win32.focus()
         return len(plan.actions)
+
+    def fingerprint(self) -> EnvironmentFingerprint:
+        """この PC と JDL の環境の指紋。読めない値は、一覧に合わない（＝手順書になる）側に倒れる。"""
+        window = self._window()
+        pid = window.process_id()
+        product, file_version = self.win32.file_version(self.win32.process_path(pid))
+        ime_name, layout = self.win32.ime_and_layout(window.handle)
+        return EnvironmentFingerprint(
+            jdl_product=product,
+            jdl_file_version=file_version,
+            jdl_is_32bit=self.win32.is_32bit_process(pid),
+            jdl_runs_with_higher_privilege=self.win32.runs_with_higher_privilege(pid),
+            windows_version=self.win32.windows_version(),
+            dpi=self.win32.dpi(window.handle),
+            ime_name=ime_name,
+            keyboard_layout=layout,
+        )
+
+    def _owned_dialogs(self, title: str):
+        from pywinauto import Desktop
+
+        return [
+            candidate
+            for candidate in Desktop(backend="win32").windows(title_re=f".*{title}.*", visible_only=True)
+            if self.win32.root_owner(candidate.handle) == self._main_handle
+        ]
+
+    def _wait(self, condition, seconds: float = 5) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if condition():
+                return True
+            self.pause(0.2)
+        return False
+
+    def self_check(self, window) -> list[str]:
+        """入力前の自己点検（保存しない操作だけ）。違えば RuntimeError。確かめた項目の一覧を返す。
+
+        docs/development/jdl_account_autoinput_environment_guard.md の 3。"""
+        from pywinauto import Desktop
+
+        passed: list[str] = []
+        spec = Desktop(backend="uia").window(handle=window.handle)
+        for auto_id in ("10003", "10004", "10005", "10006", "10007"):
+            found = [item for item in spec.descendants(control_type="Button") if item.element_info.automation_id == auto_id]
+            if len(found) != 1:
+                raise RuntimeError(f"自己点検: 「科目設定・残高入力」の画面のボタン {auto_id} が {len(found)} 個です。画面の作りが確かめた版と違うため止めます。")
+        passed.append("科目設定・残高入力のボタン")
+        # 検索の画面: 名前付きの確定・キャンセルを確かめ、名前付きのキャンセルで閉じる
+        self._do(window, UiAction("press_button", "10007", "自己点検"))
+        if not self._wait(lambda: len(self._owned_dialogs("勘定科目選択")) == 1):
+            raise RuntimeError("自己点検: 検索の画面が出ません。止めます。")
+        dialog = Desktop(backend="uia").window(handle=self._owned_dialogs("勘定科目選択")[0].handle)
+        items = [(item.window_text(), item.rectangle()) for item in dialog.descendants()]
+        for prefix in ("確定", "キャンセル"):
+            if isinstance(pick_dialog_button(items, prefix, dialog.rectangle()), str):
+                raise RuntimeError(f"自己点検: 検索の画面に「{prefix}」のボタンが1つだけありません。止めます。")
+        cancel_rect = pick_dialog_button(items, "キャンセル", dialog.rectangle())
+        [item for item in dialog.descendants() if item.rectangle() == cancel_rect][0].click_input()
+        if not self._wait(lambda: not self._owned_dialogs("勘定科目選択")):
+            raise RuntimeError("自己点検: 検索の画面が閉じません。画面の「キャンセル」を押してから、もう一度始めてください。")
+        passed.append("検索の画面")
+        # 科目追加の画面: 部品とボタン2つ、日本語入力の OFF を確かめ、科目コードの欄から ESC 1回で閉じる（保存しない）
+        self._do(window, UiAction("press_button", "10006", "自己点検"))
+        if not self._wait(lambda: len(self._owned_dialogs("科目追加")) == 1):
+            raise RuntimeError("自己点検: 科目追加の画面が出ません。止めます。")
+        add = Desktop(backend="uia").window(handle=self._owned_dialogs("科目追加")[0].handle)
+        items = [(item.window_text(), item.rectangle()) for item in add.descendants()]
+        problem = None
+        if not any(text == "KamokuAddInputCtrl" for text, _ in items):
+            problem = "科目追加の画面の部品が確かめた版と違います"
+        elif isinstance(pick_dialog_button(items, "確定", add.rectangle()), str):
+            problem = "科目追加の画面の確定ボタンを決められません"
+        elif not self.win32.ime_off_for_focus():
+            problem = "日本語入力を OFF にできません"
+        from pywinauto.keyboard import send_keys
+
+        reason = foreground_problem(self.win32, self._main_handle, window.process_id())
+        if reason:
+            raise RuntimeError(f"自己点検: {reason}（科目追加の画面が開いたままなら、その画面の「キャンセル」を押してください）")
+        send_keys("{ESC}")
+        if not self._wait(lambda: not self._owned_dialogs("科目追加")):
+            raise RuntimeError("自己点検: 科目追加の画面が ESC で閉じません（版が違う可能性）。画面の「キャンセル」を押して閉じてください。止めます。")
+        if problem:
+            raise RuntimeError(f"自己点検: {problem}。止めます。")
+        passed.append("科目追加の画面（保存せずに閉じた）")
+        return passed
 
     def _do(self, window, action: UiAction) -> None:
         from pywinauto.keyboard import send_keys

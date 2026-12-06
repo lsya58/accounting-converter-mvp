@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -113,6 +114,36 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
 
+def _environment_ok(driver, company: str) -> bool:
+    """確かめた環境の一覧と比べる。合わなければ、エビデンス用の会社（試し）でだけ続ける。"""
+    from accounting_converter.application import jdl_autoinput_environment as env
+
+    fingerprint = driver.fingerprint()
+    blocking = fingerprint.blocking_problems()
+    if blocking:
+        for problem in blocking:
+            print(f"自動入力を使えません: {problem}", file=sys.stderr)
+        return False
+    verified, skipped = env.load_verified((Path(env.__file__).with_name("jdl_autoinput_verified_environments.json")).read_text(encoding="utf-8"))
+    for note in skipped:
+        print(f"確かめた環境の一覧の読み飛ばし: {note}", file=sys.stderr)
+    matched, differences = env.match_environment(fingerprint, verified)
+    print("この PC の環境: " + json.dumps(fingerprint.key(), ensure_ascii=False))
+    if matched:
+        print(f"確かめた環境の一覧に合いました（{matched.verified_on}、会社 {matched.company_code} で照合 PASS）。")
+        return True
+    print("この PC の環境は、まだ確かめた環境の一覧にありません:", file=sys.stderr)
+    for difference in differences:
+        print(f"  - {difference}", file=sys.stderr)
+    from accounting_converter.application.jdl_account_autoinput import EVIDENCE_COMPANY_CODES
+
+    if company in EVIDENCE_COMPANY_CODES:
+        print("エビデンス用の会社なので、確かめるための試しとして続けます。照合 PASS したら、一覧に足す候補を表示します。")
+        return True
+    print("顧問先の会社では、手順書で登録してください（guide）。", file=sys.stderr)
+    return False
+
+
 def _autoinput(args, accounts, subs, before) -> int:
     import json
 
@@ -140,6 +171,14 @@ def _autoinput(args, accounts, subs, before) -> int:
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     from accounting_converter.infrastructure.jdl_ui_driver import JdlUiDriver
 
+    driver_for_check = JdlUiDriver()
+    if not _environment_ok(driver_for_check, args.company):
+        log[run_key].update(status="stopped: environment")
+        log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        return 1
+    print("これから JDL に入力します。終わるまで、マウスとキーボードに触らないでください（確認の Enter だけ押してください）。")
+    print("入力中は、ほかの人もこの会社の科目設定を触らないでください。")
+
     def ask(prompt: str) -> bool:
         return input(f"{prompt}\n  Enter で実行、q で止める: ").strip().lower() != "q"
 
@@ -153,6 +192,7 @@ def _autoinput(args, accounts, subs, before) -> int:
     log[run_key].update(done=done, status="finished" if done == len(plan.actions) else "stopped by person")
     log_path.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{done}/{len(plan.actions)} 手を実行しました。「科目印刷」で追加後の PDF を保存し、verify で照合してください。")
+    print("（入力前の自己点検では何も保存していません。照合で「予定にない変化」が出たら、退避から戻してください。）")
     if done != len(plan.actions):
         print(RECOVERY_STEPS)
         return 1
