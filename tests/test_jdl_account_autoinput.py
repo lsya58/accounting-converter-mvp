@@ -323,6 +323,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             win32.ime_alphanumeric_for_focus = lambda: None  # type: ignore[attr-defined]
             reads = list(states)
             win32.ime_composes_for_focus = lambda reads=reads: reads.pop(0)  # type: ignore[attr-defined]
+            win32.ime_open_for_focus = win32.ime_composes_for_focus  # type: ignore[attr-defined]  # 名前（全角）は ON/OFF で判断
             driver = JdlUiDriver(win32=win32)
             driver.pause = lambda _s: None
             sent: list = []
@@ -408,11 +409,31 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertIsNone(make(1, 0x19, focus=0).ime_composes_for_focus())  # 入力位置が分からない → 止める側
         self.assertFalse(make(1, 0x19, ime_window=0).ime_composes_for_focus())  # 日本語入力のない欄
 
+    def test_on_alphanumeric_allows_only_half_width_text(self) -> None:
+        """ON・英数で打ってよいのは半角の数字・英字だけ。全角を含む名前は OFF のときだけ（全体レビュー 2026-12-06）。"""
+        for text, should_type in (("8621", True), ("4", True), ("テスト自動入力０５", False), ("自動０５", False), ("テスト自動補助04", False)):
+            win32 = FakeWin32()
+            win32.ime_off_for_focus = lambda: True  # type: ignore[attr-defined]
+            win32.ime_alphanumeric_for_focus = lambda: None  # type: ignore[attr-defined]
+            win32.ime_composes_for_focus = lambda: False  # type: ignore[attr-defined]  # ON・英数
+            win32.ime_open_for_focus = lambda: True  # type: ignore[attr-defined]
+            driver = JdlUiDriver(win32=win32)
+            driver.pause = lambda _s: None
+            sent: list = []
+            if should_type:
+                driver._type_text(text, lambda t, **_kw: sent.append(t))
+                self.assertEqual([text], sent)
+            else:
+                with self.assertRaisesRegex(RuntimeError, "日本語入力"):
+                    driver._type_text(text, lambda t, **_kw: sent.append(t))
+                self.assertEqual([], sent, text)
+
     def test_typing_passes_when_ime_stays_off(self) -> None:
         win32 = FakeWin32()
         win32.ime_off_for_focus = lambda: True  # type: ignore[attr-defined]
         win32.ime_alphanumeric_for_focus = lambda: None  # type: ignore[attr-defined]
         win32.ime_composes_for_focus = lambda: False  # type: ignore[attr-defined]
+        win32.ime_open_for_focus = lambda: False  # type: ignore[attr-defined]
         driver = JdlUiDriver(win32=win32)
         driver.pause = lambda _s: None
         sent: list = []

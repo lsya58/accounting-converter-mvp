@@ -709,11 +709,18 @@ class JdlUiDriver:
         self.pause(0.3)
         # 2026-12-06 5件テスト2回目と実験: 検索のコード欄は JDL が ON に戻すが、変換モードは半角英数で、数字は未確定にならない。
         # 「ON かどうか」ではなく「打った文字が変換の途中になりうるか」（ON かつ日本語の変換モード）で判断する
-        if self.win32.ime_composes_for_focus() is not False:
-            raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた日本語の変換に戻りました（文字が未確定のまま残るおそれ）。何もしないで止めます。")
+        # ON・英数でも打ってよいのは、半角の数字・英字だけのとき（実験で確かめたのは検索のコード欄の数字だけ。全体レビュー）。
+        # 全角を含む文字（名前）は、日本語入力が OFF のときだけ打つ
+        def unsafe() -> bool:
+            if text.isascii():
+                return self.win32.ime_composes_for_focus() is not False
+            return self.win32.ime_open_for_focus() is not False
+
+        if unsafe():
+            raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた ON に戻りました（文字が未確定のまま残るおそれ）。何もしないで止めます。")
         send_keys(escape_send_keys(text), with_spaces=True, pause=0.02)
         self.pause(0.3)
-        if self.win32.ime_composes_for_focus() is not False:
+        if unsafe():
             raise RuntimeError(
                 f"「{text}」を打ったあと、日本語入力が ON になっています（変換の途中の文字が残り、確定で捨てられるおそれ）。"
                 "確定・実行は押さずに止めます。"
