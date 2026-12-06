@@ -157,7 +157,7 @@ class AccountingConverterMainWindow(QMainWindow):
         super().__init__()
         self.controller = controller or AccountingConverterController()
         self.profile_ids: list[str] = []
-        self.setWindowTitle("会計データ変換")
+        self.setWindowTitle("仕訳コンバーター")
         self.resize(1280, 800)
         self.setMinimumSize(1024, 700)
         self.home_task = ui.BackgroundTask(self)

@@ -180,6 +180,8 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertTrue(d.choices_table.isVisible())
         self.assertIn("AI は使いません", d.choices_note.text())
         labels = [d.choices_table.item(i, 0).text() for i in range(d.choices_table.rowCount())]
+        for position, (combo, _keep) in enumerate(d.choice_widgets):  # プルダウンが上下の行に重ならない
+            self.assertGreaterEqual(d.choices_table.rowHeight(position), combo.sizeHint().height())
         self.assertIn("7311 消耗品費", labels)
         self.assertTrue(all(combo.currentData() == "" for combo, _keep in d.choice_widgets))  # 自動では選ばない
         taxes = [d.choices_table.item(i, 2).text() for i in range(d.choices_table.rowCount())]
@@ -479,6 +481,36 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.click(d.sheet_button)
         kept = [row for row in csv.reader(io.StringIO(second.read_text(encoding="utf-8-sig"))) if row[0] == "7312 会議費"]
         self.assertEqual("はい", kept[0][12])
+
+    def test_steps_have_one_numbering_and_names_are_suggested(self) -> None:
+        d = self.dialog
+        texts = [b.text() for b in (d.check_button, d.decide_button, d.convert_choices_button, d.partial_button,
+                                    d.sheet_button, d.convert_button)]
+        self.assertEqual(1, sum(t.startswith("①") for t in texts))
+        self.assertEqual(1, sum(t.startswith("②") for t in texts))
+        self.assertFalse(any(t.startswith("③") for t in texts))
+        for button in (d.decide_button, d.convert_choices_button, d.sheet_button, d.convert_button):
+            self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())  # 文字が切れない
+        self.select(d.target_combo, "jdl")
+        self.opens = [self.source]
+        self.click(d.source_button)
+        self.assertEqual(self.dir, d.start_folder())  # 元のファイルのフォルダから開く
+        self.assertEqual("jdl_JDL取込用.csv", d.suggested_name("JDL 取込用CSVを保存", ".csv"))
+        self.assertEqual("jdl_JDL取込用_変換できる分.csv",
+                         d.suggested_name("JDL 取込用CSV（変換できる分だけ）を保存", ".csv"))
+        self.assertEqual("jdl_科目対応シート.csv", d.suggested_name("科目対応の確認シートを保存", ".csv"))
+
+    def test_check_message_never_says_zero_if_decided(self) -> None:
+        from accounting_converter.application import conversion_check as cc
+
+        def result(total, ready_if, ready_now, decide):
+            return cc.CheckResult("JDL", total, ready_if, ready_now, 3, 1, tuple(f"科目{i}" for i in range(decide)), ())
+
+        self.assertNotIn("0件を変換", jd.check_message(result(3, 0, 0, 2)))
+        self.assertIn("今のままでは変換できる仕訳がありません", jd.check_message(result(3, 0, 0, 2)))
+        self.assertIn("科目の対応を決めると3件", jd.check_message(result(3, 3, 1, 2)))
+        self.assertIn("今のままで変換できるのは1件", jd.check_message(result(3, 3, 1, 2)))
+        self.assertIn("3件を変換できる見込み", jd.check_message(result(3, 3, 3, 0)))
 
     def test_unreadable_source_shows_error(self) -> None:
         d = self.dialog

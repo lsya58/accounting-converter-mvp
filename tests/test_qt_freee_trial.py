@@ -113,7 +113,7 @@ class FreeeTrialPageTest(unittest.TestCase):
             self.assertIn("正式対応", text)
             self.assertIn("試験対応・診断のみ", text)
             self.assertIn("試験対応・診断のみ", window.freee_trial_card.accessibleName())
-            self.assertIn("正式READYではありません", window.freee_trial_note.text())
+            self.assertIn("正式に変換できる仕訳ではありません", window.freee_trial_note.text())
 
     def test_trial_diagnosis_shows_counts_ready_zero_and_output_disabled_without_touching_anything(self):
         for name, header, rows, label in (
@@ -130,7 +130,7 @@ class FreeeTrialPageTest(unittest.TestCase):
                 dialog = self._run_trial(window, source)
                 cards = {k: c.value.text() for k, c in dialog.metric_cards.items()}
                 self.assertEqual(cards, {"CSV形式": label, "読み取った仕訳": "6仕訳", "正常に解析できた仕訳": "6仕訳",
-                                         "未対応の仕訳": "0仕訳", "JDL向け正式READY": "0"})
+                                         "未対応の仕訳": "0仕訳", "正式に変換できる仕訳": "0"})
                 self.assertFalse(dialog.output_button.isEnabled())
                 self.assertEqual(dialog.mode_banner.mode, "view")
                 self.assertEqual(set(dialog.tables), {"reasons", "tax", "retention", "journals"})
@@ -139,7 +139,7 @@ class FreeeTrialPageTest(unittest.TestCase):
                                  ["1", "2", "3", "4", "5", "6"])               # file order first
                 retention = dialog.tables["retention"]
                 self.assertEqual(retention.item(0, 0).text(), fv.RETENTION_LABELS[fv.RetentionStatus.RETAINED])
-                self.assertIn("正式READYではありません", dialog.note.text())
+                self.assertIn("正式に変換できる仕訳ではありません", dialog.note.text())
                 self.assertEqual(window.freee_trial_message.level, "info")
                 # read-only: no file written or changed, the main flow / company selection untouched
                 self.assertEqual(listing(Path(directory)), before_files)
@@ -149,7 +149,7 @@ class FreeeTrialPageTest(unittest.TestCase):
                 QApplication.processEvents()
                 self._click(dialog.copy_button)
                 copied = QApplication.clipboard().text()
-                self.assertIn("JDL向け正式READY: 0", copied)
+                self.assertIn("正式に変換できる仕訳: 0", copied)
                 self.assertNotIn("合成", copied)
 
     def test_unknown_header_is_rejected_in_the_dialog(self):
@@ -159,7 +159,7 @@ class FreeeTrialPageTest(unittest.TestCase):
             source.write_bytes("取引No,取引日,借方勘定科目\n1,2026/04/01,現金\n".encode("cp932"))
             dialog = self._run_trial(window, source)
             self.assertFalse(dialog.view.readable)
-            self.assertEqual(dialog.metric_cards["JDL向け正式READY"].value.text(), "0")
+            self.assertEqual(dialog.metric_cards["正式に変換できる仕訳"].value.text(), "0")
             self.assertEqual(dialog.tables, {})
             self.assertFalse(dialog.output_button.isEnabled())
             self.assertEqual(dialog.headline.level, "error")
