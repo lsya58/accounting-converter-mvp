@@ -47,7 +47,17 @@ OBSERVED_ROUNDINGS = ("切捨て",)
 # 税込経理の会社は税入力方法が空欄・消費税0、簡易課税の会社は売上の課区が売一種〜売六種でないとファイル全体を
 # 拒否する（0003・0004・0008 の実機、tests/evidence/jdl_taxincl_multigroup・jdl_taxincl_simplified）。
 JDL_COMPANIES = ("税抜経理・原則課税", "税込経理・原則課税", "簡易課税（税抜・税込とも）")
-WRITABLE_COMPANIES = ("税抜経理・原則課税",)
+TAX_EXCLUSIVE = "税抜経理・原則課税"
+TAX_INCLUSIVE = "税込経理・原則課税"
+WRITABLE_COMPANIES = (TAX_EXCLUSIVE, TAX_INCLUSIVE)
+# 税込経理・原則課税の会社: 課区・税区はそのまま、税入力方法は空欄、消費税は 0 で書く。JDL は会社の端数（切捨て）で
+# 税額を計算し直す（tests/evidence/jdl_taxincl_recompute_t1: 0003 の消費税集計表で 4 行とも切捨て）。元の税額が
+# その計算と同じ行だけ通すので、税額は変わらない。0003 で取込・再Exportを確かめた区分だけ（jdl_taxincl_multigroup）。
+_TAX_INCLUSIVE_OBSERVED = (
+    ct.OUT_OF_SCOPE,
+    ct.purchase("10"), ct.purchase("8", True), ct.sales("10"), ct.sales("8", True),
+    ct.CanonicalTax(ct.Direction.PURCHASE, ct.Taxability.NON_TAXABLE),
+)
 
 
 def description_problem(text: str) -> str | None:
@@ -134,6 +144,7 @@ def _side(
     accounts: Mapping[AccountKey, TargetAccountChoice],
     blockers: list[str],
     probe: bool = False,
+    company: str = TAX_EXCLUSIVE,
 ) -> list[str]:
     """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
     if line is None:
@@ -172,6 +183,12 @@ def _side(
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
     scope, category, method = entry.name.split("｜")
+    inclusive = company == TAX_INCLUSIVE
+    if inclusive:
+        if entry.tax not in _TAX_INCLUSIVE_OBSERVED:
+            blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED:{tax.category}")
+            return empty
+        method = ""  # 税込経理の会社は税入力方法 空欄・消費税 0 だけを受け付ける（0003）
     tax_text = "0"
     if entry.tax.taxed:
         tax_amount = _integer(tax.tax_amount)
@@ -185,7 +202,7 @@ def _side(
         if tax_amount != expected:
             blockers.append(f"HUMAN:JDL_TAX_WOULD_CHANGE:{tax_amount}→{expected}")
             return empty
-        tax_text = str(tax_amount)
+        tax_text = "0" if inclusive else str(tax_amount)
     elif tax.tax_amount not in (None, Decimal("0")):
         blockers.append("SYSTEM_EVIDENCE:TAX_AMOUNT_ON_UNTAXED_LINE")
         return empty
@@ -200,12 +217,17 @@ def plan_entries(
     tax_method: str,
     rounding: str,
     probe: bool = False,
+    company: str = TAX_EXCLUSIVE,
 ) -> list[JdlEntryPlan]:
     """`tax_method` / `rounding`: JDL の会社の仕入税額控除の方式と端数処理（利用者が確かめた値）。
     `probe` は互換のために受け取るだけ（2026-12-06 の実機確認で、補助を含め検証用の制限は外した）."""
     if tax_method not in ACCEPTED_TAX_METHODS:
         raise JdlJournalImportError(
             f"JDL の会社の仕入税額控除の方式「{tax_method}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_TAX_METHODS)}）"
+        )
+    if company not in WRITABLE_COMPANIES:
+        raise JdlJournalImportError(
+            f"JDL の「{company}」の会社への書き出しには、まだ対応していません（対応: {'、'.join(WRITABLE_COMPANIES)}）"
         )
     if rounding not in OBSERVED_ROUNDINGS:
         raise JdlJournalImportError(
@@ -228,8 +250,8 @@ def plan_entries(
             problem = description_problem(row.description)
             if problem:
                 plan.blockers.append(problem)
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe)
-            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company)
             if len(rows) == 1:
                 flag = "1111"
             else:

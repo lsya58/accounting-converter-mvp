@@ -475,7 +475,7 @@ class JdlCompanyKindTest(FreeeToJdlCase):
         code, out, err = self.run_tool("sheet", *base, "--out", str(sheet))
         self.assertEqual(0, code, out + err)
         filled = self.fill(sheet, FREEE_TO_JDL)
-        for company in ("税込経理・原則課税", "簡易課税（税抜・税込とも）", None):
+        for company in ("簡易課税（税抜・税込とも）", None):
             with self.subTest(company=company):
                 out_path = self.dir / "jdl.csv"
                 extra = ("--jdl-company", company) if company else ()
@@ -483,3 +483,60 @@ class JdlCompanyKindTest(FreeeToJdlCase):
                 self.assertNotEqual(0, code)
                 self.assertFalse(out_path.exists())
                 self.assertIn("まだ対応していません" if company else "経理方式・課税方式", report + err)
+
+
+TAXINCL_EVIDENCE = Path(__file__).parent / "evidence" / "jdl_taxincl_recompute_t1"
+
+
+def _tir(no, debit, credit, base, tax, name, rate, memo, sales):
+    total = str(int(base) + int(tax))
+    if sales:
+        rows = [{**side("借方", debit, total, memo=memo), **side("貸方", credit, base, name, rate, "500", memo)},
+                tax_row("貸方", tax, name, rate=rate)]
+    else:
+        rows = [{**side("借方", debit, base, name, rate, "610", memo), **side("貸方", credit, total, memo=memo)},
+                tax_row("借方", tax, name, rate=rate)]
+    return journal(no, f"88000002{no}", day="2026-11-23", rows=rows)
+
+
+class JdlTaxInclusiveCompanyTest(FreeeToJdlCase):
+    """税込経理・原則課税の会社（0003）: 税入力方法 空欄・消費税 0 で書き、JDL が切捨てで計算し直す額と元の税額が
+    同じ行だけ通す（tests/evidence/jdl_taxincl_recompute_t1）."""
+
+    def plans(self, *journals):
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        from accounting_converter.domain import canonical_tax as ct
+        entries = load_freee_entries(self.source(*journals))
+        accounts = {("合成仕入", None): FreeeAccount("8661 事務用品費", None),
+                    ("合成売上", None): FreeeAccount("6121 売上高", None),
+                    ("合成現金", None): FreeeAccount("1111 現金", None)}
+        return jdi.plan_entries(entries, ct.FREEE, accounts, tax_method="一括比例配分", rounding="切捨て",
+                                company=jdi.TAX_INCLUSIVE)
+
+    def test_output_is_the_file_imported_into_0003(self):
+        from accounting_converter.adapters.output.jdl import journal_import as jdi
+        plans = self.plans(
+            _tir("41", "合成仕入", "合成現金", "1000", "99", "課対仕入10%", "10", "TIR-01 仕入10% 1099（切捨99/四捨五入100）", False),
+            _tir("42", "合成仕入", "合成現金", "1013", "80", "課対仕入8%（軽）", "8", "TIR-02 仕入軽減8% 1093（切捨80/四捨五入81）", False),
+            _tir("43", "合成現金", "合成売上", "1009", "100", "課税売上10%", "10", "TIR-03 売上10% 1109（切捨100/四捨五入101）", True),
+            _tir("44", "合成現金", "合成売上", "1013", "80", "課税売上8%（軽）", "8", "TIR-04 売上軽減8% 1093（切捨80/四捨五入81）", True),
+        )
+        self.assertEqual([[]] * 4, [p.blockers for p in plans])
+        sent = (TAXINCL_EVIDENCE / "taxincl_recompute_0003_cp932.csv").read_bytes()
+        self.assertEqual(sent, jdi.render(plans).encode("cp932"))
+
+    def test_tax_jdl_would_recompute_differently_stops(self):
+        plans = self.plans(_tir("45", "合成仕入", "合成現金", "999", "100", "課対仕入10%", "10", "合成", False))
+        self.assertIn("HUMAN:JDL_TAX_WOULD_CHANGE:100→99", plans[0].blockers)
+
+    def test_unobserved_category_stops(self):
+        plans = self.plans(_transitional("課対仕入（控80）10%", "1020", "80"))
+        self.assertTrue(any(b.startswith("SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED") for b in plans[0].blockers))
+
+    def test_reexport_matches(self):
+        code, report, err = self.run_tool(
+            "check-jdl", "--sent", str(TAXINCL_EVIDENCE / "taxincl_recompute_0003_cp932.csv"),
+            "--reexport", str(TAXINCL_EVIDENCE / "reexport_20261123.csv"))
+        self.assertEqual(0, code, report + err)
+        self.assertIn("一致", report)

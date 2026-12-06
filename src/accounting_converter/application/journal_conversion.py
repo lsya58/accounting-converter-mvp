@@ -226,7 +226,7 @@ def check_jdl_company(request: ConversionRequest) -> None:
         raise JournalConversionError(
             f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
             f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）。この会社には JDL がファイル全体を拒否する書き方になるため、"
-            "最初から止めています。MF の仕訳なら、移行の画面（MF→JDL）は税込経理・簡易課税の会社にも書き出せます"
+            "最初から止めています。MF の仕訳なら、移行の画面（MF→JDL）は簡易課税の会社にも書き出せます"
         )
 
 
@@ -388,7 +388,7 @@ def convert(
     elif request.target == "jdl":
         plans = jdi.plan_entries(
             entries, vendor, mapping, tax_method=request.jdl_tax_method or "", rounding=request.jdl_rounding or "",
-            probe=request.probe,
+            probe=request.probe, company=request.jdl_company or jdi.TAX_EXCLUSIVE,
         )
         render = jdi.render
     elif request.target == "yayoi":

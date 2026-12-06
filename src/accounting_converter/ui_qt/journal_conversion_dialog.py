@@ -145,8 +145,8 @@ class JournalConversionDialog(QDialog):
         self.jdl_company_combo = WheelSafeComboBox()
         self.jdl_company_combo.setAccessibleName("JDL の会社の経理方式・課税方式")
         self.jdl_company_combo.setToolTip(
-            "JDL の会社の設定で確かめてください。いまは「税抜経理・原則課税」の会社にだけ書き出せます"
-            "（ほかの会社には JDL がファイル全体を拒否する書き方になるため、最初から止めます）")
+            "JDL の会社の設定で確かめてください。いまは原則課税の会社（税抜経理・税込経理）に書き出せます"
+            "（簡易課税の会社には JDL がファイル全体を拒否する書き方になるため、最初から止めます）")
         self.jdl_company_combo.addItem(CHOOSE, None)
         for company in jc.JDL_COMPANIES:
             self.jdl_company_combo.addItem(company, company)
