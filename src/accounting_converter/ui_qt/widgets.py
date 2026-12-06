@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QWheelEvent
-from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QFrame, QLabel, QPushButton, QVBoxLayout
 
 from .drop_policy import evaluate_csv_drop
 
@@ -14,6 +14,32 @@ class WheelSafeComboBox(QComboBox):
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         event.ignore()
+
+
+class WheelGuard(QObject):
+    """アプリ全体で、プルダウン・数値・日付の欄がホイールで勝手に変わらないようにする（2026-12-06 Windows で発生）.
+
+    クリックして選んでいる欄（フォーカスあり）だけはホイールで変えられる。それ以外のホイールはページのスクロールに回す。"""
+
+    GUARDED = (QComboBox, QAbstractSpinBox)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if not isinstance(watched, self.GUARDED):
+            return False
+        if event.type() == QEvent.Type.Polish and watched.focusPolicy() == Qt.FocusPolicy.WheelFocus:
+            watched.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # ホイールでフォーカスを取らない
+        elif event.type() == QEvent.Type.Wheel and not watched.hasFocus():
+            parent = watched.parentWidget()
+            if parent is not None:
+                QApplication.sendEvent(parent, event)  # ページ（スクロールの枠）に回す
+            return True
+        return False
+
+
+def install_wheel_guard(app: QApplication) -> WheelGuard:
+    guard = WheelGuard(app)
+    app.installEventFilter(guard)
+    return guard
 
 
 class CsvDropZone(QFrame):
