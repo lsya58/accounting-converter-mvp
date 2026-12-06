@@ -169,6 +169,31 @@ class _Win32:
             return False
         return self._user32.SendMessageW(self._wintypes.HWND(ime_window), 0x0283, 0x0005, 0) != 0
 
+    def ime_composes_for_focus(self) -> bool | None:
+        """入力中の欄で、打った文字が変換の途中（未確定）になりうるか。
+
+        日本語入力が OFF なら False。ON でも変換モードに「日本語（NATIVE）」がなければ（半角英数）False。
+        2026-12-06 実験: JDL は検索のコード欄だけ、OFF にしても約 0.05 秒で ON に戻すが、変換モードは半角英数（0x10）のまま。
+        名前の欄（正式名称・略名称）は、ON のとき変換モード 0x19（ひらがな）。欄がなければ None（分からない＝止める側）。"""
+        focus = self.focus()
+        if not focus:
+            return None
+        ime_window = self._imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus))
+        if not ime_window:
+            return False
+        send = self._user32.SendMessageW
+        if send(self._wintypes.HWND(ime_window), 0x0283, 0x0005, 0) == 0:  # IMC_GETOPENSTATUS
+            return False
+        conversion = send(self._wintypes.HWND(ime_window), 0x0283, 0x0001, 0)  # IMC_GETCONVERSIONMODE
+        return bool(conversion & 0x0001)  # IME_CMODE_NATIVE
+
+    def ime_alphanumeric_for_focus(self) -> None:
+        """入力中の欄の変換モードを半角英数（0）にする（OFF に加えた二重の守り。JDL は名前の欄でこれを戻さなかった）。"""
+        focus = self.focus()
+        ime_window = self._imm32.ImmGetDefaultIMEWnd(self._wintypes.HWND(focus)) if focus else None
+        if ime_window:
+            self._user32.SendMessageW(self._wintypes.HWND(ime_window), 0x0283, 0x0002, 0)  # IMC_SETCONVERSIONMODE
+
     # --- 環境の指紋（読めないものは安全側の値にする） ---
     def process_path(self, pid: int) -> str:
         handle = self._kernel32.OpenProcess(0x1000, False, pid)
@@ -667,7 +692,7 @@ class JdlUiDriver:
         直前に前面の窓と入力位置を確かめている。
         2026-12-06 G2 の5回目: 略名称の最後の1文字が変換の途中のまま残り、確定で捨てられて親の略名称のまま保存された
         （JDL は欄に移ると少し遅れて日本語入力を ON にする）。欄に移ってから少し待って OFF にし、OFF のままかを
-        読み直してから打つ。打ったあとも OFF のままか確かめ、ON になっていれば確定の前に止める。"""
+        読み直してから打つ。打ったあとも、変換の途中になりうる状態（ON かつ日本語の変換モード）なら確定の前に止める。"""
         # 2026-12-06 G2 の6回目: 検索のコード欄で、待ったあとの1回目の OFF が効かず止まった（5回目は待たずに通っていた）。
         # 読み直して OFF になるまで、少し間をおいて数回試す（OFF を読み直せたときだけ進む）。だめなら理由を書き分けて止める
         self.pause(0.3)
@@ -680,12 +705,22 @@ class JdlUiDriver:
             raise RuntimeError(
                 f"入力欄の日本語入力を OFF にできません（{why}。文字が未確定のまま残るおそれ）。{self._where()}何もしないで止めます。"
             )
+        self.win32.ime_alphanumeric_for_focus()
         self.pause(0.3)
-        if self.win32.ime_open_for_focus() is not False:
-            raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた ON になりました（文字が未確定のまま残るおそれ）。何もしないで止めます。")
+        # 2026-12-06 5件テスト2回目と実験: 検索のコード欄は JDL が ON に戻すが、変換モードは半角英数で、数字は未確定にならない。
+        # 「ON かどうか」ではなく「打った文字が変換の途中になりうるか」（ON かつ日本語の変換モード）で判断する
+        # ON・英数でも打ってよいのは、半角の数字・英字だけのとき（実験で確かめたのは検索のコード欄の数字だけ。全体レビュー）。
+        # 全角を含む文字（名前）は、日本語入力が OFF のときだけ打つ
+        def unsafe() -> bool:
+            if text.isascii():
+                return self.win32.ime_composes_for_focus() is not False
+            return self.win32.ime_open_for_focus() is not False
+
+        if unsafe():
+            raise RuntimeError("入力欄の日本語入力が、OFF にしたあとまた ON に戻りました（文字が未確定のまま残るおそれ）。何もしないで止めます。")
         send_keys(escape_send_keys(text), with_spaces=True, pause=0.02)
         self.pause(0.3)
-        if self.win32.ime_open_for_focus() is not False:
+        if unsafe():
             raise RuntimeError(
                 f"「{text}」を打ったあと、日本語入力が ON になっています（変換の途中の文字が残り、確定で捨てられるおそれ）。"
                 "確定・実行は押さずに止めます。"
