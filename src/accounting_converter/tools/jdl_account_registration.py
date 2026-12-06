@@ -253,6 +253,7 @@ def _autoinput_with_window(args, plan, log, log_path, run_key, started) -> int:
             bring_terminal=False,
         )
         outcome["driver"] = driver
+        window.jdl_root = lambda: getattr(driver, "_main_handle", 0)  # JDL 本体の画面だけを避ける
         done = driver.run(plan, step=args.step, evidence_only=True, on_started=started)
         outcome["done"] = done
         if done == len(plan.actions):
