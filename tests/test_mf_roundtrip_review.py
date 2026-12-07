@@ -369,6 +369,12 @@ class PilotTest(_Case):
         self.assertFalse(self.env.pilot_file.exists())
         self.assertEqual(controller.jdl_roundtrip_review(COMPANY, self.env.source, candidate, None,
                                                          period_end=FY2026).reasons, ("PILOT_NOT_ENABLED",))
+        # 税設定の確認前（context なし・使えない状態）でも「会社設定を読み込めません」とは言わない
+        from dataclasses import replace as dc_replace
+
+        before = dc_replace(self.env.companies.resolve(COMPANY), context=None)
+        with mock.patch.object(controller.company_store, "resolve", return_value=before):
+            self.assertEqual(controller.jdl_roundtrip_route(COMPANY), (False, "JDL_TAX_CONTEXT_NOT_CONFIRMED"))
 
     def test_a_yayoi_company_is_never_a_moneyforward_pilot(self):
         from tests.test_jdl_roundtrip_review import Env as YayoiEnv

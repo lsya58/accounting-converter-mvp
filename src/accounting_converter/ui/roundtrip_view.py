@@ -52,8 +52,8 @@ REASON_TEXT = {
     "ROUTE_NOT_MONEYFORWARD": "Money Forwardの仕訳帳CSV（19列）の会社ではありません。",
     "PILOT_NOT_ENABLED": "Money Forward の会社の照合は、いまは使えません（試験中の機能です）。"
                          "JDLに取り込んだ仕訳の件数と、貸借の合計が合っているかで確かめてください。",
-    "JDL_TAX_CONTEXT_NOT_CONFIRMED": "JDL税設定をまだ確認していないため、照合は使えません。"
-                                     "先に「設定」の「JDL税設定を確認・変更」で確認してください。",
+    "JDL_TAX_CONTEXT_NOT_CONFIRMED": "JDL税設定をまだ確認していません。"
+                                     "「設定」でJDL税設定を確認すると、照合を使えるかどうかが分かります。",
     "PILOT_FILE_INVALID": "パイロットの有効化設定を読み取れないため、照合は使えません。",
     "PILOT_COMPANY_NOT_LISTED": "この会社はMoney Forward照合のパイロット対象ではありません。",
     "PILOT_SETTING_CHANGED": "パイロットを有効にした後で会社設定（対応・JDL設定など）が変わっているため、照合できません。",
