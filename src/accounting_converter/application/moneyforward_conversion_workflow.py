@@ -127,6 +127,25 @@ TAX_SIDE_SUBACCOUNT_REASON = (
     "まだ確かめていないため止めています。"
     "「① 要確認」で補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
 )
+_ROW_LIMIT_ASSUMED_WHEN_UNSET = 16
+ROW_LIMIT_UNSET_REASON = (
+    "16行を超える仕訳があります。JDLの会社設定の「振替伝票入力行数」（16行／64行）を確かめて、"
+    "「設定」の「振替伝票入力行数」に入力してください。"
+)
+
+
+def _physical_row_count(entry) -> int:
+    """JDL に出したときの1伝票の行数（出力前の検査と同じ数え方）."""
+    from accounting_converter.adapters.output.jdl import scoped_evidence
+    from accounting_converter.domain.journal_rows import journal_physical_rows
+
+    rows = journal_physical_rows(entry)
+    return (
+        scoped_evidence.counted_rows(rows, _ROW_LIMIT_ASSUMED_WHEN_UNSET)
+        if rows is not None else len(entry.lines)
+    )
+
+
 _TAX_SIDE_SUBACCOUNT_NEXT = (
     "「① 要確認」で補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
 )
@@ -277,6 +296,12 @@ class MoneyForwardConversionWorkflow:
             company_setting_validated=company_setting_validated,
         )
         reasons.extend(route_reasons)
+        if context.voucher_row_limit is None and any(
+            _physical_row_count(entry) > _ROW_LIMIT_ASSUMED_WHEN_UNSET for entry in mapped_entries
+        ):
+            # 行数が未入力でも、16行以下の仕訳だけなら確かめずに変換できる。16行を超える仕訳があるときだけ、
+            # JDL の会社設定の行数を確かめるまで止める（全体レビュー 2026-12-07: 16行の会社にそのまま出さない）
+            reasons.append(ROW_LIMIT_UNSET_REASON)
         loss_results = ValidationPipeline((MoneyForwardToJdlLossRule(),)).validate(entries)
         reasons.extend(self._loss_reason(item.field) for item in loss_results)
         reasons = list(dict.fromkeys(reasons))

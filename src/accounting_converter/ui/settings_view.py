@@ -345,8 +345,8 @@ def _conditions(f: SettingsFacts) -> SettingSection:
     if limit is None and f.source_kind == MONEYFORWARD:
         # MF→JDL は行数を入れなくても変換できる（行数を見るのは入力したときだけ）。
         # 「未確認」と出すと、要らない確認をしてもらうことになっていた（パイロット下見 2026-12-07）
-        limit_value, limit_state = "入力しなくても変換できます", NOT_APPLICABLE
-        limit_note = "Money Forward の変換では使いません。入力した場合は、その行数を超える仕訳を止めます。"
+        limit_value, limit_state = "16行以下の仕訳だけなら入力しなくても変換できます", NOT_APPLICABLE
+        limit_note = "16行を超える仕訳があるときは、変換の前に入力をお願いします（そのときは画面に出ます）。"
     elif not f.context_loaded:
         limit_value, limit_state = "未確認（JDL税設定の確認後に設定）", UNCONFIRMED
         limit_note = "JDLの会社設定「振替伝票入力行数」（16行／64行）を確認して入力します。"
