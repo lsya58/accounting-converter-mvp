@@ -205,6 +205,19 @@ KNOWN_JDL_MESSAGES = {
 }
 
 
+def first_account_parent(plan: AutoInputPlan) -> str | None:
+    """予定の最初の「科目追加」の親科目コード（自己点検で、この行を選んでから科目追加を試す）。科目がなければ None。"""
+    code = None
+    for action in plan.actions:
+        if action.kind == "type_text" and code is None and action.note.startswith("コード欄"):
+            code = action.value
+        if action.kind == "press_button" and action.value == BUTTON_ACCOUNT_ADD:
+            return code
+        if action.kind == "press_button" and action.value == BUTTON_SEARCH:
+            code = None
+    return None
+
+
 def known_jdl_message(texts: Sequence[str]) -> str | None:
     """画面に出ている文字から、知っている JDL の知らせを見分ける。なければ None。"""
     for text in texts:
