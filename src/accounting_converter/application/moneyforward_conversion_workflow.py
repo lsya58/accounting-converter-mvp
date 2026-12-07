@@ -500,7 +500,7 @@ class MoneyForwardConversionWorkflow:
                         in proportional_match.mismatch_fields
                     ):
                         reasons.append(
-                            "JDL科目一覧の変更により、現在の補助科目設定に対応する実機確認がありません。"
+                            "JDLの科目一覧が変わったため、いまの補助科目の設定では、まだ確かめていない形になっています。補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
                         )
                     else:
                         reasons.append(

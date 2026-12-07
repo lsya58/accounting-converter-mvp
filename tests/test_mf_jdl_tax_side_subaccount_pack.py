@@ -51,6 +51,84 @@ def route_output() -> tuple[bytes, bytes]:
     return result.source.read_bytes(), result.output.read_bytes()
 
 
+def _context_with_subaccounts():
+    from accounting_converter.adapters.output.jdl import (
+        JdlAccountIdentity, JdlContextConfirmationState, JdlContextProvenance, JdlInputTaxCreditMethod,
+        JdlTargetContextBuilder, JdlTaxationMethod,
+    )
+    from accounting_converter.adapters.output.jdl.models import JdlSubaccountIdentity
+    from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
+    from accounting_converter.profiles.known_formats import jdl_ibex_cashbook_official_journal_import_schema_definition
+
+    subs = tuple(
+        JdlSubaccountIdentity(ACCOUNTS[parent], name, code, code, name, True, parent, name)
+        for parent, code, name in TARGET_SUBACCOUNTS.values()
+    )
+    built = JdlTargetContextBuilder().build(
+        target_format_identity=jdl_ibex_cashbook_official_journal_import_schema_definition().identity,
+        product="JDL IBEX 出納帳", version="35.5",
+        account_master=tuple(JdlAccountIdentity(n, c, n, n) for c, n in ACCOUNTS.items()),
+        subaccounts=subs, departments=(), tax_processing_mode=JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED,
+        department_processing_enabled=False, standard_taxation_confirmed=True,
+        individual_credit_method_confirmed=False, confirmation_state=JdlContextConfirmationState.CONFIRMED,
+        provenance=JdlContextProvenance.USER_CONFIRMED_RUNTIME_SNAPSHOT, no_fuzzy_matching=True,
+        no_automatic_replacement=True, taxation_method=JdlTaxationMethod.STANDARD,
+        input_tax_credit_method=JdlInputTaxCreditMethod.PROPORTIONAL,
+    )
+    assert built.context is not None
+    return built.context
+
+
+# 元の科目 → (JDL の親科目コード, 補助コード, 補助名)。補助のない仕訳に、人が確認した既定の補助を付ける
+TARGET_SUBACCOUNTS = {
+    "消耗品費": ("8621", "0001", "テスト補助01"),
+    "売掛金": ("1551", "0004", "テスト売掛補助04"),
+    "売上高": ("6121", "0001", "テスト売上補助01"),
+    "買掛金": ("3141", "0003", "テスト買掛補助03"),
+}
+
+
+def route_output_with_subaccounts(rows=ROWS) -> tuple[tuple[str, ...], bytes | None]:
+    """補助を人が確認した状態で、MF→JDL の経路そのものに出させる（止まった理由, 出力）."""
+    import dataclasses
+
+    from accounting_converter.application.moneyforward_conversion_workflow import MoneyForwardConversionWorkflow
+    from accounting_converter.domain.mapping import (
+        DEFAULT_SUBACCOUNT_SOURCE_VALUE, MappingKey, MappingStatus, MappingType, MappingValue, SubaccountPolicy,
+    )
+
+    folder = Path(tempfile.mkdtemp())
+    with mock.patch.object(sample, "SAMPLE_JDL_ACCOUNTS", ACCOUNTS), mock.patch.object(sample, "SAMPLE_ROWS", rows), \
+            mock.patch.object(sample, "MERGE_INTO", "消耗品費"), \
+            mock.patch.object(sample, "sample_context", _context_with_subaccounts):
+        session = sample.start_sample(folder)
+    analysis = session.analysis
+    selections = {i.source_value: i.exact_candidate or "消耗品費" for i in analysis.account_items}
+    profile = session.service.save_confirmed_profile(
+        company_display_name="架空", analysis=analysis, selections=selections,
+        explicitly_confirmed=set(selections),
+        explicitly_confirmed_tax={i.source_value for i in analysis.tax_items if i.human_confirmable},
+    )
+    subs = dict(profile.subaccount_context_mappings)
+    used = {row[2] for row in rows} | {row[9] for row in rows}
+    for source, (_parent, code, name) in TARGET_SUBACCOUNTS.items():
+        if source in used:
+            subs[MappingKey(MappingType.SUBACCOUNT, DEFAULT_SUBACCOUNT_SOURCE_VALUE, source)] = MappingValue(
+                DEFAULT_SUBACCOUNT_SOURCE_VALUE, name, MappingStatus.USER_CONFIRMED, parent_account=source,
+                metadata={"target_code": code, "output_code": code, "output_name": name,
+                          "subaccount_policy": SubaccountPolicy.DEFAULT_TARGET_SUBACCOUNT.value})
+    profile = dataclasses.replace(profile, subaccount_context_mappings=subs)
+    output = folder / "o.csv"
+    workflow = MoneyForwardConversionWorkflow()
+    prepared = workflow.prepare(input_path=session.source, output_path=output, profile=profile,
+                                context=session.context, company_setting_validated=True)
+    reasons = tuple(prepared.summary.blocking_reasons)
+    if reasons:
+        return reasons, None
+    workflow.execute(prepared)
+    return (), output.read_bytes()
+
+
 def with_subaccounts(output: bytes) -> bytes:
     text = output.decode("cp932")
     newline = "\r\n" if "\r\n" in text else "\n"
@@ -108,12 +186,33 @@ class TaxSideSubaccountPackTest(unittest.TestCase):
         self.assertEqual(["0001", "テスト補助01", "仕　入", "10%", "内税"], both[6:11])
         self.assertEqual(["3141", "買掛金", "買掛金", "0003", "テスト買掛補助03", "", "", ""], both[13:21])
 
-    def test_current_route_still_stops_tax_side_subaccounts(self) -> None:
-        # 往復が一致して製品化の PR で許すまでは、税のある側の補助は止まる（このパックは経路を変えない）
+    def test_route_now_writes_the_pack_exactly(self) -> None:
+        # 往復が一致したので（EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001）、補助を確認済みにすれば
+        # 経路そのものがパックと同じバイト列を書く（補助の列を足しただけの形が本物の出力になる）
+        reasons, output = route_output_with_subaccounts()
+        self.assertEqual((), reasons)
+        self.assertEqual(IMPORT.read_bytes(), output)
+
+    def test_allowed_scope_is_only_the_matched_tax_and_side(self) -> None:
+        from accounting_converter.adapters.output.jdl.tax_semantics import JdlTaxSemantic
         from accounting_converter.application import moneyforward_tax_excluded_evidence as evidence
 
-        self.assertNotIn("8621-0001", repr(getattr(evidence, "TAX_SIDE_SUBACCOUNT_VERIFIED", ())))
+        self.assertEqual(evidence.TAX_SIDE_SUBACCOUNT_VERIFIED, frozenset({
+            ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),
+            ("CREDIT", JdlTaxSemantic.SALES_10_EXTERNAL.value),
+        }))
+        self.assertEqual(evidence.TAX_SIDE_SUBACCOUNT_EVIDENCE_ID,
+                         "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001")
 
+    def test_out_of_scope_tax_side_subaccounts_still_stop(self) -> None:
+        # 非課税仕入に補助（往復していない課区）は今までどおり止まる
+        rows = (sample._row("1", "2027/02/01", "消耗品費", "非課税仕入", "現金", "対象外", 3300, "架空 非課税"),)
+        reasons, output = route_output_with_subaccounts(rows)
+        self.assertIsNone(output)
+        self.assertTrue(any("補助科目" in reason for reason in reasons), reasons)
+        for reason in reasons:
+            for word in ("税区分確認が必要", "実機", "Evidence"):
+                self.assertNotIn(word, reason)
 
 if __name__ == "__main__":
     unittest.main()
