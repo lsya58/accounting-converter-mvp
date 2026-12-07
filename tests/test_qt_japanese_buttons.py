@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import unittest
 
+from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
+
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from accounting_converter.ui_qt.app import install_japanese_buttons

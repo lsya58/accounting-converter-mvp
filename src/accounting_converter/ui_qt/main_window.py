@@ -1450,12 +1450,6 @@ class AccountingConverterMainWindow(QMainWindow):
         text = self.company_combo.currentText() if company else ""
         return company, text, source
 
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        if not getattr(self, "_fitted_to_screen", False):
-            self._fitted_to_screen = True
-            fit_window_to_screen(self)
-
     def closeEvent(self, event) -> None:
         if hasattr(self, "roundtrip_card"):
             self.roundtrip_card.release()           # its check is dropped, never blocks; joined below
@@ -2905,16 +2899,13 @@ class CompanyMappingUpdateDialog(QDialog):
         ):
             pending = sum(check.isChecked() for _, _, check in self.controls)
             pending += sum(check.isChecked() for _, check in self.description_controls.values())
-            answer = ui.ask_with_labels(
+            answer = QMessageBox.question(   # ボタンは日本語訳（app.install_japanese_buttons）で「変更を破棄」「キャンセル」
                 self,
                 "未保存の確認があります",
                 (f"確認した{pending}件をまだ保存していません。"
                  if pending else "未保存の選択変更があります。")
                 + "保存せずに閉じますか？",
-                (
-                    (QMessageBox.StandardButton.Discard, "保存せずに閉じる"),
-                    (QMessageBox.StandardButton.Cancel, "画面に戻る"),
-                ),
+                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
             if answer != QMessageBox.StandardButton.Discard:
