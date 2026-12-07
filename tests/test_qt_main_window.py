@@ -243,6 +243,7 @@ class MainWindowTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             env, window = self._window(directory)
             self.assertTrue(window.home_page.monthly_button.isVisible())
+            self.assertIn(mw.report_company_name(window.controller, COMPANY), window.home_page.monthly_button.text())
             source = env.run.source
             with mock.patch.object(mw.QFileDialog, "getOpenFileName", return_value=(str(source), "")) as picker:
                 self._click(window.home_page.monthly_button)

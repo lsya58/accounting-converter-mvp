@@ -736,7 +736,7 @@ class AccountingConverterMainWindow(QMainWindow):
         company_id = self.controller.state.selected_company_setting_id
         if not company_id:
             QMessageBox.information(
-                self, "今月分を取り込む",
+                self, "今月分のファイルを選ぶ",
                 "先に、画面上の「会社」で顧問先を選んでください。初めての顧問先は「会社を追加」から登録します。")
             return
         settings = app_settings()
@@ -768,9 +768,9 @@ class AccountingConverterMainWindow(QMainWindow):
         self.show_page(hv.NAV_REVIEW if pending else hv.NAV_OUTPUT)
         if pending:
             QMessageBox.information(
-                self, "今月分を取り込む",
+                self, "今月分のファイルを選ぶ",
                 f"今月新しく出た科目などの確認が {pending}件あります。「① 要確認」で確認してから、"
-                "「② 出力・照合」に進んでください（先月までに決めた対応はそのまま使います）。")
+                "「② JDLに取り込むファイルを作る」を押してください（先月までに決めた対応はそのまま使います）。")
         else:
             self.output_message.show_message(
                 "info",
@@ -1608,6 +1608,11 @@ class AccountingConverterMainWindow(QMainWindow):
             ),
             None,
         )
+        # 毎月の取込ボタンに顧問先名を出す（別の顧問先を選んだまま押す取り違えに気付けるように）
+        self.home_page.monthly_button.setText(
+            f"{selected_company.display_name} の今月分のファイルを選ぶ…" if selected_company is not None
+            else "今月分のファイルを選ぶ（先に顧問先を選んでください）…")
+        self.home_page.monthly_button.setAccessibleName(self.home_page.monthly_button.text())
         self.subtitle.setText(
             "JDLの仕訳データを別のJDL会社用CSVへ安全に移行します"
             if selected_company is not None and selected_company.source_label == "JDL"
