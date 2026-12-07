@@ -12,6 +12,7 @@
 - [よくある質問](product/よくある質問.md)
 - [パイロット導入ガイド](product/パイロット導入ガイド.md)
 - [はじめての取込 かんたん手順（MF→JDL・紙1枚）](product/はじめての取込_かんたん手順.md)
+- [パイロット記録シート（当日の記録・5分の質問・同意）](product/パイロット記録シート.md)
 - [パイロット1号で最初の取込までできるか（準備・事前の質問・記録）](operator/pilot_office_readiness.md)
 - [パイロット1号の前に: 画面の使いやすさと配布の方法](operator/pilot_ux_and_distribution_review.md)
 - [サポートと障害対応](product/サポートと障害対応.md)
