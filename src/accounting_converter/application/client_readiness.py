@@ -76,5 +76,5 @@ def check(source: str | None, inclusive: bool | None, simplified: bool | None, c
         return Readiness(True, f"使えます（{name} → JDL、JDL の会社は {label}）", tuple(details))
     return Readiness(False, f"いまはまだ使えません（{name} → JDL、JDL の会社は {label}）",
                      (reason or "この組み合わせは、まだ書き出しを確かめていません。",
-                      "どうすれば使えるか: この組み合わせの顧問先があれば開発側にご相談ください。"
-                      "エビデンス用の会社で確かめてから使えるようにします。"))
+                      "どうすれば使えるか: この組み合わせの顧問先があれば、お問い合わせ窓口にご相談ください。"
+                      "テスト用の会社で確かめてから使えるようにします。"))
