@@ -19,6 +19,7 @@ class HomePage(QWidget):
     sample_requested = Signal()
     sample_mf_jdl_requested = Signal()
     readiness_requested = Signal()
+    monthly_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -33,6 +34,18 @@ class HomePage(QWidget):
         layout.addWidget(self.mode_banner)
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
+
+        # 毎月の取込: いつもの顧問先で今月のファイルを選ぶだけ。先月までの対応をそのまま使い、② の手前まで進める
+        monthly_row = QHBoxLayout()
+        self.monthly_button = ui.make_button(
+            "今月分のファイルを選ぶ…", "primary",
+            description="上で選んでいる顧問先の、今月の仕訳ファイルを選びます。先月までに決めた科目の対応をそのまま使い、"
+                        "保存先も自動で決めて「② JDLに取り込むファイルを作る」の手前まで進めます。"
+                        "新しく出た科目があれば「① 要確認」に出します（自動では決めません）")
+        self.monthly_button.clicked.connect(lambda _checked=False: self.monthly_requested.emit())
+        monthly_row.addWidget(self.monthly_button)
+        monthly_row.addStretch(1)
+        layout.addLayout(monthly_row)
 
         # はじめての方へ: 架空のサンプルで「読み込み → 科目の対応 → 変換」を最後まで試せる（自分のデータは使わない）
         self.first_run_card = ui.DetailCard("はじめての方へ")
