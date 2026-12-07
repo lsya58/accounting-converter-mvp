@@ -96,13 +96,10 @@ class TaxSideSubaccountReasonTests(unittest.TestCase):
             context=session.context, company_setting_validated=True,
         ).summary
 
-    def test_tax_side_subaccount_stops_with_true_reason(self) -> None:
-        reasons = self._prepare(with_subaccount=True).blocking_reasons
-        self.assertEqual(len(reasons), 1)
-        self.assertIn("JDLの消耗品費には補助科目があります", reasons[0])
-        self.assertIn("補助科目のない科目に合わせる", reasons[0])
-        for word in ("税区分確認が必要", "実機", "Evidence", "経路"):
-            self.assertNotIn(word, reasons[0])
+    def test_purchase10_with_a_confirmed_subaccount_now_converts(self) -> None:
+        # 0002 の往復（EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001）で、借方 課税仕入10% の補助は許した。
+        # 往復していない課区（非課税など）が止まることは tests/test_mf_jdl_tax_side_subaccount_pack.py で確かめる
+        self.assertEqual((), tuple(self._prepare(with_subaccount=True).blocking_reasons))
 
     def test_blank_subaccount_on_parent_with_subaccounts_asks_to_choose(self) -> None:
         reasons = self._prepare(with_subaccount=False).blocking_reasons

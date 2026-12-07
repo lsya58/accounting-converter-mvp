@@ -897,16 +897,21 @@ class JdlOutputPreflight:
         elif evidence is JdlEvidenceProfile.TAX_INCLUDED_1111:
             self._validate_tax(debit, credit, entry, included=True, errors=errors)
         elif evidence is JdlEvidenceProfile.MF_TAX_EXCLUDED_PROPORTIONAL_1111:
+            # 税のある側（借方 仕　入/10%/内税）の補助: EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001。
+            # 補助は確認済みの master にあるものだけ（_validate_tax が見る）
             self._validate_tax(
                 debit, credit, entry, included=False, errors=errors,
+                allow_tax_side_subaccount=True,
                 allow_opposite_subaccount=True,
                 expected_credit_method="PROPORTIONAL",
             )
             self._validate_optional_subaccount(debit, entry, errors)
             self._validate_optional_subaccount(credit, entry, errors)
         elif evidence is JdlEvidenceProfile.MF_SALES10_EXCLUDED_PROPORTIONAL_1111:
+            # 税のある側（貸方 売　上/10%/外税）の補助: EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001
             self._validate_tax(
                 debit, credit, entry, included=False, errors=errors,
+                allow_tax_side_subaccount=True,
                 tax_side=Side.CREDIT,
                 expected_scope=TAX_SCOPE_SALES_EXCLUDED,
                 allow_opposite_subaccount=True,

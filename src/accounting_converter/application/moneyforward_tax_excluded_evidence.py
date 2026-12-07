@@ -46,6 +46,13 @@ NONPUR_1311_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONPUR-8571-1311-SUB0002-001"
 NONSALE_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONSALE-1311-SUB0002-9111-001"
 SALES10_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-1111-6121-ROUNDTRIP-001"
 SALES10_9251_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-9251-ROUNDTRIP-001"
+# 税のある側に補助がある 1対1 の仕訳（0002 往復 2026-12-07、Reo の例外決定で1回だけ）。一致した課区×側だけを許す。
+# どの科目に書けるかは LINE_CAPABILITIES のまま（補助コードは問わない）。軽減8%・非課税・ほかの側は広げない。
+TAX_SIDE_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001"
+TAX_SIDE_SUBACCOUNT_VERIFIED = frozenset({
+    ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),   # 仕　入 / 10% / 内税
+    ("CREDIT", JdlTaxSemantic.SALES_10_EXTERNAL.value),     # 売　上 / 10% / 外税
+})
 SALES10_ROUNDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-ROUNDING-6121-ROUNDTRIP-001"
 # 0877: JDL kept an explicit floor tax (364458 -> 33132, half-up would be 33133)
 # on 6121. Only this account is verified for floor/half-up-divergent amounts.
@@ -637,13 +644,17 @@ def compose_capabilities(
             gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
         elif tax == JdlTaxSemantic.SALES_10_EXTERNAL.value and not _tax_rounding_is_unambiguous(line.amount):
             support.append(SALES10_ROUNDING_EVIDENCE_ID)
-    if shape == (1, 1) and any(
-        subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
-        for _line, _tax, subaccount in taxed
-    ):
-        # 1D1C の税抜 profile は「税のない側」の補助だけ実機確認済み（P05 など）。
-        # 税のある側の補助は出力前の検査でも止まるので、ここで同じ理由を返す。
+    tax_side_subaccounts = [
+        (line.side.value, tax)
+        for line, tax, subaccount in taxed
+        if subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
+    ] if shape == (1, 1) else []
+    if any(item not in TAX_SIDE_SUBACCOUNT_VERIFIED for item in tax_side_subaccounts):
+        # 税のある側の補助は、往復が一致した課区×側（TAX_SIDE_SUBACCOUNT_VERIFIED）だけ。
+        # ほかは出力前の検査でも止まるので、ここで同じ理由を返す。
         gaps.append("TAX_SIDE_SUBACCOUNT_UNVERIFIED")
+    elif tax_side_subaccounts:
+        support.append(TAX_SIDE_SUBACCOUNT_EVIDENCE_ID)
     generic_compound = shape in VERIFIED_COMPOUND_SHAPES
     gaps.extend(
         gap for gap in shape_tax_combination_gaps(
