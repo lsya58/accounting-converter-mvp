@@ -35,6 +35,11 @@ class ClientReadinessTest(unittest.TestCase):
         self.assertIsNone(unknown.usable)
         self.assertIn("会社設定", unknown.details[0])
         self.assertIsNotNone(cr.check("mf", True, True, None).usable)  # 簡易課税には控除方式を聞かない
+        # 課税方式も控除方式も未選択なら、両方を「まだ選んでいない」に並べる（下見で控除方式が抜けていた）
+        both = cr.check("mf", False, None, None).headline
+        self.assertIn("課税方式", both)
+        self.assertIn("控除方式", both)
+        self.assertNotIn("全額控除", cr.CREDIT_METHODS)  # 「JDL税設定」の画面と同じ選択肢
 
 
 if __name__ == "__main__":

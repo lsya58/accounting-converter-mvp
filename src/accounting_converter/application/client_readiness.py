@@ -26,7 +26,7 @@ START_SCREEN = {
     "jdl": "「データ取込」の「freee・MF・JDL 向けに変換する…」",
 }
 UNKNOWN = "分からない"
-CREDIT_METHODS = ("一括比例配分", "全額控除", "個別対応")
+CREDIT_METHODS = ("一括比例配分", "個別対応")  # 「JDL税設定」の画面と同じ
 
 
 @dataclass(frozen=True)
@@ -53,13 +53,13 @@ def check(source: str | None, inclusive: bool | None, simplified: bool | None, c
     """選んだ内容で、いまのアプリで JDL に取り込むファイルを作れるか."""
     missing = [name for name, value in (("顧問先の会計ソフト", source), ("経理方式", inclusive), ("課税方式", simplified))
                if value is None]
-    if simplified is False and credit is None:
-        missing.append("控除方式")
+    if simplified is not True and credit is None:
+        missing.append("控除方式" if simplified is False else "控除方式（原則課税のとき）")
     if missing:
         return Readiness(None, "まだ選んでいない項目があります: " + "、".join(missing))
     if simplified is False and credit == UNKNOWN:
         return Readiness(None, "控除方式が分かるまで答えられません",
-                         ("JDL のその会社の「会社設定」で、仕入税額控除の方式（一括比例配分・全額控除・個別対応方式）を確かめてください。",))
+                         ("JDL のその会社の「会社設定」で、仕入税額控除の方式（一括比例配分方式か個別対応方式か）を確かめてください。",))
     label = setting_label(bool(inclusive), bool(simplified), credit)
     route = table.mf_route if source == "mf" else table.conversion_route
     verdict, reason = route(_setting(label))

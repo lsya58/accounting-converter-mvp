@@ -30,7 +30,8 @@ class ClientReadinessDialog(QDialog):
         self.source = self._combo([(label, key) for key, label in cr.SOURCES.items()])
         self.accounting = self._combo([("税抜経理", False), ("税込経理", True)])
         self.taxation = self._combo([("原則課税", False), ("簡易課税", True)])
-        self.credit = self._combo([("一括比例配分方式", "一括比例配分"), ("全額控除", "全額控除"),
+        # 「JDL税設定」の画面と同じ2つ（全額控除は JDL の会社設定の項目として確かめていない。U2）
+        self.credit = self._combo([("一括比例配分方式", "一括比例配分"),
                                    ("個別対応方式", "個別対応"), (cr.UNKNOWN, cr.UNKNOWN)])
         self.credit_label = QLabel("控除方式（仕入税額控除）")
         for row, (label, combo) in enumerate((
