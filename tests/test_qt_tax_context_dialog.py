@@ -63,6 +63,21 @@ class _Controller:
         return self.context
 
 
+def pick(combo, value) -> None:
+    index = combo.findData(value)
+    assert index >= 0, value
+    combo.setCurrentIndex(index)
+
+
+def fill_standard(dialog, *, mode=JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED,
+                  credit=JdlInputTaxCreditMethod.INDIVIDUAL) -> None:
+    """課税・税込・原則・個別 を人が1つずつ選んだ状態にする（最初は全部「選んでください」）."""
+    pick(dialog.taxable_status, "TAXABLE")
+    pick(dialog.accounting_method, mode.value)
+    pick(dialog.taxation_method, JdlTaxationMethod.STANDARD.value)
+    pick(dialog.credit_method, credit.value)
+
+
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
 class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
     @classmethod
@@ -76,6 +91,7 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
         self.assertFalse(dialog.save_button.isEnabled())
         dialog.save_button.click()
         self.assertEqual(controller.calls, 0)
+        fill_standard(dialog)
 
         dialog.confirmed.setChecked(True)
         self.assertTrue(dialog.save_button.isEnabled())
@@ -89,13 +105,15 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
         dialog = JdlTaxContextConfirmationDialog(controller, "company-1")
         self.assertFalse(dialog.credit_method.isHidden())
         self.assertTrue(dialog.business_category.isHidden())
-        dialog.taxation_method.setCurrentIndex(1)
+        fill_standard(dialog)
+        pick(dialog.taxation_method, JdlTaxationMethod.SIMPLIFIED.value)
         self.assertTrue(dialog.credit_method.isHidden())
         self.assertFalse(dialog.credit_method.isEnabled())
         self.assertFalse(dialog.business_category.isHidden())
         self.assertTrue(dialog.business_category.isEnabled())
         self.assertFalse(dialog.confirmed.isChecked())
-        dialog.business_category.setCurrentIndex(0)
+        self.assertFalse(dialog.confirmed.isEnabled())       # 事業区分がまだ「選んでください」
+        pick(dialog.business_category, JdlSimplifiedBusinessCategory.FIRST.value)
         dialog.confirmed.setChecked(True)
         dialog.save_button.click()
         self.assertEqual(controller.calls, 1)
@@ -119,8 +137,8 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
             JdlInputTaxCreditMethod.PROPORTIONAL.value
         )
         self.assertGreaterEqual(proportional, 0)
-        dialog.accounting_method.setCurrentIndex(1)
-        dialog.credit_method.setCurrentIndex(proportional)
+        fill_standard(dialog, mode=JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED,
+                      credit=JdlInputTaxCreditMethod.PROPORTIONAL)
         dialog.confirmed.setChecked(True)
         dialog.save_button.click()
 
@@ -141,8 +159,9 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
         dialog = JdlTaxContextConfirmationDialog(
             _Controller(succeeds=True), "company-1"
         )
+        fill_standard(dialog)
         dialog.confirmed.setChecked(True)
-        dialog.credit_method.setCurrentIndex(1)
+        pick(dialog.credit_method, JdlInputTaxCreditMethod.PROPORTIONAL.value)
         self.assertFalse(dialog.confirmed.isChecked())
         self.assertFalse(dialog.save_button.isEnabled())
 
@@ -170,7 +189,7 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
             JdlSimplifiedBusinessCategory.FIRST.value,
         )
 
-        dialog.business_category.setCurrentIndex(1)
+        pick(dialog.business_category, JdlSimplifiedBusinessCategory.SECOND.value)
         self.assertFalse(dialog.confirmed.isChecked())
         self.assertFalse(dialog.save_button.isEnabled())
 
@@ -193,9 +212,10 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
     def test_switching_back_to_standard_removes_hidden_business_category(self) -> None:
         controller = _Controller(succeeds=True)
         dialog = JdlTaxContextConfirmationDialog(controller, "company-1")
-        dialog.taxation_method.setCurrentIndex(1)
-        dialog.business_category.setCurrentIndex(4)
-        dialog.taxation_method.setCurrentIndex(0)
+        fill_standard(dialog)
+        pick(dialog.taxation_method, JdlTaxationMethod.SIMPLIFIED.value)
+        pick(dialog.business_category, JdlSimplifiedBusinessCategory.FOURTH.value)
+        pick(dialog.taxation_method, JdlTaxationMethod.STANDARD.value)
         self.assertFalse(dialog.credit_method.isHidden())
         self.assertTrue(dialog.business_category.isHidden())
         dialog.confirmed.setChecked(True)
@@ -213,6 +233,7 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
     def test_persistence_failure_stays_open_and_shows_error(self) -> None:
         controller = _Controller(succeeds=False)
         dialog = JdlTaxContextConfirmationDialog(controller, "company-1")
+        fill_standard(dialog)
         dialog.confirmed.setChecked(True)
 
         with patch(
@@ -227,6 +248,25 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
             "JDL税設定を保存できませんでした",
             "JDL税設定を保存できませんでした。科目対応を確認してください。",
         )
+
+    def test_every_choice_starts_unselected_and_blocks_saving(self) -> None:
+        controller = _Controller(succeeds=True)
+        dialog = JdlTaxContextConfirmationDialog(controller, "company-1")
+        for combo in (dialog.taxable_status, dialog.accounting_method, dialog.taxation_method,
+                      dialog.credit_method):
+            self.assertEqual(combo.currentText(), "選んでください")
+        self.assertFalse(dialog.confirmed.isEnabled())
+        self.assertIn("消費税処理", dialog.missing_label.text())
+        pick(dialog.taxable_status, "TAXABLE")
+        pick(dialog.accounting_method, JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED.value)
+        pick(dialog.taxation_method, JdlTaxationMethod.STANDARD.value)
+        self.assertEqual(dialog.missing_choices(), ["仕入税額控除"])
+        self.assertFalse(dialog.confirmed.isEnabled())
+        pick(dialog.credit_method, JdlInputTaxCreditMethod.INDIVIDUAL.value)
+        self.assertTrue(dialog.confirmed.isEnabled())
+        self.assertFalse(dialog.missing_label.isVisible())
+        pick(dialog.taxable_status, "EXEMPT")                   # 免税なら他の項目は聞かない
+        self.assertEqual(dialog.missing_choices(), [])
 
 
 if __name__ == "__main__":

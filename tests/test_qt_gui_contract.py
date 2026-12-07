@@ -228,7 +228,8 @@ class QtGuiContractTests(unittest.TestCase):
             encoding="utf-8"
         )
         for text in (
-            "JDLから読み込む",
+            "PDF_BUTTON_LABEL",
+            "Microsoft Print to PDF",
             "JDLの科目一覧PDFを選択",
             "PDF files (*.pdf)",
             "科目一覧を読み込みました",
@@ -450,7 +451,7 @@ class QtGuiContractTests(unittest.TestCase):
         dialog = source.split("class CompanyMappingUpdateDialog", maxsplit=1)[1].split(
             "class CompanyAddDialog", maxsplit=1
         )[0]
-        save_button = dialog.index('self.save_button = QPushButton("確認済み0件を保存")')
+        save_button = dialog.index('self.save_button = QPushButton(save_label(0))')
         initial_refresh = dialog.index(
             "for source_value in self.account_controls:\n"
             "            self._refresh_subaccounts(source_value)"
@@ -698,7 +699,7 @@ class QtGuiContractTests(unittest.TestCase):
             'target.addItem("その他のJDL科目", None)',
             "item.recommended_reason",
             "確認済み（保存待ち）",
-            "確認済み{confirmed}件を保存",
+            "save_label(confirmed)",
             "if key in confirmed",
             "item.already_confirmed",
         ):

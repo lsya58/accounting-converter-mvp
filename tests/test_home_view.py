@@ -264,6 +264,17 @@ class HomePresentationTest(unittest.TestCase):
         mf = hv.build_home(state(RecognizedFormat.MONEYFORWARD, pending_account_confirmations=1))
         self.assertEqual((mf.review_settings, mf.review_journals), (1, 0))
 
+    def test_unconfirmed_jdl_tax_setting_is_a_next_action(self):
+        mf = state(RecognizedFormat.MONEYFORWARD, journals=5)
+        asked = hv.build_home(mf, tax_context_text="JDL税設定: 確認が必要です")
+        self.assertEqual(asked.next_actions[0].button, "設定へ（JDL税設定）")
+        self.assertEqual(asked.next_actions[0].target, "settings")
+        done = hv.build_home(mf, tax_context_text="JDL税設定: 税抜 / 確認済み")
+        self.assertNotIn("設定へ（JDL税設定）", [a.button for a in done.next_actions])
+        no_company = hv.build_home(state(RecognizedFormat.MONEYFORWARD, company=False),
+                                   tax_context_text="JDL税設定: 確認が必要です")
+        self.assertNotIn("設定へ（JDL税設定）", [a.button for a in no_company.next_actions])
+
     def test_next_actions_are_ordered_by_priority_and_no_button_repeats(self):
         cases = (
             hv.build_home(state(pending_tax_confirmations=2), yayoi=overview(accountant_journals=22)),
@@ -284,7 +295,7 @@ class HomePresentationTest(unittest.TestCase):
                         self.assertTrue(action.button.startswith(("要確認", "変換診断", "出力・照合", "データ取込", "設定")))
         company_a = cases[0]
         self.assertEqual([a.button for a in company_a.next_actions],
-                         ["要確認で設定を確認", "変換診断で理由を見る", "要確認で税理士の判断を見る", "出力・照合へ"])
+                         ["要確認へ（① 顧問先の科目を合わせる）", "変換診断で理由を見る", "要確認で税理士の判断を見る", "出力・照合へ"])
 
     def test_several_usable_outputs_ask_for_a_choice(self):
         home = hv.build_home(state(), yayoi=overview(runs=(_run("NO_TRACKER"), _run("NO_TRACKER", "b.csv")),

@@ -26,7 +26,9 @@ class HomePage(QWidget):
         scroll, layout = scroll_page("ホーム", "選択中の会社と仕訳データの状態、次に必要な作業を表示します。", name="homeContent")
         outer.addWidget(scroll)
         self.scroll = scroll
-        self.mode_banner = ui.ModeBanner("view", "この画面を開いても、設定・承認・移行状態は変わりません。")
+        # 「閲覧のみ」の帯はホームでは出さない（アプリ全体で保存できないように読めるため）
+        self.mode_banner = ui.ModeBanner("view", "この画面では何も変わりません。")
+        self.mode_banner.hide()
         layout.addWidget(self.mode_banner)
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
@@ -34,10 +36,9 @@ class HomePage(QWidget):
         # はじめての方へ: 架空のサンプルで「読み込み → 科目の対応 → 変換」を最後まで試せる（自分のデータは使わない）
         self.first_run_card = ui.DetailCard("はじめての方へ")
         self.first_run_card.set_lines([
-            "使い方は3つの手順です。",
-            "① 顧問先の会計ソフトから出した仕訳のファイルを選ぶ",
-            "② 科目の対応を決める（事務所の科目にまとめられます。決めたことは顧問先ごとに次回も使えます）",
-            "③ 事務所の会計ソフトの取込用ファイルを保存する",
+            "使い方: 顧問先の会計ソフトから出した仕訳のファイルを選んだら、次の2つです。",
+            "① 顧問先の科目を、事務所の科目に合わせる（決めたことは顧問先ごとに次回も使えます）",
+            "② JDLに取り込むファイルを作る（事務所のソフトが freee・MF なら、そのソフトに）",
             "まずは架空のサンプルで、最後まで試せます（お手元のデータは使いません）。",
         ], bullet=False)
         layout.addWidget(self.first_run_card)
@@ -109,6 +110,8 @@ class HomePage(QWidget):
         self.company_card.set_lines(presentation.company_lines)
         for metric in (*presentation.metrics, presentation.migration):
             self.metric_cards[metric.label].set_value(metric.value, metric.hint, metric.tone)
+            # 弥生専用の数字（税理士の判断・承認済み・移行全体）は、ほかのソフトの会社では出さない
+            self.metric_cards[metric.label].setVisible(metric.value != "対象外")
         by_label = {m.label: m.value for m in presentation.metrics}
         if all(by_label.get(k, "—") not in ("—", "対象外") for k in ("元仕訳", "変換可能", "止まっている")):
             self.counts_label.setText(

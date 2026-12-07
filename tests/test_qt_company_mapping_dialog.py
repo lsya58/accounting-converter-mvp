@@ -150,6 +150,14 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
             [None, "__PARENT_ONLY_CONFIRMED__"],
         )
 
+    def test_same_name_rows_say_so_instead_of_needs_review(self) -> None:
+        from accounting_converter.ui_qt import main_window as mw
+
+        self.assertTrue(mw._same_account_name("7311 消耗品費", "消耗品費"))
+        self.assertFalse(mw._same_account_name("消耗品費", "事務用品費"))
+        self.assertFalse(mw._same_account_name("消耗品費", None))
+        self.assertEqual(mw.save_label(0), "確認した科目を保存（いま0件）")
+
     def test_confirmed_subset_enables_partial_save(self) -> None:
         dialog = CompanyMappingUpdateDialog(object(), self.review)
         parent, parent_confirmed = dialog.account_controls["source-parent"]
@@ -158,7 +166,7 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
         parent_confirmed.setChecked(True)
 
         self.assertTrue(dialog.save_button.isEnabled())
-        self.assertEqual(dialog.save_button.text(), "確認済み1件を保存")
+        self.assertEqual(dialog.save_button.text(), "確認した科目を保存（いま1件）")
         self.assertEqual(
             dialog.progress_label.text(),
             "確認済み（保存待ち）1件 ／ この画面の確認行 全2件",
