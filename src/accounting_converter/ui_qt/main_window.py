@@ -115,6 +115,17 @@ from accounting_converter.application.review_bulk import (
 from .widgets import CsvDropZone, WheelSafeComboBox
 
 CHOOSE_PLEASE = "選んでください"
+# 「JDLへの取り込み方」（パイロット下見 2026-12-07 の JDL IBEX 出納帳 35.5 の画面に合わせた）
+JDL_IMPORT_HELP = (
+    "1. JDL で、取り込み先の会社を開きます（会社名と会計期間を確かめます）。\n"
+    "2. メニューの「データ管理・選択」から「CSV入力」を開き、② で作ったファイルを選びます。\n"
+    "3. 「出納帳ファイルを退避しますか」と聞かれたら、退避します。"
+    "この会社だけのバックアップになります（顧問先の一覧が出る「退避」画面を別に開く必要はありません）。\n"
+    "4. 件数を確かめてから実行します。\n"
+    "5. 取り込んだら「JDLと見比べる確認表を作る（印刷用）」を印刷し、JDL の集計と件数・金額を見比べます。\n\n"
+    "画面の言葉がこの説明と違うときや、エラーが出たとき、一部だけ入ったかもしれないときは、"
+    "続けて取り込まずにご連絡ください（3 で退避したデータに戻せます）。"
+)
 NO_SUBACCOUNT_NEEDED = "この科目には補助科目がないので、選ぶ必要はありません"
 CLIENT_NAME_LABEL = "顧問先の名前（このアプリの中だけで使います）"
 PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
@@ -541,7 +552,6 @@ class AccountingConverterMainWindow(QMainWindow):
         self.roundtrip_card = RoundTripCard(
             self.controller, base_key=self.roundtrip_request_key, selection=self._roundtrip_selection,
             lock_selection=lambda locked: self.company_combo.setEnabled(not locked))
-        layout.addWidget(self.roundtrip_card)
         self.runs_card, runs_layout = self._card("変換できる仕訳だけの出力（この元データ）")
         self.runs_message = QLabel()
         self.runs_message.setObjectName("muted")
@@ -589,6 +599,9 @@ class AccountingConverterMainWindow(QMainWindow):
         result_layout.addLayout(result_actions)
         self.result_card.hide()
         layout.addWidget(self.result_card)
+        # 照合は取り込んだあとに使う。変換結果・確認表・取り込み方のボタンより下に置く（下見で、大きな空の照合欄の
+        # 下にボタンが隠れていた）
+        layout.addWidget(self.roundtrip_card)
         layout.addStretch(1)
         self._add_page(hv.NAV_OUTPUT, scroll)
 
@@ -1467,10 +1480,7 @@ class AccountingConverterMainWindow(QMainWindow):
         QMessageBox.information(
             self,
             "JDLへの取り込み",
-            "1. JDLでCSV入力を開き、仕訳データを選択します。\n"
-            "2. 必要に応じて出納帳ファイルを退避します。\n"
-            "3. 対象期間と集計条件を確認してから実行します。\n\n"
-            "画面や設定が異なる場合は、実行せず担当者へ確認してください。",
+            JDL_IMPORT_HELP,
         )
 
     def open_client_readiness(self) -> None:
