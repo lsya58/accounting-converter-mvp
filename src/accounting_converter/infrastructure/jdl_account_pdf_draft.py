@@ -207,6 +207,18 @@ class JdlAccountPdfDraftStore:
                     JdlMasterConflict(category=str(item))
                     for item in payload.get("conflict_categories", [])
                 ),
+                # 照合だけに使う行（2026-12-07 追加。古い下書きにはないので空。照合は空なら止めるか件数だけ見る）
+                uncoded_printed_rows=tuple(
+                    str(item) for item in payload.get("uncoded_printed_rows", [])
+                ),
+                name_duplicate_printed_accounts=tuple(
+                    JdlPrintedAccount(**item)
+                    for item in payload.get("name_duplicate_printed_accounts", [])
+                ),
+                name_duplicate_subaccounts=tuple(
+                    JdlObservedSubaccount(**item)
+                    for item in payload.get("name_duplicate_subaccounts", [])
+                ),
             )
             return JdlAccountPdfDraft(
                 observation=observation,
@@ -236,35 +248,44 @@ class JdlAccountPdfDraftStore:
             "classification": observation.completeness.value,
             "source_sha256": draft.source_sha256,
             "page_count": observation.sources[0].page_count,
-            "printed_accounts": [
-                {
-                    "code": item.code,
-                    "name": item.name,
-                    "abbreviation": item.abbreviation,
-                    "normal_balance": item.normal_balance,
-                    "enabled": item.enabled,
-                    "has_observed_setting_values": item.has_observed_setting_values,
-                    "setting_text": item.setting_text,
-                }
-                for item in observation.printed_accounts
-            ],
-            "subaccounts": [
-                {
-                    "parent_account_code": item.parent_account_code,
-                    "parent_account_name": item.parent_account_name,
-                    "code": item.code,
-                    "name": item.name,
-                    "evidence_scope": item.evidence_scope,
-                }
-                for item in observation.subaccounts
-            ],
+            "printed_accounts": [self._printed(item) for item in observation.printed_accounts],
+            "subaccounts": [self._subaccount(item) for item in observation.subaccounts],
             "excluded_uncoded_printed_row_count": (
                 observation.excluded_uncoded_printed_row_count
             ),
             "conflict_categories": [
                 item.category for item in observation.conflicts
             ],
+            "uncoded_printed_rows": list(observation.uncoded_printed_rows),
+            "name_duplicate_printed_accounts": [
+                self._printed(item) for item in observation.name_duplicate_printed_accounts
+            ],
+            "name_duplicate_subaccounts": [
+                self._subaccount(item) for item in observation.name_duplicate_subaccounts
+            ],
             "formal_conversion_allowed": False,
+        }
+
+    @staticmethod
+    def _printed(item: JdlPrintedAccount) -> dict[str, object]:
+        return {
+            "code": item.code,
+            "name": item.name,
+            "abbreviation": item.abbreviation,
+            "normal_balance": item.normal_balance,
+            "enabled": item.enabled,
+            "has_observed_setting_values": item.has_observed_setting_values,
+            "setting_text": item.setting_text,
+        }
+
+    @staticmethod
+    def _subaccount(item: JdlObservedSubaccount) -> dict[str, object]:
+        return {
+            "parent_account_code": item.parent_account_code,
+            "parent_account_name": item.parent_account_name,
+            "code": item.code,
+            "name": item.name,
+            "evidence_scope": item.evidence_scope,
         }
 
     def _atomic_write(self, path: Path, payload: dict[str, object]) -> None:

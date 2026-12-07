@@ -102,6 +102,15 @@ class JdlMasterObservation:
     printed_accounts: tuple[JdlPrintedAccount, ...] = ()
     printed_departments: tuple[JdlPrintedDepartment, ...] = ()
     excluded_uncoded_printed_row_count: int = 0
+    # コードの印字がない科目の行（JDL にはコードがある実在の科目）。印字の順に、名前・借貸と略名称・使用・
+    # 使用欄より右の印字を空白1つにまとめた文字。照合（科目追加の前後）でだけ使い、識別には使わない。
+    # 古い下書きなど、PDF から読み直していないときは空（件数 excluded_uncoded_printed_row_count だけがある）。
+    uncoded_printed_rows: tuple[str, ...] = ()
+    # 名前が重なるため選択肢から外した科目と、その下の補助・名前が重なる補助（JDL では別コードの正当な科目）。
+    # 変換の対応には使わない。科目追加の照合で、この中の変化（使用・略名称・印字・追加・削除）を見逃さないために残す
+    # （G6 の必須確認②、2026-12-07）。
+    name_duplicate_printed_accounts: tuple[JdlPrintedAccount, ...] = ()
+    name_duplicate_subaccounts: tuple[JdlObservedSubaccount, ...] = ()
 
     def privacy_safe_summary(self) -> dict[str, int | str]:
         return {
