@@ -488,11 +488,15 @@ class JdlUiDriver:
             image = self._capture(self._expected_front, number + 1)
             where = f"画面の写し: {image}（この PC の中だけに保存）" if image else "画面の写しは保存できませんでした。JDL の画面を直接見てください"
             question = (
-                f"{number + 1}. {save.describe()}\n"
-                f"  JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
-                "  JDL の画面ではキーを押さないでください（補助追加は Enter でそのまま登録されます）。"
-                + ("答えはこの黒い窓で。\n" if self.bring_terminal else "答えは確認の窓のボタンをマウスで。\n")
-                + "  予定どおりなら確定します。違っていたら止めます（キャンセルで閉じます。何も保存しません）"
+                f"JDL の「{dialog_title}」の画面を見て、名前・コードが予定どおりか確かめてください。{where}\n"
+                "JDL の画面のボタン（確定・実行・キャンセル）は押さないでください。キーも押さないでください。"
+                + (
+                    "予定どおりなら、この黒い窓で答えてください。プログラムが JDL のボタンを押して保存します。\n"
+                    if self.bring_terminal
+                    else "予定どおりなら、この確認の窓の「保存する」を押してください。プログラムが JDL のボタンを押して保存します。\n"
+                )
+                + "違っていたら止めます（保存しません）。\n"
+                f"（このあとプログラムがすること: {number + 1}. {save.describe()}）"
             )
             if not self._ask(number + 1, question, save=True):
                 self._cancel(dialog_title)
@@ -532,7 +536,11 @@ class JdlUiDriver:
             if not (self.confirm_save if save else self.confirm)(prompt):
                 return False
             if self.win32.foreground() != jdl_front:
-                raise RuntimeError(f"{number} 手目: 確認のあと、前面が JDL の画面ではありません。{self._where()}何もしないで止めます。")
+                # 確認の窓は前面を奪わない。外れていたら想定外（人が JDL の画面を押したなど）なので戻さずに止める
+                # （2026-12-07 実機 A: 人が JDL の「確定」を押して保存された。ドライバーはこれで気づいて止まった）
+                raise RuntimeError(
+                    f"{number} 手目: 確認のあと、JDL の画面が前面から外れています。{self._where()}何もしないで止めます。"
+                )
             # 押した直後の手の動き（マウスを少し動かす）を人の入力と数えないよう、少し待ってから基準を取る
             self.pause(self.AFTER_ANSWER_SECONDS)
             self._mark_input_baseline()

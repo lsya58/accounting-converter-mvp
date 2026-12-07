@@ -77,6 +77,47 @@ class HumanInputDetectionTest(unittest.TestCase):
         self.assertIn("読めません", driver._human_input_since_baseline())  # noqa: SLF001
 
 
+class FrontLostAfterAnswerTest(unittest.TestCase):
+    """2026-12-07 実機 A: 保存の確認のあいだに人が JDL の「確定」を押した。確認のあと前面が外れていたら、戻さずに止める。"""
+
+    def test_stops_without_pressing_save(self) -> None:
+        class Win(FakeWin32):
+            def set_foreground(self, hwnd):
+                self._foreground = hwnd
+
+        win32 = Win()
+        done: list = []
+
+        def confirm(prompt):
+            if not prompt.startswith("次の1件"):
+                win32._foreground = 100  # noqa: SLF001 - 科目追加が閉じて JDL 本体が前に来た
+            return True
+
+        driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
+        driver.bring_terminal = False
+        original = driver._do
+
+        def do(window, action):
+            original(window, action)
+            if action.kind == "expect_dialog":
+                win32._foreground = 200  # noqa: SLF001
+                driver._expected_front = 200  # noqa: SLF001
+
+        driver._do = do  # type: ignore[method-assign]
+        with self.assertRaisesRegex(RuntimeError, "前面から外れています"):
+            driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        self.assertNotIn("press_dialog_button", [a.kind for a in done])
+
+    def test_save_question_says_not_to_press_jdl_buttons(self) -> None:
+        prompts: list = []
+        driver = driver_with(FakeWindow(), confirm=lambda p: prompts.append(p) or p.startswith("次の1件"), done=[])
+        driver.bring_terminal = False
+        driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        save = [p for p in prompts if not p.startswith("次の1件")][0]
+        self.assertIn("JDL の画面のボタン（確定・実行・キャンセル）は押さないでください", save)
+        self.assertIn("プログラムが JDL のボタンを押して保存します", save)
+
+
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 がない")
 class SessionRaceTest(unittest.TestCase):
     def test_stop_before_question_returns_at_once(self) -> None:
@@ -129,6 +170,32 @@ class ConfirmWindowHardeningTest(unittest.TestCase):
         self.assertTrue(window.body.isVisible())  # 予定を隠して置くことはしない
         self.assertFalse(window._placement_ok)  # noqa: SLF001
         self.assertFalse(window.primary.isEnabled())
+
+    def test_size_does_not_change_between_states(self) -> None:
+        """2026-12-07 実機: 保存を押したあと窓の大きさが変わり、続けてのクリックが JDL の「確定」に当たったとみられる。"""
+        _session, window = self.make(_Screen(avoid=None, rect=(1432, 712, 1912, 1152)))
+        sizes = set()
+        for show in (window.show_busy, lambda: window.show_question("ask", "一覧\n" * 40), lambda: window.show_question("save", "短い"), window.show_busy):
+            show()
+            self.app.processEvents()
+            sizes.add((window.width(), window.height()))
+        self.assertEqual({cw.WINDOW_SIZE}, sizes)
+
+    def test_does_not_move_right_after_a_click(self) -> None:
+        moves: list = []
+
+        class Moves(_Screen):
+            def move(self, *args):
+                moves.append(args)
+
+        screen = Moves(avoid=None, rect=(0, 0, 480, 440))  # いまは左上、置くべきは右下
+        _session, window = self.make(screen)
+        window._last_click = time.monotonic()  # noqa: SLF001 - 押した直後
+        window._place_once()  # noqa: SLF001
+        self.assertEqual([], moves)
+        window._last_click = 0.0  # noqa: SLF001
+        window._place_once()  # noqa: SLF001
+        self.assertEqual(1, len(moves))
 
     def test_busy_may_fold_the_text(self) -> None:
         _session, window = self.make(_Screen())

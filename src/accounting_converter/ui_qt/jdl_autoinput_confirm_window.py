@@ -16,11 +16,15 @@ import time
 from typing import Callable
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 from accounting_converter.application.jdl_autoinput_placement import place, placement_problem
 
 ANSWER_TIMEOUT_SECONDS = 30 * 60
+# 窓の大きさは状態が変わっても変えない。押したあとしばらくは動かさない（2026-12-07 実機: 保存を押したあと、
+# 窓の大きさ・位置が変わり、続けてのクリックが下の JDL の「確定」に当たったとみられる）
+WINDOW_SIZE = (480, 440)
+NO_MOVE_AFTER_CLICK_SECONDS = 2.0
 JOIN_TIMEOUT_SECONDS = 330
 PRESS_DELAY_MS = 1000
 
@@ -137,10 +141,15 @@ class ConfirmWindow(QWidget):
         buttons.addWidget(self.close_button)
         layout = QVBoxLayout(self)
         layout.addWidget(self.title)
-        layout.addWidget(self.body)
+        self.body_area = QScrollArea()
+        self.body_area.setWidget(self.body)
+        self.body_area.setWidgetResizable(True)
+        self.body_area.setFocusPolicy(Qt.NoFocus)
+        layout.addWidget(self.body_area, 1)
         layout.addWidget(self.note)
         layout.addLayout(buttons)
-        self.setFixedWidth(460)
+        self.setFixedSize(*WINDOW_SIZE)
+        self._last_click = 0.0
 
         self.bridge = _Bridge()
         self.bridge.question.connect(self.show_question)
@@ -174,7 +183,10 @@ class ConfirmWindow(QWidget):
     def show_question(self, kind: str, prompt: str) -> None:
         if kind == "save":
             title = "保存の確認（取り消せません）"
-            note = "JDL の画面で、名前と略名称が予定どおりか見てから押してください。\n" + MOUSE_ONLY
+            note = (
+                "JDL の画面で名前と略名称を見て、予定どおりなら、この窓の「保存する」を押してください。"
+                "JDL の画面のボタン（確定など）は押さないでください。プログラムが押します。\n" + MOUSE_ONLY
+            )
         else:
             title = "次の1件の確認"
             note = MOUSE_ONLY
@@ -203,7 +215,6 @@ class ConfirmWindow(QWidget):
         self._refresh_enabled()
         token = self._token
         QTimer.singleShot(self.press_delay_ms, lambda: self._delay_done(token))
-        self.adjustSize()
         self._keep_placed()
 
     def _delay_done(self, token: int) -> None:
@@ -220,6 +231,7 @@ class ConfirmWindow(QWidget):
         self.close_button.setEnabled(True)
 
     def _clicked(self, value: bool) -> None:
+        self._last_click = time.monotonic()
         if self.state not in ("ask", "save") or not self._delay_passed:
             return
         if value and not self._placement_ok:
@@ -276,18 +288,12 @@ class ConfirmWindow(QWidget):
         if target is None and self.state in ("ask", "save"):
             # 確認のときは本文（予定の一覧）を隠さない。見えないまま押せないよう、置けなければ止める側
             return "確認の窓を、予定が見える大きさで JDL の画面に重ならない場所に置けません"
-        if target is None and self.body.isVisible():
-            # 入力中（赤）だけ、本文を折りたたんで小さくし、もう一度探す
-            self.body.setVisible(False)
-            self.adjustSize()
-            current = self.win32.window_rect(hwnd)
-            if current is None:
-                return "確認の窓の位置が読めません"
-            size = (current[2] - current[0], current[3] - current[1])
-            target = place(size, avoid, areas)
         if target is None:
             return "確認の窓を JDL の画面に重ならない場所に置けません"
         if (target[0], target[1]) != (current[0], current[1]):
+            if time.monotonic() - self._last_click < NO_MOVE_AFTER_CLICK_SECONDS:
+                # 押した直後は動かさない（続けてのクリックが JDL に当たらないように）。今の位置で確かめる
+                return placement_problem(current, avoid, areas)
             self.win32.move(hwnd, target[0], target[1])
         actual = self.win32.window_rect(hwnd)
         if actual is None:
@@ -305,6 +311,21 @@ class ConfirmWindow(QWidget):
         if self.win32 is not None and self._watching:
             self.win32.stop_watching_keys()
         self._watching = False
+
+    def nativeEvent(self, event_type, message):  # noqa: N802
+        """Windows: 窓をクリックしても前面にしない（WM_MOUSEACTIVATE に MA_NOACTIVATE を返す）。
+        2026-12-07 実機: 保存の確認で押したあと、JDL の科目追加の画面が前面から外れた。"""
+        if self.win32 is not None and bytes(event_type) == b"windows_generic_MSG":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == 0x0021:  # WM_MOUSEACTIVATE
+                    return True, 3  # MA_NOACTIVATE
+            except Exception:  # noqa: BLE001 - 読めなければ Qt に任せる（前面の確かめはドライバーが行う）
+                pass
+        return super().nativeEvent(event_type, message)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
