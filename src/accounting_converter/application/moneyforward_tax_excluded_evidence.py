@@ -637,6 +637,13 @@ def compose_capabilities(
             gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
         elif tax == JdlTaxSemantic.SALES_10_EXTERNAL.value and not _tax_rounding_is_unambiguous(line.amount):
             support.append(SALES10_ROUNDING_EVIDENCE_ID)
+    if shape == (1, 1) and any(
+        subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
+        for _line, _tax, subaccount in taxed
+    ):
+        # 1D1C の税抜 profile は「税のない側」の補助だけ実機確認済み（P05 など）。
+        # 税のある側の補助は出力前の検査でも止まるので、ここで同じ理由を返す。
+        gaps.append("TAX_SIDE_SUBACCOUNT_UNVERIFIED")
     generic_compound = shape in VERIFIED_COMPOUND_SHAPES
     gaps.extend(
         gap for gap in shape_tax_combination_gaps(

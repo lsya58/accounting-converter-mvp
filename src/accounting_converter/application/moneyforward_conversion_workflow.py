@@ -121,6 +121,20 @@ _TAX_ROUTES = {
 
 _NAME_LIMIT = 10
 
+# 要確認0件でも出力が止まる理由（画面にそのまま出す）
+TAX_SIDE_SUBACCOUNT_REASON = (
+    "補助科目のあるJDL科目に、消費税のある仕訳（課税仕入など）を入れる形は、"
+    "まだ確かめていないため止めています。"
+    "「① 要確認」で補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+_TAX_SIDE_SUBACCOUNT_NEXT = (
+    "「① 要確認」で補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+SUBACCOUNT_REQUIRED_REASON = (
+    "JDLのこの科目には補助科目があるため、補助科目を選ぶ必要があります。"
+    "「① 要確認」で補助科目を選ぶか、補助科目のない科目に合わせてください。"
+)
+
 
 def _names(values: list[str]) -> str:
     shown = "、".join(values[:_NAME_LIMIT])
@@ -446,7 +460,16 @@ class MoneyForwardConversionWorkflow:
                                 "mismatch_fields": mismatch_fields,
                             },
                         )
-                    if (
+                    specific = (
+                        self._tax_excluded_gap_reason(
+                            proportional_match.mismatch_fields, mapped_entry
+                        )
+                        if proportional_evidence is None
+                        else None
+                    )
+                    if specific is not None:
+                        reasons.append(specific)
+                    elif (
                         proportional_evidence is None
                         and "EVIDENCE_SCOPE_CHANGED_BY_MASTER"
                         in proportional_match.mismatch_fields
@@ -664,7 +687,32 @@ class MoneyForwardConversionWorkflow:
         return "JDLへ安全に保持できない項目が含まれています。"
 
     @staticmethod
+    def _tax_excluded_gap_reason(fields, mapped_entry=None) -> str | None:
+        """要確認0件なのに止まる理由を、画面で直せる言葉で返す（直せないものは正直に）."""
+        if "SUBACCOUNT_REQUIRED_BY_MASTER" in fields:
+            return SUBACCOUNT_REQUIRED_REASON
+        if "TAX_SIDE_SUBACCOUNT_UNVERIFIED" in fields:
+            names = tuple(dict.fromkeys(
+                line.account
+                for line in (mapped_entry.lines if mapped_entry is not None else ())
+                if line.sub_account and line.account
+                and line.tax_info is not None and line.tax_info.category
+            ))
+            if names:
+                return (
+                    f"JDLの{'・'.join(names)}には補助科目があります。"
+                    "補助科目つきで消費税のある仕訳は、まだ確かめていないため止めています。"
+                    + _TAX_SIDE_SUBACCOUNT_NEXT
+                )
+            return TAX_SIDE_SUBACCOUNT_REASON
+        return None
+
+    @staticmethod
     def _preflight_reason(rule_id: str) -> str:
+        if rule_id in {"JDL-OUT-TAX-COMBINATION", "JDL-OUT-TAX-SUBACCOUNT-MASTER"}:
+            return TAX_SIDE_SUBACCOUNT_REASON
+        if rule_id == "JDL-OUT-TARGET-SUBACCOUNT-REQUIRED":
+            return SUBACCOUNT_REQUIRED_REASON
         if "ACCOUNT" in rule_id or "SUBACCOUNT" in rule_id:
             return "JDL科目一覧と科目対応を確認してください。"
         if "DESCRIPTION" in rule_id or "CP932" in rule_id:
