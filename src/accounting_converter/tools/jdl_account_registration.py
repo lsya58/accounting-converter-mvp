@@ -70,10 +70,12 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("plan", type=Path)
     verify.add_argument("--before", type=Path, required=True)
     verify.add_argument("--after", type=Path, required=True)
+    verify.add_argument("--company", help="（自動入力のあと）会社コード。照合が PASS したら、この会社の PASS を記録する（次からまとめて入れられる）")
     auto = sub.add_parser("autoinput", help="（試作）予定表どおりに JDL の画面へ入力する。--run なしは内容の表示だけ")
     auto.add_argument("plan", type=Path)
     auto.add_argument("--before", type=Path, required=True)
     auto.add_argument("--company", required=True, help="JDL のウィンドウの見出しに出る会社コード（例: 0002）")
+    auto.add_argument("--company-name", default="", help="JDL のウィンドウの見出しに出る会社名（見出しと照合する。記録には残さない）")
     auto.add_argument("--run", action="store_true", help="本当に JDL を操作する（Windows・pywinauto が必要）")
     auto.add_argument("--step", action="store_true", help="人が確認しながら操作する（1件ごとに1回、確定・実行の直前に画面を見てもう1回）")
     auto.add_argument(
@@ -113,6 +115,11 @@ def main(argv: list[str] | None = None) -> int:
         print(result.summary())
         for problem in result.problems:
             print(f"  - {problem}")
+        if result.passed and args.company:
+            from accounting_converter.application.jdl_autoinput_guard import CompanyHistory, default_history_path
+
+            CompanyHistory(default_history_path()).record_pass(args.company)
+            print(f"会社コード {args.company} で照合が PASS したことを記録しました（次からは1回に複数件を入れられます）。")
         return 0 if result.passed else 1
     except Exception as error:  # noqa: BLE001 - shown to the person, never hidden
         print(f"エラー: {error}", file=sys.stderr)
@@ -154,13 +161,16 @@ def _autoinput(args, accounts, subs, before) -> int:
 
     from accounting_converter.application.jdl_account_autoinput import RECOVERY_STEPS, build_actions
 
-    plan = build_actions(accounts, subs, before, args.company)
+    plan = build_actions(accounts, subs, before, args.company, args.company_name)
     print(plan.render())
     if not args.run:
         print("内容の表示だけです（JDL は操作していません）。動かすときは --run --step を付けてください。")
         return 0
     if not args.step:
         print("試作のあいだは --run と一緒に --step を付けてください（1件ごとと、確定・実行の直前に確認します）。JDL は操作していません。", file=sys.stderr)
+        return 1
+    # G5（2026-12-07 Reo 決定「推奨の守り一式」）: 件数の上限・会社コードの打ち込み・その日の退避の申告
+    if not _g5_preflight(args, plan):
         return 1
     # 二重登録を防ぐ: 同じ予定表と同じ追加前 PDF の組では、一度しか動かさない
     run_key = hashlib.sha256(args.plan.read_bytes()).hexdigest() + ":" + hashlib.sha256(args.before.read_bytes()).hexdigest()
@@ -227,6 +237,35 @@ def _autoinput(args, accounts, subs, before) -> int:
         print(RECOVERY_STEPS)
         return 1
     return 0
+
+
+def _ask_line(prompt: str) -> str:
+    """始める前の質問（G5）。確認の窓とキーの見張りは、まだ動いていない。"""
+    return input(prompt)
+
+
+def _g5_preflight(args, plan) -> bool:
+    """打ち始める前の守り（G5）。だめなら理由を出して False。JDL には何も打っていない。"""
+    from accounting_converter.application.jdl_autoinput_guard import (
+        CompanyHistory,
+        default_history_path,
+        item_limit_problem,
+        typed_code_problem,
+    )
+
+    problem = item_limit_problem(args.company, plan.accounts + plan.subaccounts, CompanyHistory(default_history_path()))
+    if problem:
+        print(f"{problem}（JDL は操作していません）", file=sys.stderr)
+        return False
+    print("始める前に、2つ確かめます（ここではキーボードを使います。入力が始まったら、キーボードは使いません）。")
+    problem = typed_code_problem(_ask_line("  JDL で開いている会社の会社コード（4桁）を打って Enter: "), args.company)
+    if problem:
+        print(f"{problem}（JDL は操作していません）", file=sys.stderr)
+        return False
+    if _ask_line("  今日、この会社を退避（バックアップ）しましたか。済んでいれば y と Enter: ").strip().lower() != "y":
+        print("先に、この会社を退避してください（科目の追加は取り消せないため）。JDL は操作していません。", file=sys.stderr)
+        return False
+    return True
 
 
 def _autoinput_with_window(args, plan, log, log_path, run_key, started) -> int:

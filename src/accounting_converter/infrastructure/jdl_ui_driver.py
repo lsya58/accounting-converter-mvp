@@ -454,7 +454,7 @@ class JdlUiDriver:
         if self._terminal and self.win32.process_id(self._terminal) == main_pid:
             self._terminal = 0  # JDL の窓は端末ではない
         self._plan, self._evidence_only, self._run_window = plan, evidence_only, window
-        reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only)
+        reason = check_company(window.window_text(), plan.company_code, evidence_only=evidence_only, expected_name=plan.company_name)
         if reason:
             raise RuntimeError(reason)
         self.win32.set_foreground(window.handle)
@@ -562,7 +562,7 @@ class JdlUiDriver:
         if self._expected_front and not self.win32.is_window(self._expected_front):
             self._expected_front = 0  # 画面が閉じた（確定・Enter のあと）
         window = self._run_window
-        reason = check_company(window.window_text(), self._plan.company_code, evidence_only=self._evidence_only)
+        reason = check_company(window.window_text(), self._plan.company_code, evidence_only=self._evidence_only, expected_name=self._plan.company_name)
         reason = reason or foreground_problem(self.win32, self._main_handle, self._main_pid)
         # 文字・キーは、開いている入力の画面（検索・科目追加・補助追加）が前面のときだけ送る。JDL 本体には1つも送らない
         if not reason and action.kind in ("type_text", "key"):

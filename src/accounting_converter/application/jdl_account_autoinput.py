@@ -88,6 +88,7 @@ class AutoInputPlan:
     accounts: int
     subaccounts: int
     notes: tuple[str, ...] = ()  # 止めはしない注意（親科目の空きが少なそう、など）
+    company_name: str = ""  # 見出しと照合する会社名（G5）。記録には残さない
 
     def render(self) -> str:
         lines = [
@@ -120,8 +121,8 @@ def company_code_from_title(title: str) -> str | None:
     return codes.pop() if len(codes) == 1 else None
 
 
-def check_company(title: str, expected_code: str, *, evidence_only: bool) -> str | None:
-    """打ち始めてよいか。だめなら理由（日本語）を返す。"""
+def check_company(title: str, expected_code: str, *, evidence_only: bool, expected_name: str = "") -> str | None:
+    """打ち始めてよいか。だめなら理由（日本語）を返す。会社名が指定されていれば、見出しの会社名とも照合する（G5）。"""
     actual = company_code_from_title(title)
     if actual is None:
         return "JDL のウィンドウの見出しから会社コードが読めません。何もしないで止めます。"
@@ -129,6 +130,10 @@ def check_company(title: str, expected_code: str, *, evidence_only: bool) -> str
         return f"開いている会社のコード（{actual}）が指定（{expected_code}）と違います。何もしないで止めます。"
     if evidence_only and actual not in EVIDENCE_COMPANY_CODES:
         return f"会社コード {actual} はエビデンス用の会社ではありません（試作中は 0002〜0008 だけ）。何もしないで止めます。"
+    if expected_name or actual not in EVIDENCE_COMPANY_CODES:
+        from accounting_converter.application.jdl_autoinput_guard import company_name_problem
+
+        return company_name_problem(title, expected_name)
     return None
 
 
@@ -148,6 +153,7 @@ def build_actions(
     subaccounts: Sequence[SubaccountRequest],
     before: JdlMasterObservation,
     company_code: str,
+    company_name: str = "",
 ) -> AutoInputPlan:
     """予定表から操作の列を作る。予定表に問題があれば ValueError（列は作らない）。"""
     if not re.fullmatch(r"\d{4}", company_code):
@@ -192,7 +198,7 @@ def build_actions(
             UiAction("press_dialog_button", "補助追加|実行", "実行・登録（確認なしで登録される。取り消せない）"),
         ]
     notes = tuple(parent_room_notes(accounts, before))
-    return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts), notes)
+    return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts), notes, company_name)
 
 
 # JDL が出す、名前で見分けられる知らせ（2026-12-07 実機）。出たら、その理由で止める案内を出す

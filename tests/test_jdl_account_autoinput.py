@@ -804,6 +804,16 @@ class AutoInputCliTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.calls: list = []
+        # G5: 会社ごとの PASS の記録は一時フォルダへ。始める前の質問には、会社コードと y で答える
+        env_patch = mock.patch.dict("os.environ", {"LOCALAPPDATA": str(self.dir / "appdata")})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        self.answers = {"会社コード": "0002", "退避": "y"}
+        ask_patch = mock.patch.object(
+            cli, "_ask_line", lambda prompt: next(v for k, v in self.answers.items() if k in prompt)
+        )
+        ask_patch.start()
+        self.addCleanup(ask_patch.stop)
 
         test = self
 
@@ -859,6 +869,40 @@ class AutoInputCliTest(unittest.TestCase):
         with mock.patch.object(self.cli, "_run_with_confirm_window", lambda work: fake_run(work)):
             return self.cli.main(self.window_args())
 
+    def test_g5_preflight_stops_before_jdl(self) -> None:
+        """G5: 会社コードの打ち間違い・退避の申告なし・初回の件数超えは、JDL に触る前に止まる。"""
+        import contextlib
+        import io
+
+        for key, value in (("会社コード", "0003"), ("退避", "n")):
+            self.answers = {"会社コード": "0002", "退避": "y", key: value}
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(1, self.cli.main(self.window_args()))
+        self.assertEqual([], self.calls)
+        self.answers = {"会社コード": "０００２", "退避": "y"}  # 全角の数字も受け付ける
+        self.plan.write_text(
+            "種類,親科目コード,親科目名,名前,略名称,補助コード\n科目,8621,消耗品費,テスト追加科目01,,\n科目,8461,外注費,テスト追加科目02,,\n",
+            encoding="utf-8",
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(1, self.cli.main(self.window_args()))  # PASS の記録がない会社は1件だけ
+        self.assertIn("1回目は1件だけ", err.getvalue())
+        # 照合 PASS を記録すると、まとめて入れられる
+        from accounting_converter.application.jdl_autoinput_guard import CompanyHistory, default_history_path
+
+        CompanyHistory(default_history_path()).record_pass("0002")
+        self.assertEqual(0, self.run_window_flow())
+        self.assertEqual(1, len(self.calls))
+
+    def test_company_name_is_checked_against_title(self) -> None:
+        title = "JDL IBEX出納帳 ［0002］エビデンス用テスト01 （令和 9年 3月31日決算）"
+        self.assertIsNone(auto.check_company(title, "0002", evidence_only=True, expected_name="エビデンス用テスト０１"))
+        self.assertIn("違います", auto.check_company(title, "0002", evidence_only=True, expected_name="別の会社"))
+        self.assertIsNone(auto.check_company(title, "0002", evidence_only=True))  # エビデンス用は名前なしでも動く
+        reason = auto.check_company(title.replace("0002", "0514"), "0514", evidence_only=False)
+        self.assertIn("会社名", reason)  # 顧問先の会社は会社名の指定が必須
+
     def test_window_flow_runs_driver_without_terminal_and_with_stop_check(self) -> None:
         self.assertEqual(0, self.run_window_flow())
         self.assertEqual(1, len(self.calls))
@@ -906,6 +950,7 @@ class AutoInputCliTest(unittest.TestCase):
         import contextlib
         import io
 
+        self.answers = {"会社コード": "0514", "退避": "y"}
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = self.cli.main(["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0514", "--run", "--step"])
