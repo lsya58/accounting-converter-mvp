@@ -114,6 +114,7 @@ from accounting_converter.application.review_bulk import (
 from .widgets import CsvDropZone, WheelSafeComboBox
 
 CHOOSE_PLEASE = "選んでください"
+NO_SUBACCOUNT_NEEDED = "この科目には補助科目がないので、選ぶ必要はありません"
 CLIENT_NAME_LABEL = "顧問先の名前（このアプリの中だけで使います）"
 PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
 PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
@@ -3940,6 +3941,9 @@ class CompanyMappingUpdateDialog(QDialog):
                     combo.addItem(
                         "親科目のみで変換する", PARENT_ONLY_SELECTION
                     )
+                elif not targets and item.mapping_type == "DEFAULT_SUBACCOUNT":
+                    # 行き先の科目に補助が無ければ、補助を選ぶ必要はない（保存すると、この行は消える）
+                    combo.addItem(NO_SUBACCOUNT_NEEDED, None)
                 elif not targets:
                     combo.addItem(
                         "候補を生成できません。科目一覧を再確認してください。",
