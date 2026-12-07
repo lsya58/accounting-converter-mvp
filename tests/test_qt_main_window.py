@@ -238,6 +238,42 @@ class MainWindowTest(unittest.TestCase):
             self.assertFalse(window.work_saved_label.isVisible())
             self.assertEqual(window.convert_button.text(), "② JDLに取り込むファイルを作る")
 
+    def test_monthly_import_picks_the_file_sets_a_new_output_and_opens_the_next_page(self):
+        """毎月の取込: 顧問先を選んだまま、今月のファイルを選ぶだけ。保存先は上書きしない名前で自動で決める."""
+        with tempfile.TemporaryDirectory() as directory:
+            env, window = self._window(directory)
+            self.assertTrue(window.home_page.monthly_button.isVisible())
+            source = env.run.source
+            with mock.patch.object(mw.QFileDialog, "getOpenFileName", return_value=(str(source), "")) as picker:
+                self._click(window.home_page.monthly_button)
+            picker.assert_called_once()
+            state = window.controller.state
+            self.assertEqual(state.selected_company_setting_id, COMPANY)
+            self.assertEqual(state.selected_file, source)
+            output = state.selected_output_file
+            self.assertIsNotNone(output)
+            self.assertEqual(output.parent, source.parent)
+            self.assertIn("_JDL取込用_", output.name)
+            self.assertFalse(output.exists())                               # nothing is written by choosing
+            self.assertIn(window.current_page(), (hv.NAV_REVIEW, hv.NAV_OUTPUT))
+            # 2回目: 同じ名前が既にあれば別の名前にする（上書きしない）
+            output.write_text("x", encoding="utf-8")
+            window.start_monthly_import(source)
+            self.assertNotEqual(window.controller.state.selected_output_file, output)
+
+    def test_monthly_import_asks_for_a_company_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env, window = self._window(directory, select=False)
+            window.company_combo.setCurrentIndex(window.company_combo.findData(None))
+            QApplication.processEvents()
+            if window.controller.state.selected_company_setting_id:
+                self.skipTest("この環境では会社が自動で選ばれる")
+            with mock.patch.object(mw.QMessageBox, "information") as told, \
+                    mock.patch.object(mw.QFileDialog, "getOpenFileName") as picker:
+                window.start_monthly_import()
+            told.assert_called_once()
+            picker.assert_not_called()
+
     def test_check_sheet_is_made_next_to_the_saved_jdl_file(self):
         import shutil
 

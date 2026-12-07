@@ -301,6 +301,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.home_page.sample_requested.connect(self.open_sample_conversion)
         self.home_page.sample_mf_jdl_requested.connect(self.open_sample_mf_jdl)
         self.home_page.readiness_requested.connect(self.open_client_readiness)
+        self.home_page.monthly_requested.connect(self.start_monthly_import)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -538,6 +539,8 @@ class AccountingConverterMainWindow(QMainWindow):
         # 出力・照合
         scroll, layout = scroll_page(
             "② 出力・照合（JDLに取り込むファイルを作る）", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
+        self.output_message = ui.MessageBar()    # 毎月の取込で、自動で決めた保存先を知らせる
+        layout.addWidget(self.output_message)
         output_card, output_layout = self._card("保存先")
         output_row = QHBoxLayout()
         self.output_label = QLabel("保存先はまだ選択されていません")
@@ -724,7 +727,58 @@ class AccountingConverterMainWindow(QMainWindow):
         if filename:
             self._select_input(Path(filename))
 
+    def start_monthly_import(self, path: Path | None = None) -> None:
+        """毎月の取込: 選んでいる顧問先で今月のファイルを選び、保存先も決めて ② の手前（または ① 要確認）へ."""
+        from datetime import date
+
+        from accounting_converter.application import monthly_import as mi
+
+        company_id = self.controller.state.selected_company_setting_id
+        if not company_id:
+            QMessageBox.information(
+                self, "今月分を取り込む",
+                "先に、画面上の「会社」で顧問先を選んでください。初めての顧問先は「会社を追加」から登録します。")
+            return
+        settings = app_settings()
+        if path is None:
+            start = str(settings.value(mi.settings_key(company_id, "input"), "") or "")
+            filename, _ = QFileDialog.getOpenFileName(
+                self, "今月の仕訳データを選択（CSV / TXT）", start,
+                "仕訳データ (*.csv *.txt);;CSV files (*.csv);;Text files (*.txt);;All files (*)",
+            )
+            if not filename:
+                return
+            path = Path(filename)
+        settings.setValue(mi.settings_key(company_id, "input"), str(path.parent))
+        self._select_input(path)
+        state = self.controller.state
+        if state.selected_file is None or state.selected_company_setting_id != company_id:
+            return    # 読めない形式など: 画面に出ている理由のまま
+        folder = Path(str(settings.value(mi.settings_key(company_id, "output"), "") or path.parent))
+        if not folder.is_dir():
+            folder = path.parent
+        output = mi.new_output_path(
+            folder, report_company_name(self.controller, company_id), date.today(), conversion_output_paths)
+        settings.setValue(mi.settings_key(company_id, "output"), str(folder))
+        self._render(self.controller.select_output_file(output))
+        self._refresh_current_csv_readiness()
+        state = self.controller.state
+        pending = (state.pending_account_confirmations + state.pending_subaccount_confirmations
+                   + state.pending_tax_confirmations)
+        self.show_page(hv.NAV_REVIEW if pending else hv.NAV_OUTPUT)
+        if pending:
+            QMessageBox.information(
+                self, "今月分を取り込む",
+                f"今月新しく出た科目などの確認が {pending}件あります。「① 要確認」で確認してから、"
+                "「② 出力・照合」に進んでください（先月までに決めた対応はそのまま使います）。")
+        else:
+            self.output_message.show_message(
+                "info",
+                f"今月分の準備ができました。保存先は自動で決めました: {output.name}（{output.parent}）。"
+                "変えるときは「保存先を選ぶ…」。内容を確かめて「② JDLに取り込むファイルを作る」を押してください。")
+
     def _select_input(self, path: Path) -> None:
+        self.output_message.clear_message()
         self._render(self.controller.select_file(path))
         self._refresh_current_csv_readiness()
         self._hint_freee_trial(path)
@@ -946,6 +1000,7 @@ class AccountingConverterMainWindow(QMainWindow):
             QMessageBox.warning(self, "JDL用CSVの保存先", refusal_message(existing))
             return
         if output is not None:
+            self.output_message.clear_message()
             self._render(self.controller.select_output_file(output))
             if self.controller.state.selected_file:
                 self._refresh_current_csv_readiness()
