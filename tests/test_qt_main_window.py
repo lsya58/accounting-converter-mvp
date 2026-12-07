@@ -238,6 +238,28 @@ class MainWindowTest(unittest.TestCase):
             self.assertFalse(window.work_saved_label.isVisible())
             self.assertEqual(window.convert_button.text(), "② JDLに取り込むファイルを作る")
 
+    def test_check_sheet_is_made_next_to_the_saved_jdl_file(self):
+        import shutil
+
+        from accounting_converter.ui.view_models import ConversionResultPresentation
+
+        with tempfile.TemporaryDirectory() as directory:
+            _env, window = self._window(directory)
+            output = Path(directory) / "out.csv"
+            shutil.copyfile(Path("tests/evidence/freee_to_jdl_t2/freee_to_jdl_import_0002.csv"), output)
+            result = ConversionResultPresentation(True, 3, 3, "2749", "2749", 0, True, output)
+            window._render(replace(window.controller.state, result_presentation=result))
+            window.show_page(hv.NAV_OUTPUT)
+            QApplication.processEvents()
+            with mock.patch.object(mw.QDesktopServices, "openUrl") as opened:
+                self._click(window.check_sheet_button)
+            made = Path(directory) / "取込前チェック表_out.html"
+            self.assertTrue(made.exists())
+            opened.assert_called_once()
+            self.assertIn("→ JDL", made.read_text(encoding="utf-8"))
+            window._render(replace(window.controller.state, result_presentation=None))
+            self.assertFalse(window.check_sheet_button.isVisible())
+
     # ---------------------------------------------------------------- the existing screens stay reachable
     def test_each_existing_screen_opens_from_its_page(self):
         from accounting_converter.ui_qt import migration_status_dialog, ready_only_dialog

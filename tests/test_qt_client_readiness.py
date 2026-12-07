@@ -1,0 +1,48 @@
+"""30秒チェックの画面: 選ぶたびに答えが変わり、何も保存しない."""
+from __future__ import annotations
+
+from tests import _appdata_guard  # noqa: F401
+
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtWidgets import QApplication
+
+    from accounting_converter.ui_qt.client_readiness_dialog import ClientReadinessDialog
+
+    PYSIDE6_AVAILABLE = True
+except ModuleNotFoundError:
+    PYSIDE6_AVAILABLE = False
+
+
+def pick(combo, value):
+    combo.setCurrentIndex(combo.findData(value))
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class ClientReadinessDialogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_answer_follows_the_choices(self):
+        dialog = ClientReadinessDialog()
+        self.assertIn("まだ選んでいない項目", dialog.answer.text())
+        pick(dialog.source, "mf")
+        pick(dialog.accounting, False)
+        pick(dialog.taxation, False)
+        pick(dialog.credit, "一括比例配分")
+        self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
+        self.assertIn("取込前チェック表", dialog.details.text())
+        pick(dialog.taxation, True)                  # MF→JDL の税抜・簡易はまだ書けない
+        self.assertTrue(dialog.credit.isHidden())
+        self.assertTrue(dialog.answer.text().startswith("× いまはまだ使えません"), dialog.answer.text())
+        pick(dialog.source, "freee")
+        self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
+
+
+if __name__ == "__main__":
+    unittest.main()

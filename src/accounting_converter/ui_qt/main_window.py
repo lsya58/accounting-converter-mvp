@@ -263,6 +263,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.home_page.navigate.connect(self.show_page)
         self.home_page.sample_requested.connect(self.open_sample_conversion)
         self.home_page.sample_mf_jdl_requested.connect(self.open_sample_mf_jdl)
+        self.home_page.readiness_requested.connect(self.open_client_readiness)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -571,7 +572,14 @@ class AccountingConverterMainWindow(QMainWindow):
         help_button.clicked.connect(self._show_jdl_help)
         report_button = QPushButton("検証レポート")
         report_button.clicked.connect(self._show_report)
+        self.check_sheet_button = QPushButton("取込前チェック表を作る（印刷用）")
+        self.check_sheet_button.setToolTip(
+            "保存したファイルの仕訳の数・貸借の合計・税区分ごとの金額を1枚にまとめ、JDL の集計と見比べる欄をつけます"
+            "（保存したファイルと同じフォルダに作ります。外へは送りません）")
+        self.check_sheet_button.clicked.connect(self._make_check_sheet)
+        self.check_sheet_button.hide()
         result_actions.addWidget(open_button)
+        result_actions.addWidget(self.check_sheet_button)
         result_actions.addStretch(1)
         result_actions.addWidget(help_button)
         result_actions.addWidget(report_button)
@@ -1462,6 +1470,35 @@ class AccountingConverterMainWindow(QMainWindow):
             "画面や設定が異なる場合は、実行せず担当者へ確認してください。",
         )
 
+    def open_client_readiness(self) -> None:
+        """30秒チェック（読むだけ）: 顧問先の会計ソフト × JDL の会社の設定で、いま使えるか."""
+        from .client_readiness_dialog import ClientReadinessDialog
+
+        ClientReadinessDialog(self).exec()
+
+    def _make_check_sheet(self) -> None:
+        """取込前チェック表（A4 1枚）: 保存した JDL のファイルを読み直して数える。同じフォルダに作って開く."""
+        from accounting_converter.application import import_check_sheet as ics
+
+        state = getattr(self, "_shown_state", None) or self.controller.state
+        result = state.result_presentation
+        if not (result and result.successful and result.output_path):
+            return
+        company = next((item for item in state.companies
+                        if item.company_setting_id == state.selected_company_setting_id), None)
+        source = hv.FORMAT_LABELS.get(hv.source_format(state), "入力").split("（")[0]
+        data = ics.CheckSheetInput(
+            Path(result.output_path), f"{source} → JDL", client=company.display_name if company else "",
+            stopped=ics.stopped_from_counts(result.input_journal_count, result.output_journal_count,
+                                            "変換の前の確認で止めた仕訳（理由は検証レポート）"))
+        try:
+            path = ics.write_sheet(data)
+        except (OSError, ValueError, UnicodeDecodeError) as error:
+            QMessageBox.warning(self, "取込前チェック表を作れませんでした", str(error))
+            return
+        self.result_label.setToolTip(f"取込前チェック表: {path}")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
     def _open_output_folder(self) -> None:
         result = self.controller.state.result_presentation
         if result and result.output_path:
@@ -1539,6 +1576,8 @@ class AccountingConverterMainWindow(QMainWindow):
             )
             self.work_saved_label.setText(result.work_saved)
             self.work_saved_label.setVisible(bool(result.work_saved))
+            self.check_sheet_button.setVisible(bool(result.successful and result.output_path))
+        self._shown_state = state          # 取込前チェック表は、画面に出ている結果から作る
         if self.nav.current == hv.NAV_HOME:
             self._start_home_overview()
         if self.nav.current == hv.NAV_DIAGNOSIS:
