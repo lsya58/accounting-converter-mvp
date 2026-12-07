@@ -167,6 +167,23 @@ def inherited_line(parent_code: str, inherited: dict[str, str]) -> str:
     return f"親科目から引き継ぐ設定（追加前の PDF の印字）: {setting}"
 
 
+# 2026-12-07 実機（0002、全体レビュー）: 補助のなかった 6121 売上高に補助 0001 を足すと、JDL が既存の 6121 の仕訳
+# 9件を自動で 6121-0001 に移した。仕訳がある科目に初めて補助を足すと、過去の仕訳まで補助つきに変わる
+FIRST_SUBACCOUNT_WARNING = (
+    "この科目には、まだ補助がありません。初めて補助を足すと、この科目の今までの仕訳はすべて、新しい補助に移ります"
+    "（JDL が自動で移します）。顧問先の会社では、税理士に確認してから行ってください"
+)
+
+
+def first_subaccount_parents(subaccounts: Sequence[SubaccountRequest], before) -> set[str]:
+    """追加前の一覧で補助が1つもない親科目（ここに補助を足すと、過去の仕訳が補助に移る）。一覧がなければ全部とみなす。"""
+    parents = {request.parent_code for request in subaccounts}
+    if before is None:
+        return parents
+    with_subs = {item.parent_account_code for item in getattr(before, "subaccounts", ())}
+    return parents - with_subs
+
+
 def render_entry_guide(
     accounts: Sequence[AccountRequest],
     subaccounts: Sequence[SubaccountRequest],
@@ -207,10 +224,16 @@ def render_entry_guide(
             ),
             "",
         ]
+    first_parents = first_subaccount_parents(subaccounts, before)
     for number, request in enumerate(subaccounts, start=1):
         lines += [
             f"補助 {number}. 「{request.parent_code} {request.parent_name}」の行を選び、「補助追加」",
             f"    コード: {int(request.code)}（{request.saved_code} になります）  補助名称: {request.saved_name}",
+            *(
+                [f"    注意: {FIRST_SUBACCOUNT_WARNING}" if before is not None else f"    注意: 補助がまだない科目なら、{FIRST_SUBACCOUNT_WARNING[len('この科目には、まだ補助がありません。'):]}"]
+                if request.parent_code in first_parents
+                else []
+            ),
             "",
         ]
     lines.append("おわりに: もう一度「科目印刷」で PDF を保存し、照合にかけてください（追加後の一覧）。")
