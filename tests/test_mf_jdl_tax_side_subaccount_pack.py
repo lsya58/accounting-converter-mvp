@@ -66,6 +66,20 @@ def with_subaccounts(output: bytes) -> bytes:
 
 
 class TaxSideSubaccountPackTest(unittest.TestCase):
+    def test_real_reexport_from_0002_matches_the_pack(self) -> None:
+        import contextlib
+        from accounting_converter.tools import convert_journals
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = convert_journals.main([
+                "check-jdl",
+                "--sent", str(PACK / "jdl_import_pack_cp932.csv"),
+                "--reexport", str(PACK / "reexport_202702.csv"),
+            ])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("結果: 一致", out.getvalue())
+
     def test_pack_is_the_route_output_plus_subaccount_columns(self) -> None:
         source, output = route_output()
         pack = with_subaccounts(output)
