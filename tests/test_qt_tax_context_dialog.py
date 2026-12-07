@@ -84,6 +84,21 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_save_button_stays_on_screen_when_the_window_is_short(self) -> None:
+        # 1366×768・150% の作業領域は高さ約 480: 中身はスクロールし、ボタン行は下に残る。
+        from PySide6.QtCore import QPoint
+
+        dialog = JdlTaxContextConfirmationDialog(_Controller(succeeds=True), "company-1")
+        self.addCleanup(dialog.deleteLater)
+        dialog.resize(900, 420)
+        dialog.show()
+        self.app.processEvents()
+        self.assertLessEqual(dialog.height(), 420)
+        corner = dialog.save_button.mapTo(dialog, QPoint(dialog.save_button.width(), dialog.save_button.height()))
+        self.assertLessEqual(corner.y(), dialog.height())
+        self.assertTrue(dialog._body_scroll.verticalScrollBar().isVisible())
+        dialog.close()
+
     def test_checkbox_controls_save_and_success_accepts(self) -> None:
         controller = _Controller(succeeds=True)
         dialog = JdlTaxContextConfirmationDialog(controller, "company-1")

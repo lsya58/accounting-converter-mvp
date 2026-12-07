@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 from accounting_converter.ui_qt.main_window import AccountingConverterMainWindow, fit_window_to_screen
 from accounting_converter.ui_qt.theme import apply_light_theme
-from accounting_converter.ui_qt.widgets import install_wheel_guard
+from accounting_converter.ui_qt.widgets import install_screen_fit, install_wheel_guard
 
 
 def _preferred_font() -> QFont:
@@ -41,6 +41,7 @@ def main() -> int:
     install_japanese_buttons(app)
     apply_light_theme(app)  # light palette even when Windows is in dark mode
     install_wheel_guard(app)  # どの画面でも、ホイールで科目・数値・日付が勝手に変わらない
+    install_screen_fit(app)  # 1366×768・150% でも、窓と確認画面の下のボタンが画面の外に出ない
     window = AccountingConverterMainWindow()
     window.show()
     fit_window_to_screen(window)  # 150% 表示などで窓の下がタスクバーに隠れないように
