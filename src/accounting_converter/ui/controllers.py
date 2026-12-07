@@ -1086,9 +1086,14 @@ class AccountingConverterController:
             resolved = self.company_store.resolve(company_id)
         except Exception:  # noqa: BLE001 - an unreadable setting is simply not available here
             return False, "COMPANY_SETTING_NOT_AVAILABLE"
+        from accounting_converter.application import mf_roundtrip_review as mf
+
+        if (resolved.profile is not None and resolved.context is None
+                and mf.is_moneyforward(resolved.profile)):
+            # 税設定の確認前の MF の会社: 設定は壊れていない（「読み込めません」と言わない）
+            return False, "JDL_TAX_CONTEXT_NOT_CONFIRMED"
         if not resolved.available or resolved.profile is None:
             return False, "COMPANY_SETTING_NOT_AVAILABLE"
-        from accounting_converter.application import mf_roundtrip_review as mf
 
         if mf.is_moneyforward(resolved.profile):  # Phase 2: only with an explicit pilot entry (disabled by default)
             entry, reason = mf.route_status(resolved, self._jdl_roundtrip_pilot_file())
