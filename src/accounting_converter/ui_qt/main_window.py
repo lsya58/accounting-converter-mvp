@@ -2884,7 +2884,7 @@ class CompanyMappingUpdateDialog(QDialog):
         )
         view.setVisible(kind == "subaccounts")
         bulk_button = QPushButton(
-            "名前が同じ科目などをまとめて確認…" if kind == "accounts" else "同じ名前の補助をまとめて確認…"
+            "候補のある科目をまとめて確認（名前が同じ・似ている）…" if kind == "accounts" else "同じ名前の補助をまとめて確認…"
         )
         bulk_button.setObjectName("primaryButton")
         bulk_button.setVisible(kind in {"accounts", "subaccounts"})
