@@ -5,11 +5,21 @@ import unittest
 
 from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+import os
 
-from accounting_converter.ui_qt.app import install_japanese_buttons
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from accounting_converter.ui_qt.app import install_japanese_buttons
+
+    PYSIDE6_AVAILABLE = True
+except ModuleNotFoundError:  # CI の一部は PySide6 なし
+    PYSIDE6_AVAILABLE = False
 
 
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
 class JapaneseButtonTests(unittest.TestCase):
     def test_standard_buttons_are_japanese_when_translation_is_bundled(self) -> None:
         app = QApplication.instance() or QApplication([])
