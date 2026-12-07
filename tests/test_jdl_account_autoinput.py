@@ -593,7 +593,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             return True
 
         driver = self._window_driver(win32, done, confirm=confirm)
-        with self.assertRaisesRegex(RuntimeError, "確認のあと、前面が JDL の画面ではありません"):
+        with self.assertRaisesRegex(RuntimeError, "確認のあと、JDL の画面が前面から外れ、前に戻せません"):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertEqual([], done)
 

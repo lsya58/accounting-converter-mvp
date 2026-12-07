@@ -532,7 +532,7 @@ class JdlUiDriver:
             if not (self.confirm_save if save else self.confirm)(prompt):
                 return False
             if self.win32.foreground() != jdl_front:
-                raise RuntimeError(f"{number} 手目: 確認のあと、前面が JDL の画面ではありません。{self._where()}何もしないで止めます。")
+                self._restore_front_after_answer(number, jdl_front)
             # 押した直後の手の動き（マウスを少し動かす）を人の入力と数えないよう、少し待ってから基準を取る
             self.pause(self.AFTER_ANSWER_SECONDS)
             self._mark_input_baseline()
@@ -578,6 +578,29 @@ class JdlUiDriver:
         # ボタン・Enter のあとは画面が開いたり閉じたりするので、次の手（画面の確認など）で覚え直す
         self._focus_may_move = action.kind in ("press_button", "press_dialog_button") or (action.kind == "key" and action.value == "ENTER")
         self._expected_focus = self.win32.focus()
+
+    def _restore_front_after_answer(self, number: int, jdl_front: int) -> None:
+        """確認の窓を押したあと、JDL の画面が前面から外れていたとき（2026-12-07 実機: 保存の確認のあと JDL 本体が前に来た）。
+
+        同じ画面がまだ開いていれば前に戻し、前面・入力位置が確認の前と同じになったときだけ続ける。
+        1つでも違えば止める（何も押さない）。"""
+        where = self._where()
+        if not jdl_front or not self.win32.is_window(jdl_front):
+            raise RuntimeError(f"{number} 手目: 確認のあと、確認の前の JDL の画面がありません。{where}何もしないで止めます。")
+        self.win32.set_foreground(jdl_front)
+        self.pause(0.3)
+        problems = []
+        if self.win32.foreground() != jdl_front:
+            problems.append("前に戻せません")
+        elif self._expected_front and not self._focus_inside(self._expected_front):
+            problems.append("入力位置が画面の中にありません")
+        elif not self._focus_may_move and self.win32.focus() != self._expected_focus:
+            problems.append("入力中の欄が確認の前と違います")
+        if problems:
+            raise RuntimeError(
+                f"{number} 手目: 確認のあと、JDL の画面が前面から外れ、{problems[0]}。{where}何もしないで止めます。"
+            )
+        print(f"（{number} 手目: 確認のあと JDL の画面が前面から外れていたので、前に戻しました。{where}）")
 
     AFTER_ANSWER_SECONDS = 1.2  # 確認の窓で押したあと、手がマウスから離れるまで
     INPUT_MARGIN_MS = 100  # 自分が送った入力の時刻の揺れ（GetTickCount の刻みは約 16ms）
