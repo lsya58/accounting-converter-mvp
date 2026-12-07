@@ -74,6 +74,55 @@ class PlacementTest(unittest.TestCase):
         self.assertIn("別のモニター", placement_problem((2000, 100, 2460, 360), dialog, [SCREEN, SECOND]))
 
 
+class PlacementEdgeTest(unittest.TestCase):
+    """モニターの並び方・大きさの端のケース（PC なしで足したテスト。2026-12-07）."""
+
+    def test_monitors_stacked_vertically(self) -> None:
+        top = (0, -1080, 1920, -40)  # 上に2台目（主モニターより上は負の座標）
+        dialog = (600, -900, 1400, -300)
+        rect = place(SIZE, dialog, [SCREEN, top])
+        self.assertIsNotNone(rect)
+        self.assertTrue(top[0] <= rect[0] and top[1] <= rect[1] and rect[2] <= top[2] and rect[3] <= top[3])
+        self.assertFalse(overlaps(rect, dialog))
+        self.assertIsNone(placement_problem(rect, dialog, [SCREEN, top]))
+        # 上下のモニターをまたぐ入力画面では置かない（止める側）
+        self.assertIsNone(place(SIZE, (600, -300, 1400, 300), [SCREEN, top]))
+
+    def test_monitor_left_of_primary_has_negative_origin(self) -> None:
+        left = (-1920, 0, 0, 1040)
+        dialog = (-1800, 100, -1100, 700)
+        rect = place(SIZE, dialog, [SCREEN, left])
+        self.assertEqual((-1100 + 8, 100, -1100 + 8 + 460, 100 + 260), rect)  # 右に置く
+        # 右に入らなければ左、左にも入らなければ下（負の座標でも同じ順）
+        wide = (-1700, 100, -300, 600)
+        rect = place(SIZE, wide, [SCREEN, left])
+        self.assertIsNotNone(rect)
+        self.assertGreaterEqual(rect[1], 600 + 8)
+        self.assertTrue(left[0] <= rect[0] and rect[2] <= left[2])
+        # 主モニターへはみ出さない
+        self.assertIsNone(placement_problem(rect, wide, [SCREEN, left]))
+
+    def test_window_larger_than_screen_never_placed(self) -> None:
+        small = (0, 0, 800, 600)
+        self.assertIsNone(place((900, 200), None, [small]))
+        self.assertIsNone(place((300, 700), None, [small]))
+        self.assertIsNone(place((900, 700), (100, 100, 300, 300), [small]))
+        self.assertIsNone(place((0, 260), None, [SCREEN]))
+        self.assertIsNone(place(SIZE, None, []))
+
+    def test_fallback_area_must_be_a_real_work_area(self) -> None:
+        # 入力画面がないとき: 指定の作業領域が今のモニターの中にあればそこ、なければ最初の作業領域の右下
+        rect = place(SIZE, None, [SCREEN, SECOND], fallback_area=SECOND)
+        self.assertEqual((3840 - 8 - 460, 1040 - 8 - 260, 3840 - 8, 1040 - 8), rect)
+        rect = place(SIZE, None, [SCREEN, SECOND], fallback_area=(5000, 0, 6000, 1000))
+        self.assertEqual((1920 - 8 - 460, 1160 - 8 - 260, 1920 - 8, 1160 - 8), rect)
+
+    def test_dialog_touching_the_edge_still_counts_as_inside(self) -> None:
+        dialog = (0, 0, 900, 700)  # 作業領域の角にぴったり
+        rect = place(SIZE, dialog, [SCREEN])
+        self.assertEqual((908, 8, 908 + 460, 8 + 260), rect)
+
+
 class SessionTest(unittest.TestCase):
     def setUp(self) -> None:
         if not PYSIDE6_AVAILABLE:

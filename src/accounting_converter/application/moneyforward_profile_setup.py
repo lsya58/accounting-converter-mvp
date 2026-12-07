@@ -53,6 +53,11 @@ from accounting_converter.profiles.known_formats import (
 )
 
 
+# MF→JDL（移行の画面）で実機で確かめた JDL の会社の設定（_tax_context_compatible と同じ範囲。
+# tests/test_jdl_company_route_table.py が docs の表とコードの判定を突き合わせる）
+MF_VERIFIED_COMPANIES = "税抜経理・原則課税・一括比例配分方式、税込経理・原則課税・個別対応方式、税込経理・簡易課税"
+
+
 def unverified_company_reason(context: JdlTargetContext) -> str:
     """JDL の会社設定が確認済みでも、移行の書き出し（MF→JDL）がまだ実機で確かめていない組み合わせなら、その理由.
 
@@ -61,23 +66,29 @@ def unverified_company_reason(context: JdlTargetContext) -> str:
     from accounting_converter.adapters.output.jdl.models import (
         JdlContextConfirmationState, JdlInputTaxCreditMethod, JdlTaxationMethod,
     )
+    from accounting_converter.application import jdl_company_messages as messages
     from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
 
     if context.confirmation_state is not JdlContextConfirmationState.CONFIRMED:
         return ""
     mode = context.tax_processing_mode
     method = context.effective_taxation_method
+    credit = context.effective_input_tax_credit_method
+    credit_label = {
+        JdlInputTaxCreditMethod.PROPORTIONAL: "一括比例配分方式",
+        JdlInputTaxCreditMethod.INDIVIDUAL: "個別対応方式",
+    }.get(credit, "控除方式が全額控除または未確認")
     if mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.SIMPLIFIED:
-        return "税抜経理・簡易課税の会社へ MF の仕訳を書き出すことには、まだ対応していません（実機で確かめてから対応します）"
+        return messages.unverified_company("税抜経理・簡易課税", MF_VERIFIED_COMPANIES)
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.STANDARD
-            and context.effective_input_tax_credit_method is not JdlInputTaxCreditMethod.PROPORTIONAL):
-        return "税抜経理・原則課税の会社は、一括比例配分方式の会社でしか実機で確かめていません（ほかの控除方式は未確認）"
+            and credit is not JdlInputTaxCreditMethod.PROPORTIONAL):
+        return messages.unverified_company(f"税抜経理・原則課税・{credit_label}", MF_VERIFIED_COMPANIES)
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED and method is JdlTaxationMethod.STANDARD
-            and context.effective_input_tax_credit_method is not JdlInputTaxCreditMethod.INDIVIDUAL):
-        return "税込経理・原則課税の会社は、個別対応方式の会社でしか実機で確かめていません（一括比例配分・全額控除は未確認）"
+            and credit is not JdlInputTaxCreditMethod.INDIVIDUAL):
+        return messages.unverified_company(f"税込経理・原則課税・{credit_label}", MF_VERIFIED_COMPANIES)
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED and method is JdlTaxationMethod.SIMPLIFIED
             and context.simplified_business_category is None):
-        return "簡易課税の会社は、会社の設定で主たる事業区分を確かめてください"
+        return messages.SIMPLIFIED_CATEGORY_NEEDED
     return ""
 
 

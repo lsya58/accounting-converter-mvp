@@ -4,7 +4,7 @@
 元ファイルは読むだけで変更しません。1件でも止まった仕訳があればファイルを作りません（一部だけの取込を防ぐため）。
 弥生→freee は従来の `yayoi_to_freee` と同じ結果です（[yayoi_to_freee.md](yayoi_to_freee.md)）。
 
-## 対応している矢印（2026-12-05）
+## 対応している矢印（2026-12-05、2026-12-07 に freee→MF・MF の行を今のコードにそろえた）
 
 | 入力元 → 変換先 | 状態 | 根拠 |
 | --- | --- | --- |
@@ -14,8 +14,9 @@
 | **弥生 → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（3仕訳） | `tests/evidence/yayoi_to_mf_t3/` |
 | JDL・弥生 → 弥生 | **検証用（実機未確認）**。`--probe-unverified-target` を付けたときだけ弥生インポート形式を書き出す。根拠は弥生の公式説明のみ。変換画面にはまだ出さない | 下の「弥生への検証手順」 |
 | **freee（新CSV）→ JDL** | 試行版（画面・コマンド）。税込経理の freee からも読む（2026-12-06、税込経理の事業所から実際に出力した（新）CSV で確認。`tests/evidence/freee_taxincl_source_t1/`）。決算書表示名が科目名と違う科目（現金→現金及び預金 など）は止めず、確認シートの最後の列「元の科目の決算書表示名（参考）」に出す（科目は人が確定する）。管理番号がある仕訳は、画面の「freee の管理番号を外して変換する」（コマンドは `--drop-freee-reference-number`、sheet・check・convert とも）を選んだときだけ外して変換し、外した番号を「_管理番号を外した仕訳.csv」に残す（Reo の判断 2026-12-06）。**この出力を JDL エビデンス用会社 0002 に取り込み、再Exportが一致**（3仕訳、2026-12-06）。仮払・仮受消費税の行は本体の行に戻す（2026-12-05 判断） | `tests/evidence/freee_to_jdl_t2/` |
-| MF → freee | 止まる。MF のエクスポートに税額の列がなく、freee は税額空欄を 0 円で登録するため | `freee_target_import_t1` O5 |
-| freee → 各ソフト | 止まる。freee の読み取りは診断のみ（正式な対応前） | current_evidence_status.md |
+| MF → freee | 選べない（変換画面に MF の入力元がない）。MF のエクスポートに税額の列がなく、freee は税額空欄を 0 円で登録するため | `freee_target_import_t1` O5 |
+| freee（新CSV）→ MF | 試行版（コードの経路あり）。変換先 MF で確かめた税区分・形だけ書く。freee から作ったファイルの MF への取込は未確認 | 変換先 MF の Evidence は `tests/evidence/mf_target_writer_t2/` |
+| MF → 各ソフト（変換画面） | 変換画面では MF を入力元に選べない（MF の書き出しに税額の列がないため。案は [mf_as_conversion_source.md](../design/mf_as_conversion_source.md)）。MF→JDL は移行の画面（データ取込の「仕訳データを選ぶ」）で行う | current_evidence_status.md |
 
 ## 画面から使う
 

@@ -17,6 +17,7 @@ from accounting_converter.adapters.output.jdl import journal_import as jdi
 from accounting_converter.adapters.output.moneyforward import journal_import as mfi
 from accounting_converter.adapters.output.yayoi import import_format as yif
 from accounting_converter.application import format_fixes as ff
+from accounting_converter.application import jdl_company_messages
 from accounting_converter.application import freee_target as ft
 from accounting_converter.application.freee_source import load_freee_entries
 from accounting_converter.application.source_account_note import with_source_account_notes
@@ -236,8 +237,7 @@ def check_jdl_company(request: ConversionRequest) -> None:
         )
     if request.jdl_company not in jdi.WRITABLE_COMPANIES:
         raise JournalConversionError(
-            f"JDL の「{request.jdl_company}」の会社への書き出しには、まだ対応していません"
-            f"（対応: {'、'.join(jdi.WRITABLE_COMPANIES)}）"
+            jdl_company_messages.unverified_company(request.jdl_company, "、".join(jdi.WRITABLE_COMPANIES))
         )
     if (request.jdl_company not in jdi.SIMPLIFIED_COMPANIES and request.jdl_tax_method == jdi.INDIVIDUAL
             and not request.jdl_individual_confirmed):
@@ -247,8 +247,7 @@ def check_jdl_company(request: ConversionRequest) -> None:
         )
     if request.jdl_company in jdi.SIMPLIFIED_COMPANIES and request.jdl_simplified_category not in JDL_SIMPLIFIED_CATEGORIES:
         raise JournalConversionError(
-            "簡易課税の JDL の会社では、会社の設定で主たる事業区分を確かめて選んでください"
-            f"（{'、'.join(JDL_SIMPLIFIED_CATEGORIES)}）。課税売上はすべてその事業区分（売N種）で書きます"
+            jdl_company_messages.SIMPLIFIED_CATEGORY_NEEDED + "。課税売上はすべてその事業区分（売N種）で書きます"
         )
 
 
