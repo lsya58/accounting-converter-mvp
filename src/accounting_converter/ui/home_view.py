@@ -110,7 +110,7 @@ def company_lines(state: AppState, tax_context_text: str) -> tuple[str, ...]:
         f"入力形式: {FORMAT_LABELS.get(source_format(state), '—')}",
         f"会計期間（仕訳データの日付範囲）: {period}",
         f"JDL環境: {state.jdl_environment_label}",
-        f"科目一覧: {state.jdl_master_state}（最終更新日: {state.jdl_master_updated_at or '未確認'}）",
+        f"JDLの設定: {state.jdl_master_state}（科目一覧の最終更新日: {state.jdl_master_updated_at or '未確認'}）",
         tax_context_text,
     )
 
@@ -264,7 +264,7 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
                                   "settings", "設定へ（JDL税設定）", 2))
     if pending:
         actions.append(NextAction(f"変換前に確認が必要な設定があります: {pending_text(breakdown)}（設定の数）。",
-                                  "review", "要確認で設定を確認", 2))
+                                  "review", "要確認へ（① 顧問先の科目を合わせる）", 2))
 
     if fmt is RecognizedFormat.YAYOI and company is not None:
         accountant = approvals = "—"
@@ -345,7 +345,7 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
         if fmt is RecognizedFormat.YAYOI and company is None:
             notes.append("会社を選ぶと弥生データの正式診断を行います。")
     if state.selected_file is not None and company is not None and state.selected_output_file is None:
-        actions.append(NextAction("JDL用CSVの保存先を選んでください。", "output", "出力・照合へ", 5))
+        actions.append(NextAction("② JDLに取り込むファイルの保存先を選んでください。", "output", "出力・照合へ", 5))
     if (state.conversion_available and state.selected_output_file is not None
             and not (state.result_presentation and state.result_presentation.successful)):
         actions.append(NextAction("全件を変換できます。内容を確認して変換してください。", "output", "出力・照合へ", 5))

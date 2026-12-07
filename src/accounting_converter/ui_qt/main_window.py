@@ -2943,7 +2943,7 @@ class CompanyMappingUpdateDialog(QDialog):
         for column, mode in (
             (0, QHeaderView.ResizeMode.ResizeToContents),
             (1, QHeaderView.ResizeMode.Interactive),
-            (2, QHeaderView.ResizeMode.Stretch),
+            (2, QHeaderView.ResizeMode.Interactive),       # 元の科目名は短い: 対応先（候補と理由つき）に幅を回す
             (3, QHeaderView.ResizeMode.Interactive),
             (4, QHeaderView.ResizeMode.Stretch),
             (5, QHeaderView.ResizeMode.ResizeToContents),
@@ -2951,6 +2951,7 @@ class CompanyMappingUpdateDialog(QDialog):
         ):
             header_view.setSectionResizeMode(column, mode)
         table.setColumnWidth(1, 150)
+        table.setColumnWidth(2, 200)
         table.setColumnWidth(3, 150)
         if kind != "subaccounts":
             # Accounts have no parent; hide the empty parent columns.
@@ -3025,6 +3026,9 @@ class CompanyMappingUpdateDialog(QDialog):
                 target.setCurrentIndex(target.findData(item.exact_candidate))
             elif item.exact_candidate == PARENT_ONLY_SELECTION:
                 target.setCurrentIndex(target.findData(PARENT_ONLY_SELECTION))
+            # 切れても全文が読めるように（「会議費（表示名が一致し…」）
+            target.setToolTip(target.currentText())
+            target.currentTextChanged.connect(target.setToolTip)
             confirmed = QCheckBox()
             _set_confirmation_text(confirmed, target.currentData())
             confirmed.setEnabled(target.currentData() is not None)

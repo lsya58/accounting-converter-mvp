@@ -295,7 +295,7 @@ class HomePresentationTest(unittest.TestCase):
                         self.assertTrue(action.button.startswith(("要確認", "変換診断", "出力・照合", "データ取込", "設定")))
         company_a = cases[0]
         self.assertEqual([a.button for a in company_a.next_actions],
-                         ["要確認で設定を確認", "変換診断で理由を見る", "要確認で税理士の判断を見る", "出力・照合へ"])
+                         ["要確認へ（① 顧問先の科目を合わせる）", "変換診断で理由を見る", "要確認で税理士の判断を見る", "出力・照合へ"])
 
     def test_several_usable_outputs_ask_for_a_choice(self):
         home = hv.build_home(state(), yayoi=overview(runs=(_run("NO_TRACKER"), _run("NO_TRACKER", "b.csv")),

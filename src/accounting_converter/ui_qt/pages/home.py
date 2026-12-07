@@ -38,7 +38,7 @@ class HomePage(QWidget):
         self.first_run_card.set_lines([
             "使い方: 顧問先の会計ソフトから出した仕訳のファイルを選んだら、次の2つです。",
             "① 顧問先の科目を、事務所の科目に合わせる（決めたことは顧問先ごとに次回も使えます）",
-            "② 事務所の会計ソフトに取り込むファイルを作る",
+            "② JDLに取り込むファイルを作る（事務所のソフトが freee・MF なら、そのソフトに）",
             "まずは架空のサンプルで、最後まで試せます（お手元のデータは使いません）。",
         ], bullet=False)
         layout.addWidget(self.first_run_card)
