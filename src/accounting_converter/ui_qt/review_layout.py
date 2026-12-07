@@ -39,6 +39,10 @@ def dense_table(table: QTableWidget) -> QTableWidget:
 def checkbox_cell(checkbox: QCheckBox) -> QWidget:
     """Centre a checkbox inside a table cell."""
     holder = QWidget()
+    # On white rows the native box border nearly vanished (Windows, 150%); on the tinted rows it showed. So the
+    # confirmation cell always gets the tinted background (theme: QWidget#checkboxCell).
+    holder.setObjectName("checkboxCell")
+    holder.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
     layout = QHBoxLayout(holder)
     layout.setContentsMargins(6, 0, 6, 0)
     layout.addWidget(checkbox, 0, Qt.AlignmentFlag.AlignCenter)

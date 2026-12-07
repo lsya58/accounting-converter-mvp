@@ -360,6 +360,7 @@ QTableWidget#denseTable QComboBox, QTableWidget#denseTable QLineEdit {{
     border-radius: 6px;
 }}
 QTableWidget#denseTable QCheckBox {{ min-height: 24px; spacing: 6px; }}
+QWidget#checkboxCell {{ background: {COLORS['header']}; border-right: 1px solid {COLORS['border']}; }}
 QTableWidget#denseTable QHeaderView::section {{ padding: 6px 8px; }}
 QFrame#reviewHeader {{
     background: {COLORS['surface']};

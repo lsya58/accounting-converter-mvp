@@ -249,6 +249,14 @@ class ReviewLayoutTest(unittest.TestCase):
         check.setChecked(True)
         self.assertEqual(dialog.tabs.tabText(dialog.category_tabs["accounts"]), "科目 ✓完了")
 
+    def test_confirmation_checkbox_sits_on_a_tinted_cell_so_its_border_shows_on_white_rows(self):
+        from accounting_converter.ui_qt.review_layout import checkbox_cell
+        cell = checkbox_cell(QCheckBox())
+        self.addCleanup(cell.deleteLater)
+        self.assertEqual(cell.objectName(), "checkboxCell")
+        self.assertTrue(cell.testAttribute(Qt.WidgetAttribute.WA_StyledBackground))
+        self.assertIn("QWidget#checkboxCell", APP_STYLE_SHEET)
+
     def test_other_tab_can_be_opened_even_when_nothing_is_left(self):
         review = CompanyMappingUpdateReview(
             company_setting_id="c", source_path=None, context_path=None,
