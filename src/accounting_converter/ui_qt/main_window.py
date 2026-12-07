@@ -443,7 +443,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.review_status_label.setWordWrap(True)
         mapping_layout.addWidget(self.review_status_label)
         mapping_row = QHBoxLayout()
-        self.settings_action = QPushButton("対応の確認を開く")
+        self.settings_action = QPushButton("① 顧問先の科目を、事務所の科目に合わせる")
         self.settings_action.setObjectName("primaryButton")
         self.settings_action.clicked.connect(self._confirm_current_csv)
         mapping_row.addWidget(self.settings_action)
@@ -499,10 +499,10 @@ class AccountingConverterMainWindow(QMainWindow):
             "変換できる仕訳だけを出力…",
             description="弥生のデータで、変換できる仕訳だけを出力します（3つの了承と確認者名の入力が必要です）")
         self.ready_only_button.clicked.connect(self._open_ready_only)
-        self.convert_button = QPushButton("JDL用に変換する")
+        self.convert_button = QPushButton("② JDLに取り込むファイルを作る")
         self.convert_button.setObjectName("primaryButton")
         self.convert_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.convert_button.setAccessibleName("JDL用に変換する（全件）")
+        self.convert_button.setAccessibleName("② JDLに取り込むファイルを作る（全件）")
         self.convert_button.clicked.connect(self._convert)
         convert_row.addWidget(self.ready_only_button)
         convert_row.addStretch(1)
@@ -540,10 +540,14 @@ class AccountingConverterMainWindow(QMainWindow):
         self.result_label = QLabel()
         self.result_label.setWordWrap(True)
         result_layout.addWidget(self.result_label)
+        self.work_saved_label = QLabel()
+        self.work_saved_label.setWordWrap(True)
+        self.work_saved_label.hide()
+        result_layout.addWidget(self.work_saved_label)
         result_actions = QHBoxLayout()
         open_button = QPushButton("保存先を開く")
         open_button.clicked.connect(self._open_output_folder)
-        help_button = QPushButton("JDL取込手順")
+        help_button = QPushButton("JDLへの取り込み方")
         help_button.clicked.connect(self._show_jdl_help)
         report_button = QPushButton("検証レポート")
         report_button.clicked.connect(self._show_report)
@@ -901,7 +905,7 @@ class AccountingConverterMainWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "変換の確認",
-            "JDL用CSVを作成します。\n\n"
+            "JDLに取り込むファイルを作ります。\n\n"
             f"入力仕訳: {summary.simple_journal_count + summary.compound_journal_count}件\n"
             f"保存先: {summary.output_path}\n\n"
             "入力ファイルは変更せず、既存ファイルは上書きしません。",
@@ -1513,6 +1517,8 @@ class AccountingConverterMainWindow(QMainWindow):
                     )
                 )
             )
+            self.work_saved_label.setText(result.work_saved)
+            self.work_saved_label.setVisible(bool(result.work_saved))
         if self.nav.current == hv.NAV_HOME:
             self._start_home_overview()
         if self.nav.current == hv.NAV_DIAGNOSIS:
@@ -1536,7 +1542,7 @@ class AccountingConverterMainWindow(QMainWindow):
         if fmt is RecognizedFormat.JDL:
             self.settings_action.setText("JDL移行内容の確認を開く")
         else:
-            self.settings_action.setText("対応の確認を開く")
+            self.settings_action.setText("① 顧問先の科目を、事務所の科目に合わせる")
         self.settings_action.setAccessibleName(self.settings_action.text())
         self.settings_action.setEnabled(has_input)
         view = (self.mapping_panel.view if has_input and self._mapping_key is not None

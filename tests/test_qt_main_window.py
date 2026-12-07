@@ -222,6 +222,22 @@ class MainWindowTest(unittest.TestCase):
             self._idle(window)
             self.assertEqual(self._value(window, "元仕訳"), f"{env.overview()['total']:,}")
 
+    def test_result_card_shows_the_journals_not_typed_by_hand(self):
+        from accounting_converter.ui.view_models import ConversionResultPresentation
+
+        with tempfile.TemporaryDirectory() as directory:
+            _env, window = self._window(directory)
+            result = ConversionResultPresentation(True, 3, 3, "100", "100", 0, True, Path("out.csv"),
+                                                  work_saved="手で入力せずに済んだ仕訳: 3件（約2分の目安）")
+            window._render(replace(window.controller.state, result_presentation=result))
+            window.show_page(hv.NAV_OUTPUT)
+            QApplication.processEvents()
+            self.assertTrue(window.work_saved_label.isVisible())
+            self.assertIn("手で入力せずに済んだ仕訳: 3件", window.work_saved_label.text())
+            window._render(replace(window.controller.state, result_presentation=replace(result, work_saved="")))
+            self.assertFalse(window.work_saved_label.isVisible())
+            self.assertEqual(window.convert_button.text(), "② JDLに取り込むファイルを作る")
+
     # ---------------------------------------------------------------- the existing screens stay reachable
     def test_each_existing_screen_opens_from_its_page(self):
         from accounting_converter.ui_qt import migration_status_dialog, ready_only_dialog

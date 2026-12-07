@@ -247,6 +247,8 @@ class FirstReleaseGuiWorkflowTests(unittest.TestCase):
             # 手作業が減った件数: 会社設定と同じアプリのフォルダにだけ記録し、画面の文に出す
             self.assertIn("手で入力せずに済んだ仕訳", completed.user_message)
             self.assertIn("1仕訳30秒で計算した控えめな目安", completed.user_message)
+            # メイン画面の「変換結果」カードにも同じ件数を出す（user_message は別画面の表示なので）
+            self.assertIn("手で入力せずに済んだ仕訳", completed.result_presentation.work_saved)
             self.assertTrue((Path(store.root_dir).parent / "作業の記録.csv").exists())
 
     def test_valid_selection_enables_formal_conversion_and_summary(self) -> None:

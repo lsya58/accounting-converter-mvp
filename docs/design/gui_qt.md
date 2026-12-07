@@ -27,7 +27,7 @@ Qt側はファイル選択、drop、dialog、backend呼出し、presentation sta
 - CSVをdropまたは選択する。
 - 既存Adapterで認識した形式、logical journal数、期間を表示する。
 - 保存先を指定する。
-- READYの場合だけ`JDL用に変換する`を有効にする。
+- READYの場合だけ`② JDLに取り込むファイルを作る`（旧「JDL用に変換する」）を有効にする。
 - 設定不足、BLOCK、成功はbadgeと説明文で示す。
 - Profile ID、Context ID、Registry、Evidence、internal enumは通常画面へ出さない。
 

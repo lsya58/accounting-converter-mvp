@@ -2047,6 +2047,7 @@ class AccountingConverterController:
                 f"出力先: {result.output_path if result.output_path else '生成なし'}",
             )
         )
+        work_saved = self._work_saved_message(result)
         self.state = replace(
             self.state,
             conversion_available=False,
@@ -2064,9 +2065,10 @@ class AccountingConverterController:
                     and result.output_validation_result.success
                 ),
                 output_path=result.output_path,
+                work_saved=work_saved.strip(),
             ),
             verification_report=result.verification_report,
-            user_message=conversion_result_message(result) + self._work_saved_message(result),
+            user_message=conversion_result_message(result) + work_saved,
             messages=tuple(item.message for item in result.validation_results),
             developer_error=None,
         )
