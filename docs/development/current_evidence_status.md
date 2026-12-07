@@ -186,6 +186,7 @@ JDL へ書き出す経路は2つあり、書き出しのコードも別です（
 | `EVID-MF-JDL-35-5-OUTPUR-ROW-DESC-ROUNDTRIP-001` | 同じ11件の127行別摘要保持 |
 | `EVID-MF-JDL-35-5-NONPUR-8571-1311-SUB0002-001` | 非課税仕入 8571→1311/0002 の1D1C実機往復（0876）。3181/0001と合わせ実482件の非課税仕入10/10 |
 | `EVID-MF-JDL-35-5-2D1C-PURCHASE10-ROUNDTRIP-001` / `...2D3C...` / `...10D9C...` / `...SALES10-ROUNDING-6121...` / `...SALES10-9251...` | 0877 final batch、5 case別strict PASS |
+| `EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001` | MF→JDL 課税側に補助がある3仕訳（借方 仕　入/10%/内税、貸方 売　上/10%/外税、両側補助）を 0002 で往復、一致 3/3（2026-12-07、Reo の例外決定で1回だけ）。許すのは一致した課区×側だけ、科目の決まりは今のまま。[README](../../tests/evidence/mf_jdl_tax_side_subaccount_t1/README.md) |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261115-001` | freee E4: テスト事業所の実出力4形式（振替伝票6件、税込経理）。freee側の観測のみ、JDL実機なし |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261122-E5B1-001` | freee E5B第1回: 同じ事業所の実出力4形式（8仕訳10行、税込経理・一般課税一括比例）。2D1C・2D2C・軽減8%・控80/控70・取引の登録（手動）を観測。外税は未取得。freee側の観測のみ、JDL実機なし |
 | `EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261122-E5B2A-001` | freee E5B第2回 2A: 税抜経理に変更した後、既存のE5B-01〜08を同じ期間で新CSVだけ再出力。8仕訳10行→18行（各仕訳に仮払・仮受消費税の行、税金額は全側空欄）。2Bと合わせて解析器に登録（消費税の行の特定に使用、正式READYは0のまま）。freee側の観測のみ、JDL実機なし |

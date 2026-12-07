@@ -12,6 +12,7 @@ Sources of truth: current company A values → PROJECT_STATUS.md §1; Evidence e
 Current phase (current company A counts live only in PROJECT_STATUS.md §1; MF and Evidence status in current_evidence_status.md):
 
 - MF→JDL Evidence acquisition is finished. Do not generate new probes.
+  - One-time exception (Reo, 2026-12-07): the tax-side subaccount round trip in `tests/evidence/mf_jdl_tax_side_subaccount_t1/` (0002, 3 fictitious journals). Ran once on 2026-12-07: PASS (EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001). Therefore the route no longer stops a journal just because the taxed side has a subaccount, but only for the matched 課区×side: debit 課税仕入10% (仕　入/10%/内税) and credit 課税売上10% (売　上/10%/外税). Which accounts may carry them stays as the current per-account rules (課税仕入10%: any account; 課税売上10%: 6121 and 9251 only). Subaccount code is not restricted. Other 課区 (軽減8%, 非課税, etc.) are not widened. No further probes from this exception.
 - Do not re-acquire FY2026 Evidence or repeat real JDL operations 0873–0878 for the same scope.
 - Do not repeat the FY2027-05 real round-trip either: it PASSED on 2026-12-05 (`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`); the MF 482 dataset is FULL 482 REAL E2E COMPLETE. The former sole critical path is closed; choose the next goal from current_evidence_status.md and PROJECT_STATUS.md §1 rather than from this line.
 - Foundation freeze (see docs/product/開発ロードマップ.md): lifted only for Yayoi, because real Yayoi data arrived (2026-11-01). Other abstraction or renaming ahead of real need is still frozen.
