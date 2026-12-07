@@ -24,7 +24,6 @@ class InstallerScriptTest(unittest.TestCase):
         self.assertIn("HKCU", text)
         self.assertNotIn("HKLM", text)
 
-    @unittest.skipUnless(shutil.which("makensis"), "makensis (NSIS) is not installed")
     def test_powershell_scripts_with_japanese_have_a_bom(self):
         """Windows PowerShell 5.1 は BOM のない UTF-8 を Shift_JIS として読み、日本語で構文エラーになる（実機 2026-12-07）."""
         from pathlib import Path
@@ -35,6 +34,7 @@ class InstallerScriptTest(unittest.TestCase):
                 with self.subTest(script=script.name):
                     self.assertTrue(data.startswith(b"\xef\xbb\xbf"), f"{script.name} に BOM がありません")
 
+    @unittest.skipUnless(shutil.which("makensis"), "makensis (NSIS) is not installed")
     def test_script_compiles_with_a_fake_dist(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
