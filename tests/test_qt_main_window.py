@@ -247,6 +247,7 @@ class MainWindowTest(unittest.TestCase):
             with mock.patch.object(mw.QFileDialog, "getOpenFileName", return_value=(str(source), "")) as picker:
                 self._click(window.home_page.monthly_button)
             picker.assert_called_once()
+            self.assertIn(mw.report_company_name(window.controller, COMPANY), picker.call_args.args[1])  # 取り違え防止
             state = window.controller.state
             self.assertEqual(state.selected_company_setting_id, COMPANY)
             self.assertEqual(state.selected_file, source)

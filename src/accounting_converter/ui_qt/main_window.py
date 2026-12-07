@@ -743,7 +743,7 @@ class AccountingConverterMainWindow(QMainWindow):
         if path is None:
             start = str(settings.value(mi.settings_key(company_id, "input"), "") or "")
             filename, _ = QFileDialog.getOpenFileName(
-                self, "今月の仕訳データを選択（CSV / TXT）", start,
+                self, f"{report_company_name(self.controller, company_id)} の今月の仕訳データを選択（CSV / TXT）", start,
                 "仕訳データ (*.csv *.txt);;CSV files (*.csv);;Text files (*.txt);;All files (*)",
             )
             if not filename:
