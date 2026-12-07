@@ -183,7 +183,10 @@ class ConfirmWindow(QWidget):
     def show_question(self, kind: str, prompt: str) -> None:
         if kind == "save":
             title = "保存の確認（取り消せません）"
-            note = "JDL の画面で、名前と略名称が予定どおりか見てから押してください。\n" + MOUSE_ONLY
+            note = (
+                "JDL の画面で名前と略名称を見て、予定どおりなら、この窓の「保存する」を押してください。"
+                "JDL の画面のボタン（確定など）は押さないでください。プログラムが押します。\n" + MOUSE_ONLY
+            )
         else:
             title = "次の1件の確認"
             note = MOUSE_ONLY

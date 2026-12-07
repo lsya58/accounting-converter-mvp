@@ -203,7 +203,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertEqual([0, saves[0], saves[0] + 1, saves[1]], [count for count, _ in prompts])
         self.assertIn("目で確かめて", prompts[1][1].replace("確かめてください", "目で確かめて"))
         self.assertIn("テスト追加科目０１", prompts[0][1])
-        self.assertIn("JDL の画面ではキーを押さないでください", prompts[1][1])
+        self.assertIn("JDL の画面のボタン（確定・実行・キャンセル）は押さないでください", prompts[1][1])
 
     def test_decline_just_before_save_cancels_and_does_not_save(self) -> None:
         done: list = []
@@ -593,7 +593,7 @@ class JdlAccountAutoInputTest(unittest.TestCase):
             return True
 
         driver = self._window_driver(win32, done, confirm=confirm)
-        with self.assertRaisesRegex(RuntimeError, "確認のあと、JDL の画面が前面から外れ、前に戻せません"):
+        with self.assertRaisesRegex(RuntimeError, "確認のあと、JDL の画面が前面から外れています"):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertEqual([], done)
 

@@ -77,28 +77,20 @@ class HumanInputDetectionTest(unittest.TestCase):
         self.assertIn("読めません", driver._human_input_since_baseline())  # noqa: SLF001
 
 
-class FrontRestoreAfterAnswerTest(unittest.TestCase):
-    """2026-12-07 実機: 保存の確認を押したあと、科目追加の画面が前面から外れ JDL 本体が前に来て止まった。
-    同じ画面が開いていて、前に戻すと入力位置も確認の前と同じなら続ける。違えば止める。"""
+class FrontLostAfterAnswerTest(unittest.TestCase):
+    """2026-12-07 実機 A: 保存の確認のあいだに人が JDL の「確定」を押した。確認のあと前面が外れていたら、戻さずに止める。"""
 
-    DIALOG = 200
-
-    def make(self, focus_after_restore=None):
-        test = self
-
+    def test_stops_without_pressing_save(self) -> None:
         class Win(FakeWin32):
             def set_foreground(self, hwnd):
                 self._foreground = hwnd
-                if focus_after_restore is not None and hwnd == test.DIALOG:
-                    self._focus = focus_after_restore
 
         win32 = Win()
-        win32._focus = 7  # noqa: SLF001
         done: list = []
 
         def confirm(prompt):
             if not prompt.startswith("次の1件"):
-                win32._foreground = 100  # 押したあと JDL 本体が前に来た
+                win32._foreground = 100  # noqa: SLF001 - 科目追加が閉じて JDL 本体が前に来た
             return True
 
         driver = driver_with(FakeWindow(), win32=win32, confirm=confirm, done=done)
@@ -108,23 +100,22 @@ class FrontRestoreAfterAnswerTest(unittest.TestCase):
         def do(window, action):
             original(window, action)
             if action.kind == "expect_dialog":
-                win32._foreground = self.DIALOG
-                driver._expected_front = self.DIALOG  # noqa: SLF001
+                win32._foreground = 200  # noqa: SLF001
+                driver._expected_front = 200  # noqa: SLF001
 
         driver._do = do  # type: ignore[method-assign]
-        return driver, done
-
-    def test_restores_and_saves_when_same_dialog_and_field(self) -> None:
-        driver, done = self.make()
-        plan = auto.build_actions([REQUEST], [], BEFORE, "0002")
-        self.assertEqual(len(plan.actions), driver.run(plan, step=True, evidence_only=True))
-        self.assertEqual("press_dialog_button", done[-1].kind)
-
-    def test_stops_when_field_changed(self) -> None:
-        driver, done = self.make(focus_after_restore=99)
-        with self.assertRaisesRegex(RuntimeError, "入力中の欄が確認の前と違います"):
+        with self.assertRaisesRegex(RuntimeError, "前面から外れています"):
             driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
         self.assertNotIn("press_dialog_button", [a.kind for a in done])
+
+    def test_save_question_says_not_to_press_jdl_buttons(self) -> None:
+        prompts: list = []
+        driver = driver_with(FakeWindow(), confirm=lambda p: prompts.append(p) or p.startswith("次の1件"), done=[])
+        driver.bring_terminal = False
+        driver.run(auto.build_actions([REQUEST], [], BEFORE, "0002"), step=True, evidence_only=True)
+        save = [p for p in prompts if not p.startswith("次の1件")][0]
+        self.assertIn("JDL の画面のボタン（確定・実行・キャンセル）は押さないでください", save)
+        self.assertIn("プログラムが JDL のボタンを押して保存します", save)
 
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 がない")
