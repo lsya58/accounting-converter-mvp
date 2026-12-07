@@ -179,6 +179,29 @@ def _restore_dialog_geometry(
         dialog.setGeometry(left, top, width, height)
 
 
+def fit_window_to_screen(window) -> None:
+    """最初の表示で、窓（枠・タイトルバー込み）を作業領域に収める.
+
+    150% 表示などで 1280×800 の窓がタスクバーの下に隠れていた（パイロット下見 2026-12-07）。
+    """
+    screen = window.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    available = screen.availableGeometry()
+    frame = window.frameGeometry()
+    extra_w = max(0, frame.width() - window.width())
+    extra_h = max(0, frame.height() - window.height())
+    width = max(window.minimumWidth(), min(window.width(), available.width() - extra_w))
+    height = max(window.minimumHeight(), min(window.height(), available.height() - extra_h))
+    if (width, height) != (window.width(), window.height()):
+        window.resize(width, height)
+    frame = window.frameGeometry()
+    left = min(max(frame.left(), available.left()), max(available.left(), available.right() - frame.width() + 1))
+    top = min(max(frame.top(), available.top()), max(available.top(), available.bottom() - frame.height() + 1))
+    if (left, top) != (frame.left(), frame.top()):
+        window.move(left, top)
+
+
 class AccountingConverterMainWindow(QMainWindow):
     """Left navigation + pages (Phase 3A, docs/development/ui_ux_renewal_plan.md 2).
 
@@ -1426,6 +1449,12 @@ class AccountingConverterMainWindow(QMainWindow):
         company = state.selected_company_setting_id
         text = self.company_combo.currentText() if company else ""
         return company, text, source
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not getattr(self, "_fitted_to_screen", False):
+            self._fitted_to_screen = True
+            fit_window_to_screen(self)
 
     def closeEvent(self, event) -> None:
         if hasattr(self, "roundtrip_card"):
