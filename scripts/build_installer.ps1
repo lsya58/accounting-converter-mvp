@@ -1,4 +1,4 @@
-# 仕訳コンバーターのインストーラーを作る（NSIS。無料・商用可の zlib/libpng ライセンス）。
+﻿# 仕訳コンバーターのインストーラーを作る（NSIS。無料・商用可の zlib/libpng ライセンス）。
 # 先に scripts\build_windows.ps1 と scripts\verify_trial_package.ps1 を通しておくこと。
 # 手順と確認の表: docs/operator/installer.md
 param(

@@ -20,9 +20,9 @@
 
 ## 作り方（Reo さんの PC。所要 約5分）
 
-1. NSIS を入れる（初回だけ。https://nsis.sourceforge.io/Download 、無料）。
+1. NSIS を用意する（初回だけ、無料）。管理者権限の要らない ZIP 版がおすすめです: https://nsis.sourceforge.io/Download の「zip」を好きなフォルダ（例 `C:\Tools\nsis`）に展開し、3 で `-MakeNsis C:\Tools\nsis\makensis.exe` を付けます。インストーラー版を入れた場合は付けなくても見つけます。
 2. いつもどおり `scripts\build_windows.ps1` → `scripts\verify_trial_package.ps1`。
-3. `scripts\build_installer.ps1` を実行。`dist\ShiwakeConverter-Setup-<版>.exe` と SHA-256 が出ます（既にあれば上書きせずに止まります）。
+3. `scripts\build_installer.ps1` を実行（Windows PowerShell 5.1 でも動きます）。`dist\ShiwakeConverter-Setup-<版>.exe` と SHA-256 が出ます（既にあれば上書きせずに止まります）。
 4. 出来たファイルを Defender で検査。
 
 ## 入れて確かめる表（配る前に1回。架空データだけ）
