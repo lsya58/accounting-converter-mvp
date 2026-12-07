@@ -15,6 +15,8 @@ JDL IBEX 出納帳には、科目を別の会社からコピーする機能も�
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -110,6 +112,43 @@ def check_requests(
     return problems
 
 
+# 2026-12-07 実機（0002）: 消耗品費 8621 の下が 8622〜8629 で埋まったあと、「科目追加」で JDL が
+# 「同一性質の科目はこれ以上追加できません」と断った。親と上3桁が同じ 10 個の枠に子が入る、と見ている。
+# 根拠はこの1例だけなので、ここでは止めずに注意を出すだけにする（実際に断られたときは自動入力が止まる）。
+FULL_RANGE_MESSAGE = "同一性質の科目はこれ以上追加できません"
+ROOM_ADVICE = (
+    "JDL が「同一性質の科目はこれ以上追加できません」と断ることがあります。そのときは別の親科目を選ぶか、"
+    "JDL で使っていない科目を整理してから入れてください"
+)
+
+
+def parent_room(parent_code: str, before) -> int | None:
+    """親科目の下に残っていそうなコードの数（推測。親と上3桁が同じで、親より後ろの空き）。読めなければ None。"""
+    if before is None or not re.fullmatch(r"\d{4}", parent_code or ""):
+        return None
+    used = {item.code for item in getattr(before, "printed_accounts", ())}
+    if parent_code not in used:
+        return None
+    block = parent_code[:3]
+    return sum(f"{block}{digit}" not in used for digit in range(int(parent_code[3]) + 1, 10))
+
+
+def parent_room_notes(accounts: Sequence[AccountRequest], before) -> list[str]:
+    """空きが足りなさそうな親科目への注意（止めない。仮説にもとづく）。"""
+    wanted: dict[str, list[AccountRequest]] = {}
+    for request in accounts:
+        wanted.setdefault(request.parent_code, []).append(request)
+    notes = []
+    for parent_code, requests in wanted.items():
+        room = parent_room(parent_code, before)
+        if room is not None and room < len(requests):
+            notes.append(
+                f"注意: 親科目 {parent_code} {requests[0].parent_name} の下は空きが少ないかもしれません"
+                f"（追加前の一覧で見た空きのコードは {room} 個、この予定では {len(requests)} 件）。{ROOM_ADVICE}"
+            )
+    return notes
+
+
 INHERITED_ADVICE = "親科目と同じ設定のまま登録されます。この科目で違う扱いにするかは、税理士に確認してから JDL で変更してください"
 
 
@@ -145,6 +184,8 @@ def render_entry_guide(
         "",
         "はじめに: 「科目印刷」で科目一覧を PDF に保存してください（追加前の一覧）。",
         "注意: 項目の移動は Tab キーです。Enter を押すとその場で確定・保存されます。",
+        "注意: JDL の科目印刷は、前に保存したフォルダを覚えています。保存先のフォルダを毎回確かめてください。",
+        *parent_room_notes(accounts, before),
         "",
     ]
     for number, request in enumerate(accounts, start=1):

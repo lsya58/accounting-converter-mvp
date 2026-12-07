@@ -21,7 +21,9 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from accounting_converter.application.jdl_account_registration import (
+    FULL_RANGE_MESSAGE,
     INHERITED_ADVICE,
+    parent_room_notes,
     inherited_line,
     inherited_settings,
     AccountRequest,
@@ -85,11 +87,14 @@ class AutoInputPlan:
     actions: tuple[UiAction, ...]
     accounts: int
     subaccounts: int
+    notes: tuple[str, ...] = ()  # 止めはしない注意（親科目の空きが少なそう、など）
 
     def render(self) -> str:
         lines = [
             f"JDL 自動入力の内容（会社コード {self.company_code}、科目 {self.accounts} 件・補助 {self.subaccounts} 件）",
             "動かす前に: その会社を退避し、「科目印刷」で追加前の科目一覧 PDF を保存してください。",
+            "（科目印刷は前に保存したフォルダを覚えています。保存先のフォルダを確かめてください。）",
+            *self.notes,
             "",
         ]
         lines += [f"{number:3d}. {action.describe()}" for number, action in enumerate(self.actions, start=1)]
@@ -186,4 +191,24 @@ def build_actions(
             UiAction("type_text", request.saved_name, "補助名称"),
             UiAction("press_dialog_button", "補助追加|実行", "実行・登録（確認なしで登録される。取り消せない）"),
         ]
-    return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts))
+    notes = tuple(parent_room_notes(accounts, before))
+    return AutoInputPlan(company_code, tuple(actions), len(accounts), len(subaccounts), notes)
+
+
+# JDL が出す、名前で見分けられる知らせ（2026-12-07 実機）。出たら、その理由で止める案内を出す
+KNOWN_JDL_MESSAGES = {
+    FULL_RANGE_MESSAGE: (
+        "JDL が「同一性質の科目はこれ以上追加できません」と出しました。親科目の下に空きがありません。"
+        "別の親科目を選ぶか、JDL で使っていない科目を整理してから入れてください。"
+        "JDL の知らせは「確認」ボタンをマウスで押して閉じてください"
+    ),
+}
+
+
+def known_jdl_message(texts: Sequence[str]) -> str | None:
+    """画面に出ている文字から、知っている JDL の知らせを見分ける。なければ None。"""
+    for text in texts:
+        for marker, guide in KNOWN_JDL_MESSAGES.items():
+            if marker in (text or ""):
+                return guide
+    return None

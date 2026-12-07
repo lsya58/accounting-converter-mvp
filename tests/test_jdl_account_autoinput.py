@@ -94,6 +94,28 @@ def driver_with(window, win32=None, confirm=None, done=None):
 
 
 class JdlAccountAutoInputTest(unittest.TestCase):
+    def test_parent_room_warns_but_does_not_stop(self) -> None:
+        """2026-12-07 0002: 8621 の下（8622〜8629）が埋まり JDL が断った。予定の時点で注意するだけ（仮説のため止めない）。"""
+        full = JdlMasterObservation(
+            accounts=(), departments=(), sources=(),
+            printed_accounts=tuple(JdlPrintedAccount(f"862{d}", f"科目{d}", "", "DEBIT", True) for d in range(1, 10)),
+            subaccounts=(),
+        )
+        self.assertEqual(reg.parent_room("8621", full), 0)
+        self.assertEqual(reg.parent_room("8621", BEFORE), 8)
+        self.assertIsNone(reg.parent_room("8621", None))
+        plan = auto.build_actions([REQUEST], [], full, "0002")  # 止めない
+        self.assertTrue(plan.notes)
+        self.assertIn("空きが少ないかもしれません", plan.render())
+        self.assertIn("別の親科目", plan.render())
+        self.assertEqual(auto.build_actions([REQUEST], [], BEFORE, "0002").notes, ())
+        self.assertIn("空きが少ないかもしれません", reg.render_entry_guide([REQUEST], [], before=full))
+        self.assertIn("保存先のフォルダ", plan.render())
+
+    def test_known_jdl_message_is_named_in_stop(self) -> None:
+        self.assertIn("親科目の下に空きがありません", auto.known_jdl_message(["", "同一性質の科目はこれ以上追加できません"]))
+        self.assertIsNone(auto.known_jdl_message(["科目追加"]))
+
     def test_inherited_settings_are_shown_before_typing(self) -> None:
         """G4: 親科目から引き継ぐ課区・入力方法などを、1件の確認の一覧に出す（決めずに、税理士に確認する案内だけ）。"""
         printed = JdlMasterObservation(

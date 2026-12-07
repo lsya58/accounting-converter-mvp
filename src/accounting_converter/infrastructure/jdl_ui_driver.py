@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company
+from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company, known_jdl_message
 from accounting_converter.application.jdl_autoinput_environment import EnvironmentFingerprint
 
 _SEND_KEYS_SPECIAL = set("{}+^%~()")
@@ -475,7 +475,8 @@ class JdlUiDriver:
             # 1件ぶんの手をまとめて見せて、1回だけ確認する（このあと確定の前までは端末に戻らない）
             listing = "\n".join(f"  {number + offset}. {action.describe()}" for offset, action in enumerate(body, start=1))
             if not self._ask(number + 1, f"次の1件を入力します（確定・実行の前に、もう一度確認します）:\n{listing}"):
-                print(f"{number + 1} 手目の前で止めました。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
+                reason = self.should_stop() if self.should_stop else None
+                print(f"{number + 1} 手目の前で止めました{f'（{reason}）' if reason else ''}。ここまでの登録は、科目一覧 PDF の照合で確かめてください。")
                 return number
             for action in body:
                 number += 1
@@ -708,6 +709,21 @@ class JdlUiDriver:
             if self.win32.root_owner(candidate.handle) == self._main_handle
         ]
 
+    def _owned_texts(self) -> list[str]:
+        """JDL が持つ、見えている窓とその中の文字（知らせの見分けだけに使う。記録には残さない）。"""
+        try:
+            from pywinauto import Desktop
+
+            texts: list[str] = []
+            for candidate in Desktop(backend="win32").windows(visible_only=True):
+                if self.win32.root_owner(candidate.handle) != self._main_handle:
+                    continue
+                texts.append(candidate.window_text())
+                texts += [child.window_text() for child in candidate.children()]
+            return texts
+        except Exception:  # noqa: BLE001 - 読めなければ、ふつうの「出ません」で止める
+            return []
+
     def _wait(self, condition, seconds: float = 5) -> bool:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
@@ -865,6 +881,9 @@ class JdlUiDriver:
                             raise RuntimeError(f"画面「{action.value}」が前面になり入力位置がそこにある、を確かめられません。{self._where()}何もしないで止めます。")
                         return
                 time.sleep(0.2)
+            known = known_jdl_message(self._owned_texts())
+            if known:
+                raise RuntimeError(f"画面「{action.value}」が出ません。{known}。何もしないで止めます。")
             raise RuntimeError(f"画面「{action.value}」が出ません。何もしないで止めます。")
         else:
             raise ValueError(f"知らない操作です: {action.kind}")

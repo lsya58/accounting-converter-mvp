@@ -259,7 +259,9 @@ def _autoinput_with_window(args, plan, log, log_path, run_key, started) -> int:
         outcome["done"] = done
         if done == len(plan.actions):
             return f"{done}/{len(plan.actions)} 手を実行しました。科目一覧の PDF を保存して照合してください。"
-        return f"{done} 手目のあとで止めました。黒い窓の戻し方を見てください。"
+        reason = window.session.should_stop()
+        because = f"（{reason}）" if reason else ""
+        return f"{done + 1} 手目の前で止めました{because}。黒い窓の戻し方を見てください。"
 
     try:
         _run_with_confirm_window(work)
