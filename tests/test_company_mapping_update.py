@@ -808,6 +808,68 @@ class CompanyMappingUpdateTests(unittest.TestCase):
         item=next(i for i in review.items if i.mapping_type=="SUBACCOUNT")
         self.assertNotIn("架空補助A", item.available_targets)
 
+    def test_changing_confirmed_parent_drops_old_subaccount_and_saves(self):
+        """確認済みの科目の行き先を変えると保存できなかった（パイロット下見 2026-12-07）."""
+        from accounting_converter.adapters.output.jdl import (
+            JdlAccountIdentity, JdlContextConfirmationState, JdlContextProvenance, JdlTargetContextBuilder,
+        )
+        from accounting_converter.adapters.output.jdl.models import JdlSubaccountIdentity
+        from accounting_converter.infrastructure.jdl_target_context_loader import JdlTargetContextLoader
+        from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
+
+        built = JdlTargetContextBuilder().build(
+            target_format_identity=jdl_ibex_cashbook_official_journal_import_schema_definition().identity,
+            product="JDL IBEX 出納帳", version="35.5",
+            account_master=(
+                JdlAccountIdentity("科目甲", "1001", "科目甲", "科目甲"),
+                JdlAccountIdentity("科目乙", "2001", "科目乙", "科目乙"),
+            ),
+            subaccounts=(JdlSubaccountIdentity("科目甲", "補助甲", "0001", "0001", "補助甲", True, "1001", "補助甲"),),
+            departments=(), tax_processing_mode=JdlTaxProcessingMode.EXEMPT,
+            department_processing_enabled=False, standard_taxation_confirmed=False,
+            individual_credit_method_confirmed=False,
+            confirmation_state=JdlContextConfirmationState.CONFIRMED,
+            provenance=JdlContextProvenance.USER_CONFIRMED_RUNTIME_SNAPSHOT,
+            no_fuzzy_matching=True, no_automatic_replacement=True,
+        )
+        context = self.root / "sub-context.json"
+        context.write_text(JdlTargetContextLoader().to_json_text(built.context), encoding="utf-8")
+        context_hash = hashlib.sha256(context.read_bytes()).hexdigest()
+        now = datetime(2026, 10, 14, tzinfo=timezone.utc)
+        self.profiles.create(ConversionProfile(
+            "profile-sub", "架空補助設定",
+            moneyforward_cloud_journal_export_observed_schema().identity,
+            jdl_ibex_cashbook_official_journal_import_schema_definition().identity,
+            account_mappings={
+                "入力科目A": MappingValue("入力科目A", "科目甲", MappingStatus.USER_CONFIRMED, metadata={
+                    "target_code": "1001", "target_formal_name": "科目甲", "setup_context_sha256": context_hash}),
+                "入力科目B": MappingValue("入力科目B", "科目乙", MappingStatus.USER_CONFIRMED, metadata={
+                    "target_code": "2001", "target_formal_name": "科目乙", "setup_context_sha256": context_hash}),
+            },
+            subaccount_context_mappings={
+                MappingKey(MappingType.SUBACCOUNT, DEFAULT_SUBACCOUNT_SOURCE_VALUE, "入力科目A"): MappingValue(
+                    DEFAULT_SUBACCOUNT_SOURCE_VALUE, "補助甲", MappingStatus.USER_CONFIRMED,
+                    parent_account="入力科目A",
+                    metadata={"target_code": "0001", "output_code": "0001", "output_name": "補助甲",
+                              "subaccount_policy": SubaccountPolicy.DEFAULT_TARGET_SUBACCOUNT.value,
+                              "setup_context_sha256": context_hash}),
+            },
+            created_at=now, updated_at=now,
+        ))
+        self.companies.create(company_setting_id="company-sub", display_name="架空補助会社",
+                              conversion_profile_id="profile-sub", context_source=context)
+        source = self.root / "sub.csv"
+        self._write(source, debit_account="入力科目A", debit_sub="", credit_account="入力科目B")
+
+        review = self.service.review("company-sub", source, include_confirmed=True)
+        account = next(i for i in review.items if i.mapping_type == "ACCOUNT" and i.source_value == "入力科目A")
+        self.service.apply(review, {account.key: "科目乙"}, {account.key})
+
+        saved = self.profiles.get(self.companies.get("company-sub").conversion_profile_id)
+        self.assertEqual(saved.account_mappings["入力科目A"].target_value, "科目乙")
+        self.assertFalse(saved.subaccount_context_mappings)
+        self.assertFalse(self.service.review("company-sub", source).items)
+
     def _write(self,path,*,debit_account,debit_sub,credit_account,description="架空摘要"):
         row=["1","2026/10/14",debit_account,debit_sub,"","","対象外","","100",credit_account,"","","","","対象外","100",description,"",""]
         with path.open("w",encoding="cp932",newline="") as f:

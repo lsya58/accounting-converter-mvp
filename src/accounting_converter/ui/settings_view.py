@@ -342,7 +342,12 @@ def _tax(f: SettingsFacts) -> SettingSection:
 def _conditions(f: SettingsFacts) -> SettingSection:
     limit = f.voucher_row_limit
     verified = f.verified_row_limits
-    if not f.context_loaded:
+    if limit is None and f.source_kind == MONEYFORWARD:
+        # MF→JDL は行数を入れなくても変換できる（行数を見るのは入力したときだけ）。
+        # 「未確認」と出すと、要らない確認をしてもらうことになっていた（パイロット下見 2026-12-07）
+        limit_value, limit_state = "16行以下の仕訳だけなら入力しなくても変換できます", NOT_APPLICABLE
+        limit_note = "16行を超える仕訳があるときは、変換の前に入力をお願いします（そのときは画面に出ます）。"
+    elif not f.context_loaded:
         limit_value, limit_state = "未確認（JDL税設定の確認後に設定）", UNCONFIRMED
         limit_note = "JDLの会社設定「振替伝票入力行数」（16行／64行）を確認して入力します。"
     elif limit is None:
@@ -361,10 +366,13 @@ def _conditions(f: SettingsFacts) -> SettingSection:
                "16行を超える仕訳は自動分割せず、税理士の判断が必要です。")]
     if f.source_kind == MONEYFORWARD:
         ok = bool(f.trade_partner_confirmed)
+        # 取引先のある仕訳が無ければ確認は要らない（要るときは「① 要確認」に出る）。取引先の無い CSV で
+        # 「未確認」と出し、保存できない確認画面へ誘っていた（パイロット下見 2026-12-07）
         rows.append(SettingRow(
-            "trade_partner", "取引先情報の扱い", "確認済み（摘要へ追記）" if ok else "未確認",
-            CONFIRMED if ok else UNCONFIRMED,
-            note="" if ok else "JDLには取引先欄がありません。摘要へ追記する方針を確認してください。",
+            "trade_partner", "取引先情報の扱い",
+            "確認済み（摘要へ追記）" if ok else "取引先のある仕訳が出たときだけ確認します",
+            CONFIRMED if ok else NOT_APPLICABLE,
+            note="" if ok else "JDLには取引先欄がありません。取引先のある仕訳があれば「① 要確認」に出ます。",
             action=ACT_TRADE_PARTNER, action_label="取引先情報の扱い…",
             impact="未確認の間、取引先のある仕訳は変換できません（BLOCK）。"))
     elif f.source_kind == YAYOI:

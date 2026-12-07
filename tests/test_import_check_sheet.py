@@ -44,8 +44,8 @@ class ImportCheckSheetTest(unittest.TestCase):
         first = sheet.write_sheet(data, created=datetime(2026, 12, 7, 13, 0))
         second = sheet.write_sheet(data)
         self.assertEqual(first.parent, self.output.parent)
-        self.assertEqual(first.name, "取込前チェック表_顧問先A_JDL取込用.html")
-        self.assertEqual(second.name, "取込前チェック表_顧問先A_JDL取込用_2.html")
+        self.assertEqual(first.name, "JDLと見比べる確認表_顧問先A_JDL取込用.html")
+        self.assertEqual(second.name, "JDLと見比べる確認表_顧問先A_JDL取込用_2.html")
         text = first.read_text(encoding="utf-8")
         for expected in ("仕訳の数", "2,749", "JDLの集計（記入）", "1件: 雑費", "科目が決まっていない",
                          "架空商事&lt;b&gt;", "2026/11/21 〜 2026/11/21", "このパソコンの中だけ"):

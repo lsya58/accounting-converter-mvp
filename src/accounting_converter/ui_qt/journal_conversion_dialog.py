@@ -700,10 +700,10 @@ class JournalConversionDialog(QDialog):
         try:
             path = ics.write_sheet(data)
         except (OSError, ValueError, UnicodeDecodeError) as error:
-            self.message.show_message("error", f"取込前チェック表を作れませんでした: {error}")
+            self.message.show_message("error", f"確認表を作れませんでした: {error}")
             return
         self.message.show_message(
-            "success", f"取込前チェック表を作りました: {path.name}（保存したファイルと同じフォルダ）。"
+            "success", f"JDLと見比べる確認表を作りました: {path.name}（保存したファイルと同じフォルダ）。"
                        "ブラウザで開くので、印刷して JDL の集計と見比べてください。")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 

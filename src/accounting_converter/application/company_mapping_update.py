@@ -773,6 +773,23 @@ class CompanyMappingUpdateService:
         subs = dict(old.subaccount_context_mappings)
         tax_mappings = dict(old.tax_mappings)
         loss_policies = dict(old.loss_policy_mappings)
+        # 確認済みの科目の行き先を変えたら、前の行き先の補助の対応は使えない（新しい親科目には無い）。
+        # 残すと保存時に JDL 設定と合わず保存できなかった（パイロット下見 2026-12-07）。
+        # 前の補助の対応は外し、新しい親科目で補助をあらためて確認してもらう。
+        changed_parents = {
+            item.source_value
+            for item in review.items
+            if item.mapping_type == "ACCOUNT"
+            and item.key in confirmed
+            and accounts.get(item.source_value) is not None
+            and accounts[item.source_value].target_value != selections[item.key]
+        }
+        if changed_parents:
+            subs = {
+                key: value
+                for key, value in subs.items()
+                if (value.parent_account or key.parent_account) not in changed_parents
+            }
         for item in review.items:
             if item.key not in confirmed:
                 continue

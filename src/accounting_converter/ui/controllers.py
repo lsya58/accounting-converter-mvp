@@ -564,7 +564,7 @@ class AccountingConverterController:
             guidance.append("税区分の確認が必要です。")
         if queue.tax_evidence_settings:
             guidance.append(
-                f"税区分{queue.tax_evidence_settings}種類は実機Evidence待ちです。"
+                f"税区分{queue.tax_evidence_settings}種類は、まだJDLで確かめていないため使えません。"
             )
         if account_count or subaccount_count or tax_count or queue.tax_evidence_settings:
             self._prepared = None

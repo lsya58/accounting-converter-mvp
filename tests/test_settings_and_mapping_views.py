@@ -97,7 +97,10 @@ class SettingsOverviewTest(unittest.TestCase):
     def test_source_specific_rows(self):
         mf = rows(sv.build_settings_overview(facts(source_kind=sv.MONEYFORWARD, trade_partner_confirmed=False,
                                                     information_fields_confirmed=None)), "conditions")
-        self.assertEqual(mf["trade_partner"].state, sv.UNCONFIRMED)
+        self.assertEqual(mf["trade_partner"].state, sv.NOT_APPLICABLE)    # 取引先のある仕訳が出たときだけ要確認に出る
+        mf_no_limit = rows(sv.build_settings_overview(facts(source_kind=sv.MONEYFORWARD, voucher_row_limit=None,
+                                                            information_fields_confirmed=None)), "conditions")
+        self.assertEqual(mf_no_limit["row_limit"].state, sv.NOT_APPLICABLE)  # MF は行数なしで変換できる
         self.assertNotIn("information", mf)
         yayoi = rows(sv.build_settings_overview(facts()), "conditions")
         self.assertIn("information", yayoi)

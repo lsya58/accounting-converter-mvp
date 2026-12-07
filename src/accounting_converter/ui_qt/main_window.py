@@ -71,6 +71,7 @@ from accounting_converter.ui.view_models import (
     present_main_screen,
     support_diagnostic_text,
     TaxContextSaveStatus,
+    UserFacingStatus,
 )
 from accounting_converter.application.build_identity import current_build_identity
 from accounting_converter.infrastructure.local_diagnostic_log import (
@@ -114,6 +115,18 @@ from accounting_converter.application.review_bulk import (
 from .widgets import CsvDropZone, WheelSafeComboBox
 
 CHOOSE_PLEASE = "選んでください"
+# 「JDLへの取り込み方」（パイロット下見 2026-12-07 の JDL IBEX 出納帳 35.5 の画面に合わせた）
+JDL_IMPORT_HELP = (
+    "1. JDL で、取り込み先の会社を開きます（会社名と会計期間を確かめます）。\n"
+    "2. メニューの「データ管理・選択」から「CSV入力」を開き、② で作ったファイルを選びます。\n"
+    "3. 「出納帳ファイルを退避しますか」と聞かれたら、退避します。"
+    "この会社だけのバックアップになります（顧問先の一覧が出る「退避」画面を別に開く必要はありません）。\n"
+    "4. 件数を確かめてから実行します。\n"
+    "5. 取り込んだら「JDLと見比べる確認表を作る（印刷用）」を印刷し、JDL の集計と件数・金額を見比べます。\n\n"
+    "画面の言葉がこの説明と違うときや、エラーが出たとき、一部だけ入ったかもしれないときは、"
+    "続けて取り込まずにご連絡ください（3 で退避したデータに戻せます）。"
+)
+NO_SUBACCOUNT_NEEDED = "この科目には補助科目がないので、選ぶ必要はありません"
 CLIENT_NAME_LABEL = "顧問先の名前（このアプリの中だけで使います）"
 PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
 PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
@@ -164,6 +177,29 @@ def _restore_dialog_geometry(
         left = min(max(frame.left(), available.left()), available.right() - width + 1)
         top = min(max(frame.top(), available.top()), available.bottom() - height + 1)
         dialog.setGeometry(left, top, width, height)
+
+
+def fit_window_to_screen(window) -> None:
+    """最初の表示で、窓（枠・タイトルバー込み）を作業領域に収める.
+
+    150% 表示などで 1280×800 の窓がタスクバーの下に隠れていた（パイロット下見 2026-12-07）。
+    """
+    screen = window.screen() or QApplication.primaryScreen()
+    if screen is None:
+        return
+    available = screen.availableGeometry()
+    frame = window.frameGeometry()
+    extra_w = max(0, frame.width() - window.width())
+    extra_h = max(0, frame.height() - window.height())
+    width = max(window.minimumWidth(), min(window.width(), available.width() - extra_w))
+    height = max(window.minimumHeight(), min(window.height(), available.height() - extra_h))
+    if (width, height) != (window.width(), window.height()):
+        window.resize(width, height)
+    frame = window.frameGeometry()
+    left = min(max(frame.left(), available.left()), max(available.left(), available.right() - frame.width() + 1))
+    top = min(max(frame.top(), available.top()), max(available.top(), available.bottom() - frame.height() + 1))
+    if (left, top) != (frame.left(), frame.top()):
+        window.move(left, top)
 
 
 class AccountingConverterMainWindow(QMainWindow):
@@ -539,7 +575,6 @@ class AccountingConverterMainWindow(QMainWindow):
         self.roundtrip_card = RoundTripCard(
             self.controller, base_key=self.roundtrip_request_key, selection=self._roundtrip_selection,
             lock_selection=lambda locked: self.company_combo.setEnabled(not locked))
-        layout.addWidget(self.roundtrip_card)
         self.runs_card, runs_layout = self._card("変換できる仕訳だけの出力（この元データ）")
         self.runs_message = QLabel()
         self.runs_message.setObjectName("muted")
@@ -587,6 +622,9 @@ class AccountingConverterMainWindow(QMainWindow):
         result_layout.addLayout(result_actions)
         self.result_card.hide()
         layout.addWidget(self.result_card)
+        # 照合は取り込んだあとに使う。変換結果・確認表・取り込み方のボタンより下に置く（下見で、大きな空の照合欄の
+        # 下にボタンが隠れていた）
+        layout.addWidget(self.roundtrip_card)
         layout.addStretch(1)
         self._add_page(hv.NAV_OUTPUT, scroll)
 
@@ -1465,10 +1503,7 @@ class AccountingConverterMainWindow(QMainWindow):
         QMessageBox.information(
             self,
             "JDLへの取り込み",
-            "1. JDLでCSV入力を開き、仕訳データを選択します。\n"
-            "2. 必要に応じて出納帳ファイルを退避します。\n"
-            "3. 対象期間と集計条件を確認してから実行します。\n\n"
-            "画面や設定が異なる場合は、実行せず担当者へ確認してください。",
+            JDL_IMPORT_HELP,
         )
 
     def open_client_readiness(self) -> None:
@@ -1495,9 +1530,9 @@ class AccountingConverterMainWindow(QMainWindow):
         try:
             path = ics.write_sheet(data)
         except (OSError, ValueError, UnicodeDecodeError) as error:
-            QMessageBox.warning(self, "取込前チェック表を作れませんでした", str(error))
+            QMessageBox.warning(self, "確認表を作れませんでした", str(error))
             return
-        self.result_label.setToolTip(f"取込前チェック表: {path}")
+        self.result_label.setToolTip(f"JDLと見比べる確認表: {path}")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _open_output_folder(self) -> None:
@@ -1622,8 +1657,11 @@ class AccountingConverterMainWindow(QMainWindow):
         self.ready_only_button.setVisible(yayoi)
         self.ready_only_scope_label.setVisible(not yayoi and state.selected_file is not None)
         self.output_status_label.setText(
-            f"{presentation.status_text}。" + ("全件を変換できます。" if presentation.conversion_enabled
-                                              else "全件の変換はまだできません（変換診断を確認してください）。"))
+            f"{presentation.status_text}。" + (
+                "保存したファイルをJDLで読み込んでください。"
+                if presentation.status is UserFacingStatus.SUCCESS
+                else "全件を変換できます。" if presentation.conversion_enabled
+                else "全件の変換はまだできません（変換診断を確認してください）。"))
         self._settings_stale = True
         if self.nav.current == hv.NAV_SETTINGS:
             self._render_settings()
@@ -2861,12 +2899,12 @@ class CompanyMappingUpdateDialog(QDialog):
         ):
             pending = sum(check.isChecked() for _, _, check in self.controls)
             pending += sum(check.isChecked() for _, check in self.description_controls.values())
-            answer = QMessageBox.question(
+            answer = QMessageBox.question(   # ボタンは日本語訳（app.install_japanese_buttons）で「変更を破棄」「キャンセル」
                 self,
                 "未保存の確認があります",
                 (f"確認した{pending}件をまだ保存していません。"
                  if pending else "未保存の選択変更があります。")
-                + "破棄して閉じますか？",
+                + "保存せずに閉じますか？",
                 QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
                 QMessageBox.StandardButton.Cancel,
             )
@@ -3940,6 +3978,9 @@ class CompanyMappingUpdateDialog(QDialog):
                     combo.addItem(
                         "親科目のみで変換する", PARENT_ONLY_SELECTION
                     )
+                elif not targets and item.mapping_type == "DEFAULT_SUBACCOUNT":
+                    # 行き先の科目に補助が無ければ、補助を選ぶ必要はない（保存すると、この行は消える）
+                    combo.addItem(NO_SUBACCOUNT_NEEDED, None)
                 elif not targets:
                     combo.addItem(
                         "候補を生成できません。科目一覧を再確認してください。",
@@ -5442,9 +5483,10 @@ class TaxMappingConfirmationDialog(QDialog):
                 card_layout.addWidget(QLabel(f"入力元の税区分: {item.source_value}"))
                 card_layout.addWidget(QLabel(f"JDLでの扱い: {item.target_display}"))
                 if item.evidence_id:
-                    evidence = QLabel(f"実機確認の記録: {item.evidence_id}")
+                    # 記録の番号は利用者には要らない（問い合わせ用にツールチップにだけ残す）
+                    evidence = QLabel("JDLで取り込みを確かめた扱いです")
                     evidence.setObjectName("muted")
-                    evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                    evidence.setToolTip(f"確認の記録番号: {item.evidence_id}")
                     card_layout.addWidget(evidence)
                 if item.affected_row_count:
                     card_layout.addWidget(
@@ -5453,7 +5495,7 @@ class TaxMappingConfirmationDialog(QDialog):
                 state_label = QLabel(
                     "状態: 確認できます"
                     if item.human_confirmable
-                    else "状態: システム側の実機確認・対応待ち"
+                    else "状態: まだ使えません（この扱いはJDLで確かめていません）"
                 )
                 state_label.setObjectName(
                     "muted" if item.human_confirmable else "warningCard"
