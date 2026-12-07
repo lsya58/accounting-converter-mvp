@@ -34,16 +34,34 @@ class FitWindowTests(unittest.TestCase):
         self.assertTrue(available.contains(frame), (available, frame))
         window.close()
 
-    def test_minimum_size_is_kept(self) -> None:
+    def test_minimum_size_is_lowered_when_the_screen_is_smaller(self) -> None:
+        # 1366×768・150% の作業領域は約 911×480: 最小 1024×700 の窓は下のボタンが画面外に出ていた。
         app = QApplication.instance() or QApplication([])
         available = app.primaryScreen().availableGeometry()
         window = QWidget()
         window.setMinimumSize(available.width() + 50, 100)
         window.show()
         fit_window_to_screen(window)
-        self.assertGreaterEqual(window.width(), available.width() + 50)
+        self.assertLessEqual(window.minimumWidth(), available.width())
+        self.assertEqual(window.minimumHeight(), 100)       # a minimum that fits is left alone
+        self.assertTrue(available.contains(window.frameGeometry()))
         window.close()
 
+    def test_every_dialog_is_fitted_when_shown(self) -> None:
+        from PySide6.QtWidgets import QDialog
+
+        from accounting_converter.ui_qt.widgets import install_screen_fit
+
+        app = QApplication.instance() or QApplication([])
+        fit = install_screen_fit(app)
+        self.addCleanup(app.removeEventFilter, fit)
+        available = app.primaryScreen().availableGeometry()
+        dialog = QDialog()
+        dialog.setMinimumSize(available.width() + 200, available.height() + 200)
+        dialog.show()
+        app.processEvents()
+        self.assertTrue(available.contains(dialog.frameGeometry()), (available, dialog.frameGeometry()))
+        dialog.close()
 
 if __name__ == "__main__":
     unittest.main()

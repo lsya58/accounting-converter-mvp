@@ -115,7 +115,7 @@ from accounting_converter.application.review_bulk import (
     description_rules,
     subaccount_bulk_row,
 )
-from .widgets import CsvDropZone, WheelSafeComboBox
+from .widgets import CsvDropZone, WheelSafeComboBox, scrolling_dialog_body, size_to_body
 
 CHOOSE_PLEASE = "選んでください"
 # 「JDLへの取り込み方」（パイロット下見 2026-12-07 の JDL IBEX 出納帳 35.5 の画面に合わせた）
@@ -182,27 +182,21 @@ def _restore_dialog_geometry(
         dialog.setGeometry(left, top, width, height)
 
 
+def _wide_screen(min_width: int = 1200) -> bool:
+    """作業領域が広いか（論理ピクセル）。狭い画面では、右側の「候補と根拠」を最初は閉じておく（選んだら覚える）."""
+    screen = QApplication.primaryScreen()
+    return screen is None or screen.availableGeometry().width() >= min_width
+
+
 def fit_window_to_screen(window) -> None:
     """最初の表示で、窓（枠・タイトルバー込み）を作業領域に収める.
 
     150% 表示などで 1280×800 の窓がタスクバーの下に隠れていた（パイロット下見 2026-12-07）。
+    画面が最小サイズより小さいときは最小サイズも下げる（widgets.fit_to_screen）。
     """
-    screen = window.screen() or QApplication.primaryScreen()
-    if screen is None:
-        return
-    available = screen.availableGeometry()
-    frame = window.frameGeometry()
-    extra_w = max(0, frame.width() - window.width())
-    extra_h = max(0, frame.height() - window.height())
-    width = max(window.minimumWidth(), min(window.width(), available.width() - extra_w))
-    height = max(window.minimumHeight(), min(window.height(), available.height() - extra_h))
-    if (width, height) != (window.width(), window.height()):
-        window.resize(width, height)
-    frame = window.frameGeometry()
-    left = min(max(frame.left(), available.left()), max(available.left(), available.right() - frame.width() + 1))
-    top = min(max(frame.top(), available.top()), max(available.top(), available.bottom() - frame.height() + 1))
-    if (left, top) != (frame.left(), frame.top()):
-        window.move(left, top)
+    from .widgets import fit_to_screen
+
+    fit_to_screen(window)
 
 
 class AccountingConverterMainWindow(QMainWindow):
@@ -2911,14 +2905,20 @@ class CompanyMappingUpdateDialog(QDialog):
         layout.addWidget(self.tabs, 1)
         footer = QFrame()
         footer.setObjectName("dialogFooter")
-        actions = QHBoxLayout(footer)
-        actions.setContentsMargins(4, 6, 0, 0)
+        # 進み具合は1行目、ボタンは2行目: 1366×768・150% では横に並べると保存ボタンの文字が切れていた。
+        footer_rows = QVBoxLayout(footer)
+        footer_rows.setContentsMargins(4, 6, 0, 0)
+        footer_rows.setSpacing(4)
+        self.progress_label.setWordWrap(True)
+        footer_rows.addWidget(self.progress_label)
+        actions = QHBoxLayout()
+        footer_rows.addLayout(actions)
         cancel = QPushButton("キャンセル")
         cancel.clicked.connect(self.reject)
         self.save_button = QPushButton(save_label(0))
         self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self._save)
-        actions.addWidget(self.progress_label, 1)
+        actions.addStretch(1)
         self.readiness_button = None
         if self.is_yayoi:
             # Kept as a dialog on purpose: it opens ON this dialog, so unsaved choices stay here (the page would
@@ -3039,7 +3039,7 @@ class CompanyMappingUpdateDialog(QDialog):
         parent_policy_button.setVisible(kind == "subaccounts")
         parent_policy_button.clicked.connect(lambda _checked=False: self._open_parent_policy())
         detail_toggle = remembered_toggle(
-            "候補と根拠", "company_mapping_update_dialog/show_detail", True
+            "候補と根拠", "company_mapping_update_dialog/show_detail", _wide_screen()
         )
         detail_toggle.setToolTip("右側の「候補と根拠」の表示・非表示を切り替えます。")
         filter_bar.addWidget(bulk_button)
@@ -3794,7 +3794,7 @@ class CompanyMappingUpdateDialog(QDialog):
             page_layout.addWidget(compare_button, 0, Qt.AlignmentFlag.AlignLeft)
         note = QLabel(
             "ここに表示する件数は影響する仕訳数です。上部タブの件数は"
-            "Humanが確認する設定項目数なので、同じ数になるとは限りません。"
+            "人が確認する設定項目数なので、同じ数になるとは限りません。"
         )
         note.setObjectName("muted")
         note.setWordWrap(True)
@@ -4037,7 +4037,7 @@ class CompanyMappingUpdateDialog(QDialog):
                     combo.addItem(label, candidate.target_name)
                     combo.setItemData(
                         combo.count() - 1,
-                        candidate.target_name + "。同じ親科目のJDL補助です。Human確認後のみ保存します。"
+                        candidate.target_name + "。同じ親科目のJDL補助です。人が確認した後だけ保存します。"
                         + (
                             " 先頭10文字が複数の入力元の補助で重複しています。"
                             if candidate.prefix_collision else ""
@@ -4264,7 +4264,7 @@ class CompanyMappingUpdateDialog(QDialog):
             - category_counts["descriptions"][1]
         )
         self.summary_label.setText(
-            "Humanが解決できる残り設定\n"
+            "人が確認できる残り設定\n"
             f"科目: {pending_accounts}設定 / "
             f"補助科目: {pending_subaccounts}設定 / "
             f"税区分: {tax_human_pending}設定 / "
@@ -4287,7 +4287,7 @@ class CompanyMappingUpdateDialog(QDialog):
             apply_filter()
         self._refresh_triage()
         self.summary_label.setToolTip(
-            "残りはHumanが次に確認する設定数です。確認済み・全設定数も併記しています。"
+            "残りは人が次に確認する設定数です。確認済み・全設定数も併記しています。"
         )
         self.save_button.setText(save_label(confirmed))
         self.save_button.setEnabled(confirmed > 0)
@@ -5227,8 +5227,8 @@ class JdlTaxContextConfirmationDialog(QDialog):
         self._loaded_context_confirmed = False
         self.setWindowTitle("JDL税設定を確認")
         self.setMinimumWidth(520)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        # 中身はスクロール、ボタン行は常に下に見える（1366×768・150% では「確認して保存」が画面の外に出ていた）。
+        layout, outer = scrolling_dialog_body(self, (28, 24, 28, 20))
         layout.setSpacing(12)
         title = QLabel("JDL税設定を確認")
         title.setObjectName("sectionTitle")
@@ -5341,7 +5341,9 @@ class JdlTaxContextConfirmationDialog(QDialog):
         actions.addStretch(1)
         actions.addWidget(cancel)
         actions.addWidget(self.save_button)
-        layout.addLayout(actions)
+        actions.setContentsMargins(28, 0, 28, 0)
+        outer.addLayout(actions)
+        size_to_body(self)
         self._loading_context = False
         self.confirmed.setChecked(self._loaded_context_confirmed and not self.missing_choices())
         self._refresh_save()
