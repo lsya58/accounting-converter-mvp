@@ -86,6 +86,30 @@ class ParentPolicyDialogTest(unittest.TestCase):
         dialog.loss_ack.setChecked(True)
         self.assertTrue(dialog.apply_button.isEnabled())
 
+    # Both pages: no header loses its ends and short cells are not cut to 「…」 (pilot walk, 150% display).
+    def _assert_columns_fit(self, table, stretch):
+        from accounting_converter.ui_qt.review_layout import column_content_width
+        header = table.horizontalHeader()
+        for column in range(table.columnCount()):
+            with self.subTest(column=table.horizontalHeaderItem(column).text()):
+                self.assertGreaterEqual(table.columnWidth(column), header.sectionSizeHint(column))
+                if column != stretch:
+                    self.assertGreaterEqual(table.columnWidth(column), min(column_content_width(table, column), 360))
+
+    def test_choose_and_confirm_tables_fit_their_headers_and_contents(self):
+        rows = self._rows()
+        dialog = self._dialog(rows)
+        dialog.resize(1280 * 9 // 10, 800 * 9 // 10)   # 1920x1200 at 150%
+        dialog.show()
+        self.app.processEvents()
+        self._assert_columns_fit(dialog.table, 8)
+        for combo in dialog.combos:
+            combo.setCurrentIndex(1 if combo.model().item(1).isEnabled() else 2)
+        dialog._show_confirm()
+        self.app.processEvents()
+        self.assertGreater(dialog.review_table.rowCount(), 0)
+        self._assert_columns_fit(dialog.review_table, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

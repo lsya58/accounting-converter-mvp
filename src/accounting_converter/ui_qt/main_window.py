@@ -103,7 +103,10 @@ from .review_layout import (
     checkbox_cell,
     count_item,
     dense_table,
+    column_content_width,
+    grow_column_to_fit,
     remembered_toggle,
+    stretch_with_floor,
     text_item,
 )
 from .theme import OWNER_VISUALS, pill_style, status_visual
@@ -2977,6 +2980,7 @@ class CompanyMappingUpdateDialog(QDialog):
 
     # Logical pixels (Qt scales for 125% / 150% displays).
     _DETAILS_MAX_HEIGHT = 200
+    _TARGET_COLUMN_FLOOR = 220
 
     @staticmethod
     def _scrollable_page(page: QWidget) -> QScrollArea:
@@ -3084,7 +3088,7 @@ class CompanyMappingUpdateDialog(QDialog):
             (2, QHeaderView.ResizeMode.Interactive),       # 元の科目名は短い: 対応先（候補と理由つき）に幅を回す
             (3, QHeaderView.ResizeMode.Interactive),
             (4, QHeaderView.ResizeMode.Stretch),
-            (5, QHeaderView.ResizeMode.ResizeToContents),
+            (5, QHeaderView.ResizeMode.Interactive),      # 状態: 隠れた行も含めて幅を合わせる（ResizeToContents は隠れた行を見ない）
             (6, QHeaderView.ResizeMode.ResizeToContents),
         ):
             header_view.setSectionResizeMode(column, mode)
@@ -3208,6 +3212,13 @@ class CompanyMappingUpdateDialog(QDialog):
             else:
                 self.subaccount_controls.append((item, target, confirmed))
             self._update_mapping_status(target, confirmed, status_cell)
+        # 名前の列は中身に合わせて狭め（上限は従来幅）、対応先の列には最低幅を残す。狭い画面では横にスクロールする。
+        for column, cap in ((1, 150), (2, 200), (3, 150)):
+            table.setColumnWidth(column, max(
+                table.horizontalHeader().sectionSizeHint(column),
+                min(column_content_width(table, column), cap),
+            ))
+        stretch_with_floor(table, 4, self._TARGET_COLUMN_FLOOR)
         # Detail pages are built when a row is first selected: building
         # hundreds up front makes a large review slow to open.
         detail_pages: dict[int, QWidget] = {}
@@ -3240,6 +3251,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 }:
                     status.setText(_SUBACCOUNT_STATUS_TEXT[category])
                     status.setToolTip(_SUBACCOUNT_STATUS_HELP[category])
+                    grow_column_to_fit(status)
                 in_view = wanted == "すべて" or category in {wanted, "確認済み"}
                 hide = not matches or not in_view or (unconfirmed_only.isChecked() and checkbox.isChecked())
                 table.setRowHidden(row_index, hide)
@@ -3378,6 +3390,7 @@ class CompanyMappingUpdateDialog(QDialog):
             text = "要確認"
         status_cell.setText(text)
         status_cell.setToolTip(text)
+        grow_column_to_fit(status_cell)
 
     def _mapping_confirmation_changed(self, combo, checkbox, status_cell) -> None:
         self._update_mapping_status(combo, checkbox, status_cell)
@@ -4238,15 +4251,9 @@ class CompanyMappingUpdateDialog(QDialog):
             self.category_tabs["other"],
             f"その他 {'✓' if other_status == '完了' else ''}{other_status}",
         )
-        self.tabs.setTabEnabled(
-            self.category_tabs["other"],
-            bool(
-                self.review.unsupported_shape_count
-                or self.review.optional_field_blocker_count
-                or self.information_fields
-                or self.voucher_row_counts
-            ),
-        )
+        # Always clickable: a greyed-out 「その他 ✓完了」 looked like a tab that ignores clicks (pilot walk).
+        # The page itself says that nothing is left to check.
+        self.tabs.setTabEnabled(self.category_tabs["other"], True)
         pending_accounts = category_counts["accounts"][0] - category_counts["accounts"][1]
         pending_subaccounts = (
             category_counts["subaccounts"][0]
