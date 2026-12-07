@@ -208,7 +208,7 @@ class JournalConversionDialogTest(unittest.TestCase):
 
         with mock.patch("accounting_converter.ui_qt.journal_conversion_dialog.QDesktopServices.openUrl") as opened:
             self.click(d.check_sheet_button)
-        made = self.dir / "取込前チェック表_jdl_import.html"
+        made = self.dir / "JDLと見比べる確認表_jdl_import.html"
         self.assertTrue(made.exists(), d.message.text())
         opened.assert_called_once()
         self.assertIn("freee → JDL", made.read_text(encoding="utf-8"))

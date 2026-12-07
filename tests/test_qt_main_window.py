@@ -253,7 +253,7 @@ class MainWindowTest(unittest.TestCase):
             QApplication.processEvents()
             with mock.patch.object(mw.QDesktopServices, "openUrl") as opened:
                 self._click(window.check_sheet_button)
-            made = Path(directory) / "取込前チェック表_out.html"
+            made = Path(directory) / "JDLと見比べる確認表_out.html"
             self.assertTrue(made.exists())
             opened.assert_called_once()
             self.assertIn("→ JDL", made.read_text(encoding="utf-8"))

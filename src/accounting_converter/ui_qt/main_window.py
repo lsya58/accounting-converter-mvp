@@ -71,6 +71,7 @@ from accounting_converter.ui.view_models import (
     present_main_screen,
     support_diagnostic_text,
     TaxContextSaveStatus,
+    UserFacingStatus,
 )
 from accounting_converter.application.build_identity import current_build_identity
 from accounting_converter.infrastructure.local_diagnostic_log import (
@@ -1496,9 +1497,9 @@ class AccountingConverterMainWindow(QMainWindow):
         try:
             path = ics.write_sheet(data)
         except (OSError, ValueError, UnicodeDecodeError) as error:
-            QMessageBox.warning(self, "取込前チェック表を作れませんでした", str(error))
+            QMessageBox.warning(self, "確認表を作れませんでした", str(error))
             return
-        self.result_label.setToolTip(f"取込前チェック表: {path}")
+        self.result_label.setToolTip(f"JDLと見比べる確認表: {path}")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _open_output_folder(self) -> None:
@@ -1623,8 +1624,11 @@ class AccountingConverterMainWindow(QMainWindow):
         self.ready_only_button.setVisible(yayoi)
         self.ready_only_scope_label.setVisible(not yayoi and state.selected_file is not None)
         self.output_status_label.setText(
-            f"{presentation.status_text}。" + ("全件を変換できます。" if presentation.conversion_enabled
-                                              else "全件の変換はまだできません（変換診断を確認してください）。"))
+            f"{presentation.status_text}。" + (
+                "保存したファイルをJDLで読み込んでください。"
+                if presentation.status is UserFacingStatus.SUCCESS
+                else "全件を変換できます。" if presentation.conversion_enabled
+                else "全件の変換はまだできません（変換診断を確認してください）。"))
         self._settings_stale = True
         if self.nav.current == hv.NAV_SETTINGS:
             self._render_settings()
@@ -2862,13 +2866,16 @@ class CompanyMappingUpdateDialog(QDialog):
         ):
             pending = sum(check.isChecked() for _, _, check in self.controls)
             pending += sum(check.isChecked() for _, check in self.description_controls.values())
-            answer = QMessageBox.question(
+            answer = ui.ask_with_labels(
                 self,
                 "未保存の確認があります",
                 (f"確認した{pending}件をまだ保存していません。"
                  if pending else "未保存の選択変更があります。")
-                + "破棄して閉じますか？",
-                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                + "保存せずに閉じますか？",
+                (
+                    (QMessageBox.StandardButton.Discard, "保存せずに閉じる"),
+                    (QMessageBox.StandardButton.Cancel, "画面に戻る"),
+                ),
                 QMessageBox.StandardButton.Cancel,
             )
             if answer != QMessageBox.StandardButton.Discard:
@@ -5446,9 +5453,10 @@ class TaxMappingConfirmationDialog(QDialog):
                 card_layout.addWidget(QLabel(f"入力元の税区分: {item.source_value}"))
                 card_layout.addWidget(QLabel(f"JDLでの扱い: {item.target_display}"))
                 if item.evidence_id:
-                    evidence = QLabel(f"実機確認の記録: {item.evidence_id}")
+                    # 記録の番号は利用者には要らない（問い合わせ用にツールチップにだけ残す）
+                    evidence = QLabel("JDLで取り込みを確かめた扱いです")
                     evidence.setObjectName("muted")
-                    evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                    evidence.setToolTip(f"確認の記録番号: {item.evidence_id}")
                     card_layout.addWidget(evidence)
                 if item.affected_row_count:
                     card_layout.addWidget(
@@ -5457,7 +5465,7 @@ class TaxMappingConfirmationDialog(QDialog):
                 state_label = QLabel(
                     "状態: 確認できます"
                     if item.human_confirmable
-                    else "状態: システム側の実機確認・対応待ち"
+                    else "状態: まだ使えません（この扱いはJDLで確かめていません）"
                 )
                 state_label.setObjectName(
                     "muted" if item.human_confirmable else "warningCard"

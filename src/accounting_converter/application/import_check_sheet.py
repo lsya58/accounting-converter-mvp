@@ -144,8 +144,8 @@ def render_html(summary: JdlFileSummary, data: CheckSheetInput, *, created: date
               if summary.first_date and summary.last_date else "—")
     out: list[str] = [
         "<!DOCTYPE html>", '<html lang="ja"><head><meta charset="utf-8">',
-        f"<title>取込前チェック表 {_e(data.output_path.name)}</title><style>{_CSS}</style></head><body>",
-        "<h1>取込前チェック表（JDLと見比べる確認表）</h1>",
+        f"<title>JDLと見比べる確認表 {_e(data.output_path.name)}</title><style>{_CSS}</style></head><body>",
+        "<h1>JDLと見比べる確認表（取り込む前に印刷）</h1>",
         '<div class="meta">',
         f"顧問先: {_e(data.client or '（未記入）')}　／　変換: {_e(data.route)}<br>",
         f"取込ファイル: {_e(data.output_path.name)}　／　仕訳の日付: {_e(period)}<br>",
@@ -202,7 +202,7 @@ def render_html(summary: JdlFileSummary, data: CheckSheetInput, *, created: date
 
 def sheet_path(output_path: Path) -> Path:
     """取込ファイルと同じフォルダの、まだない名前（既存のファイルは上書きしない）."""
-    base = output_path.with_name(f"取込前チェック表_{output_path.stem}")
+    base = output_path.with_name(f"JDLと見比べる確認表_{output_path.stem}")
     candidate = base.with_suffix(".html")
     number = 2
     while candidate.exists():

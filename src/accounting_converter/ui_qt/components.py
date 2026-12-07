@@ -15,8 +15,8 @@ from html import escape
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSizePolicy, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSizePolicy,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from .review_layout import CollapsibleSection
@@ -492,3 +492,17 @@ class BackgroundTask(QObject):
         _RUNNING.discard(self)
         if self.released:
             self.deleteLater()        # a released task joined at exit must not stay behind (its result is dropped)
+
+
+def ask_with_labels(parent, title: str, text: str, choices, default):
+    """日本語のボタン名で聞く（Qt の標準ボタンは英語のまま出ることがあるため）.
+
+    choices = ((QMessageBox.StandardButton, "ボタン名"), ...)。押したボタンの StandardButton を返す。
+    """
+    box = QMessageBox(QMessageBox.Icon.Question, title, text, QMessageBox.StandardButton.NoButton, parent)
+    for button, label in choices:
+        box.addButton(button).setText(label)
+    box.setDefaultButton(default)
+    box.exec()
+    clicked = box.clickedButton()
+    return box.standardButton(clicked) if clicked is not None else default

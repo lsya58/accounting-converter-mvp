@@ -122,7 +122,7 @@ class TaxMappingSetupItem:
     human_confirmable: bool = False
     action_owner: str = "SYSTEM_EVIDENCE"
     blocker_code: str = "MF-JDL-TAX-EVIDENCE-MISSING-EXACT"
-    reason: str = "この税区分には、現在のJDL設定で使える実機Evidenceがありません。"
+    reason: str = "この税区分は、この会社のJDL税設定ではまだ確かめていないため使えません。"
     affected_row_count: int = 0
 
     @property
@@ -715,7 +715,7 @@ class MoneyForwardProfileSetupService:
                     action_owner="HUMAN",
                     blocker_code="MF-JDL-TAX-HUMAN-CONFIRMATION-REQUIRED",
                     reason=(
-                        "実機Evidenceと現在のJDL税設定が一致しています。内容を確認してください。"
+                        "この会社のJDL税設定で、JDLへの取り込みを確かめた扱いです。内容を確認してください。"
                     ),
                     affected_row_count=affected_counts.get(source, 0),
                 )
