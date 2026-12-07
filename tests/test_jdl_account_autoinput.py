@@ -112,6 +112,13 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertIn("空きが少ないかもしれません", reg.render_entry_guide([REQUEST], [], before=full))
         self.assertIn("保存先のフォルダ", plan.render())
 
+    def test_self_check_selects_first_account_parent(self) -> None:
+        """2026-12-07 G2c: 自己点検はカーソルのある科目でなく、予定の最初の親科目を選んでから科目追加を試す。"""
+        other = reg.AccountRequest("8461", "外注費", "テスト追加科目02")
+        self.assertEqual(auto.first_account_parent(auto.build_actions([REQUEST, other], [], BEFORE, "0002")), "8621")
+        self.assertEqual(auto.first_account_parent(auto.build_actions([other], [SUB], BEFORE, "0002")), "8461")
+        self.assertIsNone(auto.first_account_parent(auto.build_actions([], [SUB], BEFORE, "0002")))
+
     def test_known_jdl_message_is_named_in_stop(self) -> None:
         self.assertIn("親科目の下に空きがありません", auto.known_jdl_message(["", "同一性質の科目はこれ以上追加できません"]))
         self.assertIsNone(auto.known_jdl_message(["科目追加"]))

@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company, known_jdl_message
+from accounting_converter.application.jdl_account_autoinput import AutoInputPlan, UiAction, check_company, first_account_parent, known_jdl_message
 from accounting_converter.application.jdl_autoinput_environment import EnvironmentFingerprint
 
 _SEND_KEYS_SPECIAL = set("{}+^%~()")
@@ -759,10 +759,17 @@ class JdlUiDriver:
         if not self._wait(lambda: not self._owned_dialogs("勘定科目選択")):
             raise RuntimeError("自己点検: 検索の画面が閉じません。画面の「キャンセル」を押してから、もう一度始めてください。")
         passed.append("検索の画面")
+        # 2026-12-07 G2c: 一覧のカーソルが枠いっぱいの親科目（8621）に残っていて、自己点検の「科目追加」を JDL が断った。
+        # 予定の最初の親科目を検索で選んでから科目追加を試す（検索の画面の Enter は選ぶだけで保存しない。2026-12-06 実機）
+        parent = first_account_parent(self._plan) if getattr(self, "_plan", None) else None
+        if parent:
+            self._self_check_select_parent(window, parent)
+            passed.append(f"親科目 {parent} を検索で選んだ")
         # 科目追加の画面: 部品とボタン2つ、日本語入力の OFF を確かめ、科目コードの欄から ESC 1回で閉じる（保存しない）
         self._do(window, UiAction("press_button", "10006", "自己点検"))
         if not self._wait(lambda: len(self._owned_dialogs("科目追加")) == 1):
-            raise RuntimeError("自己点検: 科目追加の画面が出ません。止めます。")
+            known = known_jdl_message(self._owned_texts())
+            raise RuntimeError(f"自己点検: 科目追加の画面が出ません。{known + '。' if known else ''}止めます。")
         add_handle = self._owned_dialogs("科目追加")[0].handle
         add = Desktop(backend="uia").window(handle=add_handle)
         items = [(item.window_text(), item.rectangle()) for item in add.descendants()]
@@ -789,6 +796,32 @@ class JdlUiDriver:
             raise RuntimeError(f"自己点検: {problem}。止めます。")
         passed.append("科目追加の画面（保存せずに閉じた）")
         return passed
+
+    def _self_check_select_parent(self, window, parent: str) -> None:
+        """自己点検の中で、検索の画面から親科目を選ぶ（保存しない）。前面・入力位置を確かめてからだけキーを送る。"""
+        from pywinauto.keyboard import send_keys
+
+        self._do(window, UiAction("press_button", "10007", "自己点検"))
+        if not self._wait(lambda: len(self._owned_dialogs("勘定科目選択")) == 1):
+            raise RuntimeError("自己点検: 検索の画面が出ません。止めます。")
+        handle = self._owned_dialogs("勘定科目選択")[0].handle
+        self.win32.set_foreground(handle)
+
+        def ready() -> bool:
+            return self.win32.foreground() == handle and self._focus_inside(handle)
+
+        if not self._wait_focus_inside(handle) or not ready():
+            raise RuntimeError("自己点検: 検索の画面が前面で入力位置がその中にある、を確かめられません。" + self._where() + "その画面の「キャンセル」を押して閉じてください。止めます。")
+        self._type_text(parent, send_keys)
+        for _ in range(2):  # 1回目で一覧を絞り、2回目で選んで閉じる（_select_parent と同じ）
+            if self.win32.is_window(handle) and not ready():
+                raise RuntimeError("自己点検: 親科目を選ぶ途中で、前面か入力位置が検索の画面ではなくなりました。" + self._where() + "その画面の「キャンセル」を押して閉じてください。止めます。")
+            send_keys("{ENTER}")
+            self.pause(0.3)
+        if not self._wait(lambda: not self._owned_dialogs("勘定科目選択")):
+            raise RuntimeError("自己点検: 親科目を選んだあと、検索の画面が閉じません。画面の「キャンセル」を押して閉じてください。止めます。")
+        self.win32.set_foreground(window.handle)
+        self.pause(0.3)
 
     def _type_text(self, text: str, send_keys) -> None:
         """入力欄に文字を打つ。打つ前と後に、日本語入力が OFF のままかを確かめる。
