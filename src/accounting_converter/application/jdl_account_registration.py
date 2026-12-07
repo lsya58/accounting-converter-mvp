@@ -259,6 +259,55 @@ def _same_duplicates(before: JdlMasterObservation, after: JdlMasterObservation) 
     return old == new and not new[1] and not new[2]
 
 
+def _hidden_changes(before: JdlMasterObservation, after: JdlMasterObservation) -> tuple[list[str], list[str]]:
+    """選択肢から外している行（名前が重なる科目とその補助、コードの印字がない科目）の、追加の前後の変化.
+
+    これらは名前で選べないので変換の対応には使わないが、照合では見ないと「同じ名前の科目に誤って入った」
+    「名前が重なる科目の使用・略名称が変わった」を見逃す（G6 の必須確認②、2026-12-07）。違いはすべて FAIL にする。
+    戻り値: (問題, 注意)。"""
+    problems: list[str] = []
+    notes: list[str] = []
+
+    def unreadable(observation) -> bool:  # 名前の重なりがあるのに、外した科目を持っていない（PDF から読み直していない）
+        names = any(item.category == "PRINTED_ACCOUNT_NAME_CONFLICT" for item in observation.conflicts)
+        return names and not observation.name_duplicate_printed_accounts
+
+    if unreadable(before) or unreadable(after):
+        problems.append("名前が重なる科目を照合できません。追加の前と後の両方を、科目一覧の PDF から読み直して照合してください")
+
+    def accounts(observation):
+        return {item.code: item for item in observation.name_duplicate_printed_accounts}
+
+    old_accounts, new_accounts = accounts(before), accounts(after)
+    for code in sorted(old_accounts.keys() | new_accounts.keys()):
+        old, new = old_accounts.get(code), new_accounts.get(code)
+        if old is None:
+            problems.append(f"予定にない変化があります（名前が重なる科目 {code}「{new.name}」が増えました）")
+        elif new is None:
+            problems.append(f"予定にない変化があります（名前が重なる科目 {code}「{old.name}」が一覧から消えたか、名前が変わりました）")
+        elif old != new:
+            problems.append(f"予定にない変化があります（名前が重なる科目 {code}「{new.name}」の使用・略名称か設定の印字が変わりました）")
+
+    def subs(observation):
+        return sorted((item.parent_account_code, item.code, item.name) for item in observation.name_duplicate_subaccounts)
+
+    if subs(before) != subs(after):
+        problems.append("予定にない変化があります（名前が重なる科目の補助、または名前が重なる補助が変わりました）")
+    if before.excluded_uncoded_printed_row_count != after.excluded_uncoded_printed_row_count:
+        problems.append(
+            "予定にない変化があります（コードの印字がない科目の行の数が "
+            f"{before.excluded_uncoded_printed_row_count} → {after.excluded_uncoded_printed_row_count} に変わりました）"
+        )
+    elif before.uncoded_printed_rows and after.uncoded_printed_rows:
+        if before.uncoded_printed_rows != after.uncoded_printed_rows:
+            changed = [row.split(" ")[0] for old, row in zip(before.uncoded_printed_rows, after.uncoded_printed_rows)
+                       if old != row]
+            problems.append(f"予定にない変化があります（コードの印字がない科目「{'」「'.join(changed[:3])}」の行が変わりました）")
+    elif before.excluded_uncoded_printed_row_count:
+        notes.append("注意: コードの印字がない科目は、行の数だけ照合しました（中身は、両方とも PDF から読み直すと照合できます）。")
+    return problems, notes
+
+
 def verify_registration(
     before: JdlMasterObservation,
     after: JdlMasterObservation,
@@ -283,6 +332,8 @@ def verify_registration(
             problems.append(f"予定にない変化があります（{change.kind.value} {label}）")
     if not _same_duplicates(before, after):
         problems.append("追加の前後で、同じ名前・同じコードの重なりが変わりました。照合できません")
+    hidden_problems, hidden_notes = _hidden_changes(before, after)
+    problems.extend(hidden_problems)
     # 古い形式の下書き（設定の印字を持たない）と新しく読んだ PDF を比べると、全科目が「変わった」と出てしまう
     printed_before = any(item.setting_text for item in before.printed_accounts)
     printed_after = any(item.setting_text for item in after.printed_accounts)
@@ -338,7 +389,8 @@ def verify_registration(
             )
     for parent, code in sorted(added_subs):
         problems.append(f"予定にない補助 {parent}-{code} が追加されています")
-    notes = () if printed_after else ("注意: 課区・入力方法などの印字が読めなかったので、親科目から引き継いだ値は照合していません。",)
+    notes = (*(() if printed_after else ("注意: 課区・入力方法などの印字が読めなかったので、親科目から引き継いだ値は照合していません。",)),
+             *hidden_notes)
     return RegistrationCheck(not problems, tuple(problems), tuple(matched), len(subaccounts) if not problems else 0, notes)
 
 

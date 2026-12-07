@@ -89,6 +89,7 @@ class JdlAccountListPdfTextParser:
         accounts: list[JdlPrintedAccount] = []
         subaccounts: list[JdlObservedSubaccount] = []
         uncoded_count = 0
+        uncoded_rows: list[str] = []
         # A parent's subaccount list may continue on the next page. The parent
         # is carried over only when the previous page ended inside that list
         # and the next page's first data row is a subaccount with a higher code.
@@ -174,6 +175,7 @@ class JdlAccountListPdfTextParser:
                 uncoded = self._UNCODED_ROW.match(line)
                 if uncoded:
                     uncoded_count += 1
+                    uncoded_rows.append(" ".join(line.split()))
                     continue
                 if (
                     ("○" in line or "×" in line)
@@ -181,6 +183,7 @@ class JdlAccountListPdfTextParser:
                 ):
                     # Printed rows without an explicit code are observations only.
                     uncoded_count += 1
+                    uncoded_rows.append(" ".join(line.split()))
                     continue
                 if "○" in line or "×" in line:
                     raise JdlAccountListPdfParseError(
@@ -212,6 +215,7 @@ class JdlAccountListPdfTextParser:
             completeness=completeness,
             printed_accounts=tuple(accounts),
             excluded_uncoded_printed_row_count=uncoded_count,
+            uncoded_printed_rows=tuple(uncoded_rows),
         )
         return self._validate_identity_conflicts(observation)
 
@@ -324,6 +328,15 @@ class JdlAccountListPdfTextParser:
                 printed_accounts=printed_accounts,
                 excluded_uncoded_printed_row_count=(
                     observation.excluded_uncoded_printed_row_count
+                ),
+                uncoded_printed_rows=observation.uncoded_printed_rows,
+                name_duplicate_printed_accounts=tuple(
+                    item for item in observation.printed_accounts
+                    if item.name in duplicated_names
+                ),
+                name_duplicate_subaccounts=tuple(
+                    item for item in observation.subaccounts
+                    if item not in subaccounts
                 ),
             )
         return observation
