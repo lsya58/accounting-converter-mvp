@@ -481,7 +481,7 @@ class MainWindowTest(unittest.TestCase):
                     self.assertEqual(window.home_page.metric_cards["移行全体"].value.text(), "対象外")
                     self.assertFalse(window.home_task.busy)            # no Yayoi diagnosis for another format
             window.show_page(hv.NAV_REVIEW)
-            self.assertEqual(window.settings_action.text(), "JDL移行内容の確認を開く")
+            self.assertEqual(window.settings_action.text(), "① JDL移行内容を確かめる")
 
     # ---------------------------------------------------------------- layout: 1024 x 700 (and QT_SCALE_FACTOR)
     def test_every_page_fits_1024_by_700_without_sideways_scrolling(self):

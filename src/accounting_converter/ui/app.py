@@ -183,7 +183,7 @@ class AccountingConverterApp:
 
         self.convert_button = tk.Button(
             self.status_frame,
-            text="変換する",
+            text="② JDLに取り込むファイルを作る",
             font=(self.font_family, 12, "bold"),
             foreground="#FFFFFF",
             background=GUI_PALETTE["accent"],

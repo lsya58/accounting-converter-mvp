@@ -1144,7 +1144,7 @@ class AccountingConverterMainWindow(QMainWindow):
             self._mapping_key = None
             if recognition is not None and recognition.format is RecognizedFormat.JDL:
                 self.mapping_panel.show_idle(
-                    "JDL仕訳データ（JDL→JDL移行）の対応は「JDL移行内容の確認を開く」で確認します。")
+                    "JDL仕訳データ（JDL→JDL移行）の対応は「① JDL移行内容を確かめる」で確認します。")
             else:
                 self.mapping_panel.show_idle("会社と仕訳データを選ぶと、対応の確認の内容がここに表示されます。")
 
@@ -1540,7 +1540,7 @@ class AccountingConverterMainWindow(QMainWindow):
         pending = (state.pending_account_confirmations + state.pending_subaccount_confirmations
                    + state.pending_tax_confirmations)
         if fmt is RecognizedFormat.JDL:
-            self.settings_action.setText("JDL移行内容の確認を開く")
+            self.settings_action.setText("① JDL移行内容を確かめる")
         else:
             self.settings_action.setText("① 顧問先の科目を、事務所の科目に合わせる")
         self.settings_action.setAccessibleName(self.settings_action.text())
