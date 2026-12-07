@@ -144,4 +144,6 @@ Excel で記入したい場合は、従来どおり画面下の「Excel で記�
 4. 突き合わせる: `python -m accounting_converter.tools.convert_journals check-jdl --sent jdl_import.csv --reexport jdl_back.csv`
    書き出しの期間にほかの仕訳があると「送っていないのに JDL にある仕訳」として出ます。
 
+注意: 0002 の 6121 売上高に補助 0001 を追加する予定です（[課税側の補助の往復パック](../../tests/evidence/mf_jdl_tax_side_subaccount_t1/README.md)）。追加したあとは、0002 で売上を補助なしの 6121 に入れると取込が拒否されます。0002 では 6121-0001 を使うか、0003〜0008 のエビデンス用会社を使ってください。
+
 顧問先の会社では行わないでください。
