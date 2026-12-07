@@ -114,6 +114,7 @@ from accounting_converter.application.review_bulk import (
 from .widgets import CsvDropZone, WheelSafeComboBox
 
 CHOOSE_PLEASE = "選んでください"
+CLIENT_NAME_LABEL = "顧問先の名前（このアプリの中だけで使います）"
 PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
 PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
               "プリンターに「Microsoft Print to PDF」を選んで保存します。")
@@ -452,7 +453,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # 要確認
         scroll, layout = scroll_page(
-            "要確認", "人の確認が必要な項目を開きます。保存を伴う確認は、各画面の確認ダイアログでだけ保存します。",
+            "① 要確認（顧問先の科目を、事務所の科目に合わせる）", "人の確認が必要な項目を開きます。保存を伴う確認は、各画面の確認ダイアログでだけ保存します。",
             name="reviewContent")
         self.review_counts_label = QLabel()
         self.review_counts_label.setObjectName("muted")
@@ -500,7 +501,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # 出力・照合
         scroll, layout = scroll_page(
-            "出力・照合", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
+            "② 出力・照合（JDLに取り込むファイルを作る）", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
         output_card, output_layout = self._card("保存先")
         output_row = QHBoxLayout()
         self.output_label = QLabel("保存先はまだ選択されていません")
@@ -4498,10 +4499,10 @@ class CompanyAddDialog(QDialog):
 
     def _name_page(self) -> QWidget:
         page, layout = self._page(
-            "会社名を設定",
-            "会社設定名を入力してください。\nこの名前はアプリ内で会社を識別するために使います。",
+            "顧問先の名前を入れる",
+            "顧問先の名前を入力してください。\nこの名前はこのアプリの中で顧問先を見分けるためだけに使います（JDL には送りません）。",
         )
-        layout.addWidget(QLabel("会社設定名"))
+        layout.addWidget(QLabel(CLIENT_NAME_LABEL))
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("例: サンプル株式会社")
         layout.addWidget(self.name_edit)
@@ -4628,7 +4629,7 @@ class CompanyAddDialog(QDialog):
         index = self.pages.currentIndex()
         self.error_label.clear()
         if index == 0 and not self.name_edit.text().strip():
-            self.error_label.setText("会社設定名を入力してください。")
+            self.error_label.setText("顧問先の名前を入力してください。")
             return
         if index == 1:
             if self.source_combo.currentText() == "弥生" and self.yayoi_sample_path is None:
@@ -4713,7 +4714,7 @@ class CompanyAddDialog(QDialog):
         self.confirmation_label.setText(
             "\n".join(
                 (
-                    f"会社設定名    {self.name_edit.text().strip()}",
+                    f"顧問先の名前    {self.name_edit.text().strip()}",
                     f"入力元        {self.source_combo.currentText()}",
                     f"変換先        {self.target_combo.currentText()}",
                     f"対応内容      {setup_summary}",
@@ -5634,18 +5635,18 @@ def confirm_company_deletion(parent, controller, company_id: str) -> bool:
 class CompanyRenameDialog(QDialog):
     def __init__(self, current_name: str, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("会社設定名を変更")
+        self.setWindowTitle("顧問先の名前を変更")
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 26, 28, 24)
         layout.setSpacing(14)
-        title = QLabel("会社設定名を変更")
+        title = QLabel("顧問先の名前を変更")
         title.setObjectName("sectionTitle")
-        description = QLabel("アプリ内で表示する会社設定名を入力してください。")
+        description = QLabel("このアプリの中で表示する顧問先の名前を入力してください。")
         description.setObjectName("muted")
         layout.addWidget(title)
         layout.addWidget(description)
-        layout.addWidget(QLabel("会社設定名"))
+        layout.addWidget(QLabel(CLIENT_NAME_LABEL))
         self.name_edit = QLineEdit(current_name)
         layout.addWidget(self.name_edit)
         actions = QHBoxLayout()

@@ -320,7 +320,7 @@ def create_yayoi_profile(
 ) -> ConversionProfile:
     """Company-scoped Yayoi → JDL profile; every tax identity starts UNRESOLVED."""
     if not display_name.strip():
-        raise ValueError("会社設定名を入力してください。")
+        raise ValueError("顧問先の名前を入力してください。")
     now = datetime.now(timezone.utc)
     identities = sorted({
         line.tax_info.category for entry in entries for line in entry.lines

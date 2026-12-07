@@ -84,7 +84,7 @@ class RailTest(PagesTestBase):
         rail.set_status(hv.NAV_REVIEW, *hv.review_nav_text(0, 0))          # nothing pending: no mark
         self.assertNotIn(hv.NAV_PENDING_MARK, button.text())
         rail.set_compact(False, user=True)
-        self.assertEqual(button.text(), "要確認")
+        self.assertEqual(button.text(), "① 要確認")
 
     def test_up_down_still_move_between_pages_in_compact(self):
         _host, rail = self._rail()

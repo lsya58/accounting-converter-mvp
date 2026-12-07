@@ -163,8 +163,8 @@ class QtGuiContractTests(unittest.TestCase):
     def test_company_add_flow_has_explanations_and_japanese_actions(self) -> None:
         source = Path("src/accounting_converter/ui_qt/main_window.py").read_text(encoding="utf-8")
         expected = (
-            "会社名を設定",
-            "この名前はアプリ内で会社を識別するために使います。",
+            "顧問先の名前を入れる",
+            "この名前はこのアプリの中で顧問先を見分けるためだけに使います（JDL には送りません）。",
             "入力元を選択",
             "この会社で使用している会計ソフトを選択してください。",
             "JDL科目一覧を設定",

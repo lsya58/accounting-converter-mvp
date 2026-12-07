@@ -19,7 +19,7 @@ NAV_HOME, NAV_IMPORT, NAV_DIAGNOSIS, NAV_REVIEW, NAV_OUTPUT, NAV_SETTINGS = (
     "home", "import", "diagnosis", "review", "output", "settings")
 NAV_ITEMS = (
     (NAV_HOME, "ホーム"), (NAV_IMPORT, "データ取込"), (NAV_DIAGNOSIS, "変換診断"),
-    (NAV_REVIEW, "要確認"), (NAV_OUTPUT, "出力・照合"), (NAV_SETTINGS, "設定"),
+    (NAV_REVIEW, "① 要確認"), (NAV_OUTPUT, "② 出力・照合"), (NAV_SETTINGS, "設定"),
 )
 # The compact navigation (narrow windows): a symbol and a short name per page. The full name is always the
 # accessible name and the tooltip; the symbol alone never carries the meaning.
@@ -137,7 +137,7 @@ def review_nav_text(settings: int, journals: int | None) -> tuple[str, str]:
         parts.append(f"設定{_n(settings)}件")
     if journals:
         parts.append(f"判断{_n(journals)}仕訳")
-    label = "要確認" + ("\n" + "・".join(parts) if parts else "")
+    label = "① 要確認" + ("\n" + "・".join(parts) if parts else "")
     description = ("対応の確認: " + (f"{_n(settings)}件（科目・補助・税区分の設定の数）" if settings else "なし")
                    + "。税理士の判断: " + (f"{_n(journals)}仕訳（仕訳の数）" if journals else
                                           "なし" if journals == 0 else "未診断")
@@ -331,7 +331,7 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
         summary = state.formal_ready_summary
         ready = _n(summary[0]) if summary else "—"
         blocked = _n(summary[1] - summary[0]) if summary else "—"
-        hint = "" if summary else "実行前チェック後に表示（保存先の選択が必要）"
+        hint = "" if summary else "②の保存先を選ぶと数えます（選んでもまだファイルは作りません）"
         excluded = "弥生のデータのみ"
         metrics = (
             Metric("元仕訳", total_text, "仕訳"),

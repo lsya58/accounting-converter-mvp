@@ -196,7 +196,7 @@ class MoneyForwardProfileSetupService:
     ) -> ConversionProfile:
         """Create an empty, company-scoped profile before the first CSV review."""
         if not company_display_name.strip():
-            raise MoneyForwardProfileSetupError("会社設定名を入力してください。")
+            raise MoneyForwardProfileSetupError("顧問先の名前を入力してください。")
         if not self.account_pdf_drafts.is_draft(context_path):
             raise MoneyForwardProfileSetupError("JDL科目一覧を読み込んでください。")
         self.account_pdf_drafts.load(context_path)
