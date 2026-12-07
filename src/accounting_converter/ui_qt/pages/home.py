@@ -18,6 +18,7 @@ class HomePage(QWidget):
     refresh_requested = Signal()
     sample_requested = Signal()
     sample_mf_jdl_requested = Signal()
+    readiness_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -58,6 +59,14 @@ class HomePage(QWidget):
         sample_row.addWidget(self.sample_button)
         sample_row.addStretch(1)
         layout.addLayout(sample_row)
+        readiness_row = QHBoxLayout()
+        self.readiness_button = ui.make_button(
+            "この顧問先で使えるか確かめる（保存しません）", "secondary",
+            description="顧問先の会計ソフトと、JDL のその会社の設定を選ぶと、いま取込用ファイルを作れるかを答えます（何も保存しません）")
+        self.readiness_button.clicked.connect(lambda _checked=False: self.readiness_requested.emit())
+        readiness_row.addWidget(self.readiness_button)
+        readiness_row.addStretch(1)
+        layout.addLayout(readiness_row)
 
         self.company_card = ui.DetailCard("会社・入力データ・JDL設定")
         layout.addWidget(self.company_card)

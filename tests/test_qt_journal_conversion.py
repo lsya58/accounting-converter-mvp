@@ -202,11 +202,22 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.click(d.convert_button)
         self.assertEqual("success", d.message.level, d.message.text())
         self.assertEqual((evidence / "freee_to_jdl_import_0002.csv").read_bytes(), out.read_bytes())
+        # 取込前チェック表: JDL のファイルを保存したあとだけ。押すと同じフォルダに作って開く（上書きしない）
+        self.assertTrue(d.check_sheet_button.isVisible())
+        from unittest import mock
+
+        with mock.patch("accounting_converter.ui_qt.journal_conversion_dialog.QDesktopServices.openUrl") as opened:
+            self.click(d.check_sheet_button)
+        made = self.dir / "取込前チェック表_jdl_import.html"
+        self.assertTrue(made.exists(), d.message.text())
+        opened.assert_called_once()
+        self.assertIn("freee → JDL", made.read_text(encoding="utf-8"))
         # 保存のあとで変換先を変えたら、前の変換先の結果は消す。同じソフト同士は選んだ時点で知らせる
         self.select(d.target_combo, "freee")
         self.assertIn("同じソフト", d.message.text())
         self.assertNotIn("保存のくわしい内容", d.report.toPlainText())
         self.assertFalse(d.open_folder_button.isVisible())
+        self.assertFalse(d.check_sheet_button.isVisible())
         self.assertFalse(d.decide_button.isEnabled())
 
     def test_freee_reference_number_box_only_for_freee(self) -> None:

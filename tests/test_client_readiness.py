@@ -1,0 +1,41 @@
+"""30秒チェック: 判定は「JDL の会社設定 × 経路」表と同じコードを呼ぶ（二重に持たない）."""
+from __future__ import annotations
+
+import unittest
+
+from accounting_converter.application import client_readiness as cr
+from accounting_converter.tools import jdl_company_route_table as table
+
+
+class ClientReadinessTest(unittest.TestCase):
+    def test_every_answer_matches_the_route_table(self):
+        for setting in table.SETTINGS:
+            credit = None if setting.simplified else setting.credit_method.replace("個別対応方式", "個別対応")
+            self.assertEqual(cr.setting_label(setting.inclusive, setting.simplified, credit), setting.label)
+            for source in cr.SOURCES:
+                with self.subTest(setting=setting.label, source=source):
+                    route = table.mf_route if source == "mf" else table.conversion_route
+                    expected = route(setting)[0] == table.WRITABLE
+                    answer = cr.check(source, setting.inclusive, setting.simplified, credit)
+                    self.assertIs(answer.usable, expected, answer.headline)
+                    self.assertIn(setting.label, answer.headline)
+                    self.assertTrue(answer.details)
+
+    def test_known_rows(self):
+        self.assertTrue(cr.check("mf", False, False, "一括比例配分").usable)
+        no = cr.check("mf", False, True, None)                       # MF→JDL 税抜・簡易は書けない
+        self.assertFalse(no.usable)
+        self.assertIn("いまはまだ使えません", no.headline)
+        self.assertTrue(cr.check("freee", False, True, None).usable)
+
+    def test_missing_or_unknown_choices_give_no_answer(self):
+        self.assertIsNone(cr.check(None, False, False, "一括比例配分").usable)
+        self.assertIn("控除方式", cr.check("mf", False, False, None).headline)
+        unknown = cr.check("mf", True, False, cr.UNKNOWN)
+        self.assertIsNone(unknown.usable)
+        self.assertIn("会社設定", unknown.details[0])
+        self.assertIsNotNone(cr.check("mf", True, True, None).usable)  # 簡易課税には控除方式を聞かない
+
+
+if __name__ == "__main__":
+    unittest.main()

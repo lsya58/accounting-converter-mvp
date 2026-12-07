@@ -22,6 +22,7 @@ from accounting_converter.application import conversion_check as cc
 from accounting_converter.application import format_fixes as ff
 from accounting_converter.application import sample_data as sd
 from accounting_converter.application import sheet_choices as sc
+from accounting_converter.application import import_check_sheet as ics
 from accounting_converter.application import work_saved as ws
 from accounting_converter.application import journal_conversion as jc
 
@@ -305,8 +306,19 @@ class JournalConversionDialog(QDialog):
         self.open_folder_button = ui.make_button("保存したフォルダを開く", description="保存したファイルのあるフォルダを開きます")
         self.open_folder_button.clicked.connect(lambda _checked=False: self._open_saved_folder())
         self.open_folder_button.setVisible(False)
+        # 取込前チェック表（A4 1枚・印刷用）: JDL に取り込むファイルを保存したあとだけ。押したときに作って開く
+        self.check_sheet_button = ui.make_button(
+            "JDLと見比べる確認表を作る（印刷用）",
+            description="保存したファイルの仕訳の数・貸借の合計・税区分ごとの金額を1枚にまとめ、JDL の集計と見比べる欄をつけます"
+                        "（保存したファイルと同じフォルダに作ります。外へは送りません）")
+        self.check_sheet_button.clicked.connect(lambda _checked=False: self._make_check_sheet())
+        self.check_sheet_button.setVisible(False)
+        self.saved_output: Path | None = None
+        self.saved_stopped: tuple[tuple[str, int], ...] = ()
+        self.new_account_names: tuple[str, ...] | None = None
         folder_row = QHBoxLayout()
         folder_row.addWidget(self.open_folder_button)
+        folder_row.addWidget(self.check_sheet_button)
         folder_row.addStretch(1)
         layout.addLayout(folder_row)
         self.suggested_fixes: tuple[str, ...] = ()
@@ -418,6 +430,7 @@ class JournalConversionDialog(QDialog):
         self.message.clear_message()
         self.report.clear()
         self.open_folder_button.setVisible(False)
+        self.check_sheet_button.setVisible(False)
         self.partial_button.setEnabled(False)
         self.fix_retry_button.setVisible(False)
         reason = self.blocked_reason()
@@ -586,7 +599,9 @@ class JournalConversionDialog(QDialog):
         carried = f"、前回から引き継ぎ {summary.carried_over} 科目" if previous is not None else ""
         new = ""
         if remembered:
-            new = f"\n顧問先「{self.client_name}」の前回の対応を使いました。" + cm.undecided_accounts(text).render()
+            undecided = cm.undecided_accounts(text)
+            self.new_account_names = undecided.names
+            new = f"\n顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render()
             self.report.setPlainText(new.strip())
         self.message.show_message(
             "success",
@@ -611,6 +626,8 @@ class JournalConversionDialog(QDialog):
         self.partial_button.setEnabled(False)
         self.fix_retry_button.setVisible(False)
         self.open_folder_button.setVisible(False)
+        self.check_sheet_button.setVisible(False)
+        self.saved_stopped = ()
         self.suggested_fixes = ()
         try:
             already: frozenset[str] = frozenset()
@@ -663,12 +680,32 @@ class JournalConversionDialog(QDialog):
             lines.append(category)
         more = [text.strip() for text in details + work[1:] if text and text.strip()]
         self.saved_folder = path.parent
+        self.saved_output = path
         self.open_folder_button.setVisible(True)
+        self.check_sheet_button.setVisible(self.target == "jdl")
         if more:
             lines.append("くわしい内容（取込の設定など）は下の結果の欄にあります。")
             self.report.setPlainText("■ 保存のくわしい内容\n" + "\n".join(more) + "\n\n" + self.report.toPlainText())
         self.message.show_message("success", "\n".join(lines))
         self._reveal_soon()
+
+    def _make_check_sheet(self) -> None:
+        if self.saved_output is None:
+            return
+        source = jc.SOURCES.get(self.source, ("", self.source))[1].split("（")[0]
+        data = ics.CheckSheetInput(
+            self.saved_output, f"{source} → {jc.TARGETS[self.target]}", client=self.client_name,
+            new_accounts=self.new_account_names, stopped=self.saved_stopped,
+            notes=(self.last_result.business_category_note,) if self.last_result is not None else ())
+        try:
+            path = ics.write_sheet(data)
+        except (OSError, ValueError, UnicodeDecodeError) as error:
+            self.message.show_message("error", f"取込前チェック表を作れませんでした: {error}")
+            return
+        self.message.show_message(
+            "success", f"取込前チェック表を作りました: {path.name}（保存したファイルと同じフォルダ）。"
+                       "ブラウザで開くので、印刷して JDL の集計と見比べてください。")
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _open_saved_folder(self) -> None:
         if self.saved_folder is not None:
@@ -688,6 +725,7 @@ class JournalConversionDialog(QDialog):
             self.message.show_message("error", f"保存できませんでした。ファイルは作っていません。\n{error}")
             return
         self.partial_button.setEnabled(False)
+        self.saved_stopped = ics.stopped_reasons(result.stopped_csv)
         self._show_saved(
             path, f"変換できる {result.ready} 仕訳だけを保存しました: {path.name}（止まった {result.stopped} 仕訳の一覧: {stopped.name}）",
             result.ready,
@@ -802,6 +840,7 @@ class JournalConversionDialog(QDialog):
         self.choices_note.setVisible(True)
         self.convert_choices_button.setEnabled(True)
         undecided = cm.undecided_accounts(text)
+        self.new_account_names = undecided.names if remembered else None
         self.choices_lead = (f"顧問先「{self.client_name}」の前回の対応を使いました。" + undecided.render()
                              if remembered else "")
         self._show_undecided()
