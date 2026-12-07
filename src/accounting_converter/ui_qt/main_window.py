@@ -113,6 +113,26 @@ from accounting_converter.application.review_bulk import (
 )
 from .widgets import CsvDropZone, WheelSafeComboBox
 
+CHOOSE_PLEASE = "選んでください"
+PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
+PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
+              "プリンターに「Microsoft Print to PDF」を選んで保存します。")
+SAME_NAME_STATUS = "名前が同じ（確認してください）"
+
+
+def save_label(confirmed: int) -> str:
+    """保存ボタン: 0件のとき押せない理由が分かる言い方にする."""
+    return f"確認した科目を保存（いま{confirmed}件）"
+
+
+def _same_account_name(source, target) -> bool:
+    """元の科目と選ばれている対応先が、コードを除いて同じ名前か（「7311 消耗品費」と「消耗品費」は同じ）."""
+    if not isinstance(source, str) or not isinstance(target, str):
+        return False
+    from accounting_converter.application.conversion_check import account_name
+
+    return bool(account_name(source)) and account_name(source) == account_name(target)
+
 
 def _restore_dialog_geometry(
     dialog: QDialog,
@@ -2754,7 +2774,7 @@ class CompanyMappingUpdateDialog(QDialog):
         actions.setContentsMargins(4, 6, 0, 0)
         cancel = QPushButton("キャンセル")
         cancel.clicked.connect(self.reject)
-        self.save_button = QPushButton("確認済み0件を保存")
+        self.save_button = QPushButton(save_label(0))
         self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self._save)
         actions.addWidget(self.progress_label, 1)
@@ -2864,7 +2884,7 @@ class CompanyMappingUpdateDialog(QDialog):
         )
         view.setVisible(kind == "subaccounts")
         bulk_button = QPushButton(
-            "候補をまとめて確認…" if kind == "accounts" else "同じ名前の補助をまとめて確認…"
+            "名前が同じ科目などをまとめて確認…" if kind == "accounts" else "同じ名前の補助をまとめて確認…"
         )
         bulk_button.setObjectName("primaryButton")
         bulk_button.setVisible(kind in {"accounts", "subaccounts"})
@@ -3011,6 +3031,8 @@ class CompanyMappingUpdateDialog(QDialog):
             confirmed.setChecked(
                 item.already_confirmed and target.currentData() is not None
             )
+            if item.mapping_type == "ACCOUNT":
+                target.setProperty("source_name", item.source_value)
             status_cell = QTableWidgetItem("未確認")
             status_cell.setToolTip("対応先を選択し、内容を確認してください。")
             table.setCellWidget(row, 0, checkbox_cell(confirmed))
@@ -3208,6 +3230,8 @@ class CompanyMappingUpdateDialog(QDialog):
             text = "親科目のみ（補助を引き継がない）・" + ("確認済み" if checkbox.isChecked() else "要確認")
         elif checkbox.isChecked():
             text = "確認済み"
+        elif _same_account_name(combo.property("source_name"), combo.currentData()):
+            text = SAME_NAME_STATUS
         else:
             text = "要確認"
         status_cell.setText(text)
@@ -4113,7 +4137,7 @@ class CompanyMappingUpdateDialog(QDialog):
         self.summary_label.setToolTip(
             "残りはHumanが次に確認する設定数です。確認済み・全設定数も併記しています。"
         )
-        self.save_button.setText(f"確認済み{confirmed}件を保存")
+        self.save_button.setText(save_label(confirmed))
         self.save_button.setEnabled(confirmed > 0)
         # Kept visible (disabled) so the footer never jumps.
         self.save_button.setToolTip(
@@ -4506,11 +4530,15 @@ class CompanyAddDialog(QDialog):
         context_row = QHBoxLayout()
         self.context_label = QLabel("ファイルはまだ選択されていません")
         self.context_label.setObjectName("muted")
-        self.context_button = QPushButton("JDLから読み込む")
+        self.context_button = QPushButton(PDF_BUTTON_LABEL)
         self.context_button.clicked.connect(self._choose_context)
         context_row.addWidget(self.context_label, 1)
         context_row.addWidget(self.context_button)
         layout.addLayout(context_row)
+        how_to = QLabel(PDF_HOW_TO)
+        how_to.setObjectName("muted")
+        how_to.setWordWrap(True)
+        layout.addWidget(how_to)
         layout.addStretch(1)
         return page
 
@@ -4762,11 +4790,15 @@ class MoneyForwardProfileSetupDialog(QDialog):
         context_row.addWidget(QLabel("JDLの科目設定"))
         self.context_label = QLabel("未選択")
         self.context_label.setObjectName("muted")
-        context_button = QPushButton("JDLから読み込む")
+        context_button = QPushButton(PDF_BUTTON_LABEL)
         context_button.clicked.connect(self._choose_context)
         context_row.addWidget(self.context_label, 1)
         context_row.addWidget(context_button)
         layout.addLayout(context_row)
+        how_to = QLabel(PDF_HOW_TO)
+        how_to.setObjectName("muted")
+        how_to.setWordWrap(True)
+        layout.addWidget(how_to)
 
         analyze_button = QPushButton("科目を確認")
         analyze_button.clicked.connect(self._analyze)
@@ -5067,10 +5099,13 @@ class JdlTaxContextConfirmationDialog(QDialog):
         layout.addWidget(self.pending_master_label)
 
         form = QGridLayout()
+        # 最初は全部「選んでください」: JDL の画面と見比べて1つずつ選ぶまで保存できない（思い込みの初期値で進ませない）
         self.taxable_status = WheelSafeComboBox()
+        self.taxable_status.addItem(CHOOSE_PLEASE, None)
         self.taxable_status.addItem("課税", "TAXABLE")
         self.taxable_status.addItem("免税", "EXEMPT")
         self.accounting_method = WheelSafeComboBox()
+        self.accounting_method.addItem(CHOOSE_PLEASE, None)
         self.accounting_method.addItem(
             "税込", JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED.value
         )
@@ -5078,9 +5113,11 @@ class JdlTaxContextConfirmationDialog(QDialog):
             "税抜", JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED.value
         )
         self.taxation_method = WheelSafeComboBox()
+        self.taxation_method.addItem(CHOOSE_PLEASE, None)
         self.taxation_method.addItem("原則課税", JdlTaxationMethod.STANDARD.value)
         self.taxation_method.addItem("簡易課税", JdlTaxationMethod.SIMPLIFIED.value)
         self.credit_method = WheelSafeComboBox()
+        self.credit_method.addItem(CHOOSE_PLEASE, None)
         self.credit_method.addItem(
             "個別対応方式", JdlInputTaxCreditMethod.INDIVIDUAL.value
         )
@@ -5088,6 +5125,7 @@ class JdlTaxContextConfirmationDialog(QDialog):
             "一括比例配分方式", JdlInputTaxCreditMethod.PROPORTIONAL.value
         )
         self.business_category = WheelSafeComboBox()
+        self.business_category.addItem(CHOOSE_PLEASE, None)
         for label, value in (
             ("第一種事業", JdlSimplifiedBusinessCategory.FIRST),
             ("第二種事業", JdlSimplifiedBusinessCategory.SECOND),
@@ -5125,6 +5163,10 @@ class JdlTaxContextConfirmationDialog(QDialog):
             form.addWidget(label, row, 0)
             form.addWidget(control, row, 1)
         layout.addLayout(form)
+        self.missing_label = QLabel()
+        self.missing_label.setObjectName("muted")
+        self.missing_label.setWordWrap(True)
+        layout.addWidget(self.missing_label)
         self.confirmed = QCheckBox("JDL側が上記の設定であることを確認しました")
         layout.addWidget(self.confirmed)
         self.taxable_status.currentIndexChanged.connect(self._refresh_fields)
@@ -5142,17 +5184,40 @@ class JdlTaxContextConfirmationDialog(QDialog):
         self.save_button = QPushButton("確認して保存")
         self.save_button.setObjectName("primaryButton")
         self.save_button.setEnabled(False)
-        self.confirmed.toggled.connect(self.save_button.setEnabled)
+        self.confirmed.toggled.connect(lambda _checked: self._refresh_save())
         self.save_button.clicked.connect(self._save)
         actions.addStretch(1)
         actions.addWidget(cancel)
         actions.addWidget(self.save_button)
         layout.addLayout(actions)
         self._loading_context = False
-        self.confirmed.setChecked(self._loaded_context_confirmed)
+        self.confirmed.setChecked(self._loaded_context_confirmed and not self.missing_choices())
+        self._refresh_save()
+
+    def missing_choices(self) -> list[str]:
+        """まだ「選んでください」のままの項目名（表示中の項目だけ）."""
+        rows = (
+            ("消費税処理", self.taxable_status),
+            ("経理処理", self.accounting_method),
+            ("課税方式", self.taxation_method),
+            ("仕入税額控除", self.credit_method),
+            ("主たる事業区分", self.business_category),
+        )
+        return [name for name, combo in rows if not combo.isHidden() and combo.currentData() is None]
+
+    def _refresh_save(self) -> None:
+        missing = self.missing_choices()
+        self.missing_label.setText(
+            "まだ選んでいない項目: " + "、".join(missing) + "（JDLの会社設定を見て選んでください）" if missing else "")
+        self.missing_label.setVisible(bool(missing))
+        self.confirmed.setEnabled(not missing)
+        if missing and self.confirmed.isChecked():
+            self.confirmed.setChecked(False)
+        if hasattr(self, "save_button"):
+            self.save_button.setEnabled(self.confirmed.isChecked() and not missing)
 
     def _save(self) -> None:
-        if not self.confirmed.isChecked():
+        if not self.confirmed.isChecked() or self.missing_choices():
             return
         taxable = self.taxable_status.currentData() == "TAXABLE"
         tax_mode = (
@@ -5203,7 +5268,7 @@ class JdlTaxContextConfirmationDialog(QDialog):
         )
 
     def _refresh_fields(self) -> None:
-        taxable = self.taxable_status.currentData() == "TAXABLE"
+        taxable = self.taxable_status.currentData() != "EXEMPT"     # 未選択でも課税側の項目は見せておく
         simplified = (
             taxable
             and self.taxation_method.currentData()
@@ -5224,6 +5289,7 @@ class JdlTaxContextConfirmationDialog(QDialog):
             widget.setVisible(taxable)
         if not self._loading_context:
             self.confirmed.setChecked(False)
+        self._refresh_save()
 
     def _load_current_context(self) -> None:
         getter = getattr(self.controller, "company_tax_context", None)
@@ -5249,11 +5315,11 @@ class JdlTaxContextConfirmationDialog(QDialog):
             taxation_method = context.effective_taxation_method
             credit_method = context.effective_input_tax_credit_method
             business_category = context.simplified_business_category
-        self.taxable_status.setCurrentIndex(
-            1 if tax_mode is JdlTaxProcessingMode.EXEMPT else 0
-        )
-        if tax_mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED:
-            self.accounting_method.setCurrentIndex(1)
+        if tax_mode is JdlTaxProcessingMode.EXEMPT:
+            self.taxable_status.setCurrentIndex(self.taxable_status.findData("EXEMPT"))
+        elif tax_mode in (JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED, JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED):
+            self.taxable_status.setCurrentIndex(self.taxable_status.findData("TAXABLE"))
+            self.accounting_method.setCurrentIndex(self.accounting_method.findData(tax_mode.value))
         method_index = self.taxation_method.findData(
             taxation_method.value
         )

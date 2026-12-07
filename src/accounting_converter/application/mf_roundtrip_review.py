@@ -83,11 +83,14 @@ def is_moneyforward(profile) -> bool:
 
 
 def route_status(resolved, pilot_file: Path) -> tuple[pilot.PilotEntry | None, str | None]:
-    if resolved is None or not resolved.available or resolved.profile is None or resolved.context is None:
+    if resolved is None or not resolved.available or resolved.profile is None:
         return None, "COMPANY_SETTING_NOT_AVAILABLE"
     if not is_moneyforward(resolved.profile):
         return None, "ROUTE_NOT_MONEYFORWARD"
-    return pilot.entry_for(pilot_file, resolved, ROUTE_MONEYFORWARD)
+    entry, reason = pilot.entry_for(pilot_file, resolved, ROUTE_MONEYFORWARD)
+    if entry is not None and resolved.context is None:   # 設定は壊れていない。JDL税設定の確認がまだなだけ
+        return None, "JDL_TAX_CONTEXT_NOT_CONFIRMED"
+    return entry, reason
 
 
 def _setting_key(resolved) -> tuple | None:
@@ -125,7 +128,7 @@ def review(resolve: Callable[[], object], company_id: str, source: Path, candida
     """`resolve()`: the company store's ResolvedCompanySetting for company_id (called before and after the run)."""
     route = ROUTE_MONEYFORWARD
     resolved = resolve()
-    if resolved is None or not resolved.available or resolved.profile is None or resolved.context is None:
+    if resolved is None or not resolved.available or resolved.profile is None:
         return rr.RoundTripReview(rr.NOT_RUN, company_id, reasons=("COMPANY_SETTING_NOT_AVAILABLE",))
     if str(resolved.setting.company_setting_id) != company_id:
         return rr.RoundTripReview(rr.NOT_RUN, company_id, reasons=("COMPANY_SETTING_MISMATCH",))

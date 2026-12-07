@@ -223,10 +223,13 @@ def run_cards(yayoi: dict | None) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple(cards)
 
 
-def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認が必要です",
+def build_home(state: AppState, *, tax_context_text: str | None = None,
                yayoi: dict | None = None, yayoi_busy: bool = False, yayoi_error: str | None = None) -> HomePresentation:
-    """What the home page shows for the current company / source. `yayoi` is controller.home_yayoi_overview()."""
-    lines = company_lines(state, tax_context_text)
+    """What the home page shows for the current company / source. `yayoi` is controller.home_yayoi_overview().
+
+    `tax_context_text`: the screen's JDL税設定 line. Only when it is given and says 確認が必要 does
+    「次に必要な作業」 ask for it (None = not known here, shown as 確認が必要 but not asked)."""
+    lines = company_lines(state, tax_context_text or "JDL税設定: 確認が必要です")
     company = selected_company(state)
     fmt = source_format(state)
     recognition = state.file_recognition
@@ -256,6 +259,9 @@ def build_home(state: AppState, *, tax_context_text: str = "JDL税設定: 確認
         message = ("error", "選んだファイルを対応している仕訳形式として認識できませんでした。元のファイルは変更していません。")
         actions.append(NextAction("Money Forward・弥生・JDLから出力した仕訳データを選び直してください。", "import",
                                   "データ取込へ", 1))
+    if company is not None and tax_context_text and "確認が必要" in tax_context_text:
+        actions.append(NextAction("JDL税設定を確認してください（JDLの会社設定を見ながら、項目を1つずつ選びます）。",
+                                  "settings", "設定へ（JDL税設定）", 2))
     if pending:
         actions.append(NextAction(f"変換前に確認が必要な設定があります: {pending_text(breakdown)}（設定の数）。",
                                   "review", "要確認で設定を確認", 2))

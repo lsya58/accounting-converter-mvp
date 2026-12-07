@@ -339,6 +339,14 @@ class PilotTest(_Case):
         self.assertEqual(self.env.review(candidate, reexport).state, rr.PASS)
         self.assertEqual(self.env.review(candidate, reexport, resolve=lambda: None).reasons,
                          ("COMPANY_SETTING_NOT_AVAILABLE",))
+        # JDL税設定がまだ確認されていないだけなら「設定を読み込めない」とは言わない（壊れて見えるため）
+        from dataclasses import replace as dc_replace
+
+        unconfirmed = dc_replace(self.env.companies.resolve(COMPANY), context=None)
+        self.assertEqual(self.env.review(candidate, reexport, resolve=lambda: unconfirmed).reasons,
+                         ("JDL_TAX_CONTEXT_NOT_CONFIRMED",))
+        self.env.pilot_file.unlink()
+        self.assertEqual(mf.route_status(unconfirmed, self.env.pilot_file), (None, "PILOT_NOT_ENABLED"))
 
     def test_controller_offers_the_check_only_for_an_enabled_pilot_and_never_writes_the_pilot_file(self):
         from accounting_converter.infrastructure.application_preferences import ApplicationPreferencesStore
