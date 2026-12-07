@@ -1,0 +1,40 @@
+# インストーラー（無料・管理者権限なし）
+
+作成 2026-12-07（製品化）。導入支援の配布の案（[pilot_ux_and_distribution_review.md](pilot_ux_and_distribution_review.md) の B 案「無料のインストーラー、署名なし」）を形にしたものです。お金はかかりません。署名（C 案）は Reo さんの判断で、ここには含めません。
+
+## 何を使うか: NSIS（Inno Setup ではなく）
+
+- **NSIS**（https://nsis.sourceforge.io/）: zlib/libpng ライセンス。商用でも無料で、条件はありません。Linux でも `makensis` で同じ台本をコンパイルできるので、クラウドのテストで台本が壊れていないかを毎回確かめられます（`tests/test_installer_script.py`）。
+- Inno Setup は、作者が「商用の利用者（年間売上 5,000 米ドル超の営利団体・個人）にはライセンスの購入をお願いする」としています（https://jrsoftware.org/ishelp/topic_purchase.htm 、https://jrsoftware.org/isorder.php 。法的な強制ではなく「お願い」）。販売を始めるとお金の判断になるので、使っていません。
+
+## 入れ方（事務所の PC）
+
+- `ShiwakeConverter-Setup-<版>.exe` を開いて「次へ」→「インストール」→「完了」。**管理者の権限は要りません**（そのアカウントの `%LOCALAPPDATA%\Programs\ShiwakeConverter` に入ります）。
+- デスクトップとスタートメニューに「仕訳コンバーター」ができます。
+- 新しい版は、同じように上から入れるだけです。前の版の部品は消してから入れます。
+- **設定・会社設定・顧問先の記憶・作業の記録（`%LOCALAPPDATA%\AccountingConverter`）は、入れ直しても、アンインストールしても消えません。**
+- アンインストール: Windows の「設定 → アプリ」から「仕訳コンバーター」、またはスタートメニューの「仕訳コンバーター をアンインストール」。入れたフォルダだけを消します。
+- **変換したファイルの保存先に、入れたフォルダ（`%LOCALAPPDATA%\Programs\ShiwakeConverter`）を選ばないでください。** アンインストールや入れ直しで一緒に消えます。保存はいつもどおり「ドキュメント」などに。
+
+署名していないので、**インターネットからダウンロードして開くと** Windows の「PC が保護されました」が出ます（「詳細情報」→「実行」で進めます）。USB で渡したファイルは、通常この警告は出ません。パイロット1号はこれまでどおり ZIP を USB で手渡しし、このインストーラーは2〜3件目の事務所の前から使います（2026-12-07 の会議の結論）。
+
+## 作り方（Reo さんの PC。所要 約5分）
+
+1. NSIS を入れる（初回だけ。https://nsis.sourceforge.io/Download 、無料）。
+2. いつもどおり `scripts\build_windows.ps1` → `scripts\verify_trial_package.ps1`。
+3. `scripts\build_installer.ps1` を実行。`dist\ShiwakeConverter-Setup-<版>.exe` と SHA-256 が出ます（既にあれば上書きせずに止まります）。
+4. 出来たファイルを Defender で検査。
+
+## 入れて確かめる表（配る前に1回。架空データだけ）
+
+| # | 確かめること | 結果 |
+|---|---|---|
+| 1 | 管理者の確認（UAC）が出ずに入る | |
+| 2 | デスクトップとスタートメニューに「仕訳コンバーター」ができ、開ける | |
+| 3 | ホームの「サンプルで最後まで試す（架空データ・MF→JDL）」が最後まで動く | |
+| 4 | 「診断情報をコピー」の Build identifier が、作った版と同じ | |
+| 5 | もう一度同じインストーラーを入れても、会社設定・顧問先の記憶が残っている | |
+| 6 | アンインストールで、デスクトップ・スタートメニュー・`%LOCALAPPDATA%\Programs\ShiwakeConverter` が消え、`%LOCALAPPDATA%\AccountingConverter` は残る | |
+| 7 | 「設定 → アプリ」に「仕訳コンバーター」と版が出る（入れている間） | |
+
+まだ実機で通していません（2026-12-07 時点。クラウドでは台本のコンパイルだけ確かめています）。

@@ -249,7 +249,7 @@ class HomePresentationTest(unittest.TestCase):
         home = hv.build_home(state(pending_tax_confirmations=2), yayoi=overview(accountant_journals=22))
         self.assertEqual((home.review_settings, home.review_journals), (2, 22))
         label, description = hv.review_nav_text(home.review_settings, home.review_journals)
-        self.assertEqual(label, "要確認\n設定2件・判断22仕訳")
+        self.assertEqual(label, "① 要確認\n設定2件・判断22仕訳")
         self.assertNotIn("24", label + description)
         self.assertIn("合計していません", description)
         self.assertIn("2件（科目・補助・税区分の設定の数）", description)
@@ -260,7 +260,7 @@ class HomePresentationTest(unittest.TestCase):
         before = hv.build_home(state(pending_tax_confirmations=2), yayoi_busy=True)    # diagnosis not finished
         self.assertIsNone(before.review_journals)
         self.assertIn("未診断", hv.review_nav_text(before.review_settings, before.review_journals)[1])
-        self.assertEqual(hv.review_nav_text(0, 0)[0], "要確認")
+        self.assertEqual(hv.review_nav_text(0, 0)[0], "① 要確認")
         mf = hv.build_home(state(RecognizedFormat.MONEYFORWARD, pending_account_confirmations=1))
         self.assertEqual((mf.review_settings, mf.review_journals), (1, 0))
 
@@ -321,7 +321,7 @@ class HomePresentationTest(unittest.TestCase):
 
     def test_navigation_items(self):
         self.assertEqual([label for _, label in hv.NAV_ITEMS],
-                         ["ホーム", "データ取込", "変換診断", "要確認", "出力・照合", "設定"])
+                         ["ホーム", "データ取込", "変換診断", "① 要確認", "② 出力・照合", "設定"])
 
 
 class ControllerOverviewTest(unittest.TestCase):
