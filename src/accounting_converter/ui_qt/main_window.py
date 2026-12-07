@@ -572,7 +572,7 @@ class AccountingConverterMainWindow(QMainWindow):
         help_button.clicked.connect(self._show_jdl_help)
         report_button = QPushButton("検証レポート")
         report_button.clicked.connect(self._show_report)
-        self.check_sheet_button = QPushButton("取込前チェック表を作る（印刷用）")
+        self.check_sheet_button = QPushButton("JDLと見比べる確認表を作る（印刷用）")
         self.check_sheet_button.setToolTip(
             "保存したファイルの仕訳の数・貸借の合計・税区分ごとの金額を1枚にまとめ、JDL の集計と見比べる欄をつけます"
             "（保存したファイルと同じフォルダに作ります。外へは送りません）")

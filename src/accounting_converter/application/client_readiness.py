@@ -70,7 +70,11 @@ def check(source: str | None, inclusive: bool | None, simplified: bool | None, c
             details.append("簡易課税の会社では、売上を主たる事業区分（第一種〜第六種）で書きます。区分は事務所でご判断ください。")
         if credit == "個別対応" and source != "mf":
             details.append("個別対応方式の会社では、元の会社も個別対応方式であることを確かめてから変換します（用途区分は自動では決めません）。")
-        details.append("初めての顧問先では、取り込んだあと「取込前チェック表」で件数・貸借の合計を JDL の集計と見比べてください。")
+        details.append("ここで見るのは会社の設定だけです。仕訳ごとに止まるものがあるかは、ファイルを選ぶと出る"
+                       "「まず中身を見る」で分かります（止まった仕訳だけ後回しにして、残りを先に取り込めます）。")
+        details.append("初めての顧問先では、取り込んだあと「JDLと見比べる確認表」で件数・貸借の合計を JDL の集計と見比べてください。")
         return Readiness(True, f"使えます（{name} → JDL、JDL の会社は {label}）", tuple(details))
     return Readiness(False, f"いまはまだ使えません（{name} → JDL、JDL の会社は {label}）",
-                     (reason or "この組み合わせは、まだ書き出しを確かめていません。", "必要になったら開発側にご連絡ください。"))
+                     (reason or "この組み合わせは、まだ書き出しを確かめていません。",
+                      "どうすれば使えるか: この組み合わせの顧問先があれば開発側にご相談ください。"
+                      "エビデンス用の会社で確かめてから使えるようにします。"))

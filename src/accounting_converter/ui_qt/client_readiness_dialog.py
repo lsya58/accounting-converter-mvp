@@ -17,7 +17,7 @@ CHOOSE = "選んでください"
 class ClientReadinessDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("この顧問先で使えるか確かめる（30秒）")
+        self.setWindowTitle("この顧問先で使えるか確かめる（保存しません）")
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)

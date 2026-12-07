@@ -145,7 +145,7 @@ def render_html(summary: JdlFileSummary, data: CheckSheetInput, *, created: date
     out: list[str] = [
         "<!DOCTYPE html>", '<html lang="ja"><head><meta charset="utf-8">',
         f"<title>取込前チェック表 {_e(data.output_path.name)}</title><style>{_CSS}</style></head><body>",
-        "<h1>取込前チェック表</h1>",
+        "<h1>取込前チェック表（JDLと見比べる確認表）</h1>",
         '<div class="meta">',
         f"顧問先: {_e(data.client or '（未記入）')}　／　変換: {_e(data.route)}<br>",
         f"取込ファイル: {_e(data.output_path.name)}　／　仕訳の日付: {_e(period)}<br>",
@@ -170,8 +170,9 @@ def render_html(summary: JdlFileSummary, data: CheckSheetInput, *, created: date
                 f'<td class="n">{_e(_yen(row.amount))}</td><td class="n">{_e(_yen(row.tax))}</td>'
                 '<td class="blank"></td><td class="ok">□</td></tr>')
         out.append("</table>")
-        out.append('<p class="muted">税込経理の会社では、JDL が消費税を計算し直すため、このファイルの消費税は0円と出ます。'
-                   "JDL の消費税集計表の値を記入して見比べてください。</p>")
+        out.append('<p class="muted">金額は、税入力方法が外税の行も含めて税込です（JDL の取込の仕様どおり。'
+                   "例: 売上 1,100円・外税・消費税 100円）。税込経理の会社では、JDL が消費税を計算し直すため、"
+                   "このファイルの消費税は0円と出ます。JDL の消費税集計表の値を記入して見比べてください。</p>")
     else:
         out.append("<p>税区分のある行はありません。</p>")
     out.append("<h2>3. 今月新しく出た科目</h2>")

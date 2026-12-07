@@ -36,7 +36,8 @@ class ClientReadinessDialogTest(unittest.TestCase):
         pick(dialog.taxation, False)
         pick(dialog.credit, "一括比例配分")
         self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
-        self.assertIn("取込前チェック表", dialog.details.text())
+        self.assertIn("JDLと見比べる確認表", dialog.details.text())
+        self.assertIn("まず中身を見る", dialog.details.text())
         pick(dialog.taxation, True)                  # MF→JDL の税抜・簡易はまだ書けない
         self.assertTrue(dialog.credit.isHidden())
         self.assertTrue(dialog.answer.text().startswith("× いまはまだ使えません"), dialog.answer.text())

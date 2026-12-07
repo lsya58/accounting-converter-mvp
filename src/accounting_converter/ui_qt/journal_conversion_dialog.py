@@ -308,7 +308,7 @@ class JournalConversionDialog(QDialog):
         self.open_folder_button.setVisible(False)
         # 取込前チェック表（A4 1枚・印刷用）: JDL に取り込むファイルを保存したあとだけ。押したときに作って開く
         self.check_sheet_button = ui.make_button(
-            "取込前チェック表を作る（印刷用）",
+            "JDLと見比べる確認表を作る（印刷用）",
             description="保存したファイルの仕訳の数・貸借の合計・税区分ごとの金額を1枚にまとめ、JDL の集計と見比べる欄をつけます"
                         "（保存したファイルと同じフォルダに作ります。外へは送りません）")
         self.check_sheet_button.clicked.connect(lambda _checked=False: self._make_check_sheet())

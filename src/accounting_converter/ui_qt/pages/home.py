@@ -61,7 +61,7 @@ class HomePage(QWidget):
         layout.addLayout(sample_row)
         readiness_row = QHBoxLayout()
         self.readiness_button = ui.make_button(
-            "この顧問先で使えるか確かめる（30秒）", "secondary",
+            "この顧問先で使えるか確かめる（保存しません）", "secondary",
             description="顧問先の会計ソフトと、JDL のその会社の設定を選ぶと、いま取込用ファイルを作れるかを答えます（何も保存しません）")
         self.readiness_button.clicked.connect(lambda _checked=False: self.readiness_requested.emit())
         readiness_row.addWidget(self.readiness_button)
