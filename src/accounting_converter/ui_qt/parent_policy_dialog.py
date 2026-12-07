@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QPushButton,
     QStackedWidget,
@@ -24,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from accounting_converter.application.parent_subaccount_policy import ParentPolicyRow
 
-from .review_layout import count_item, dense_table, text_item
+from .review_layout import count_item, dense_table, fit_columns, text_item
 
 KEEP = "KEEP"
 PARENT_ONLY = "PARENT_ONLY"
@@ -64,18 +63,6 @@ class ParentPolicyDialog(QDialog):
         self.table = dense_table(QTableWidget(len(self.rows), len(headers)))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        header = self.table.horizontalHeader()
-        for column, mode in enumerate((
-            QHeaderView.ResizeMode.Interactive, QHeaderView.ResizeMode.Interactive,
-            QHeaderView.ResizeMode.ResizeToContents, QHeaderView.ResizeMode.ResizeToContents,
-            QHeaderView.ResizeMode.Interactive, QHeaderView.ResizeMode.Interactive,
-            QHeaderView.ResizeMode.Interactive, QHeaderView.ResizeMode.ResizeToContents,
-            QHeaderView.ResizeMode.Stretch,
-        )):
-            header.setSectionResizeMode(column, mode)
-        self.table.setColumnWidth(0, 170)
-        self.table.setColumnWidth(1, 150)
-        self.table.setColumnWidth(5, 220)
         self.combos: list[QComboBox] = []
         for index, row in enumerate(self.rows):
             self.table.setItem(index, 0, text_item(row.group.source_parent))
@@ -100,6 +87,7 @@ class ParentPolicyDialog(QDialog):
             combo.currentIndexChanged.connect(self._changed)
             self.table.setCellWidget(index, 5, combo)
             self.combos.append(combo)
+        fit_columns(self.table, stretch=8)
         layout.addWidget(self.table, 1)
         actions = QHBoxLayout()
         self.count_label = QLabel()
@@ -150,7 +138,7 @@ class ParentPolicyDialog(QDialog):
         self.review_table = dense_table(QTableWidget(0, len(headers)))
         self.review_table.setHorizontalHeaderLabels(headers)
         self.review_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.review_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        fit_columns(self.review_table, stretch=4)
         layout.addWidget(self.review_table, 1)
         self.loss_ack = QCheckBox("補助科目を引き継がない親科目があることを理解し、確認しました")
         self.loss_ack.toggled.connect(self._ack_changed)
@@ -198,6 +186,7 @@ class ParentPolicyDialog(QDialog):
             self.review_table.setItem(index, 2, count_item(row.subaccounts))
             self.review_table.setItem(index, 3, count_item(row.journals))
             self.review_table.setItem(index, 4, text_item(effect))
+        fit_columns(self.review_table, stretch=4)
         lost = sum(row.subaccounts for row, _c in only)
         self.summary.setText(
             f"{len(picked)}件の親科目を選びました（親科目のみ {len(only)}件・補助 {lost}件を引き継ぎません）。\n"

@@ -217,6 +217,19 @@ class ReviewLayoutTest(unittest.TestCase):
         _item, _combo, _check, status = dialog._subaccount_rows[0]
         self.assertEqual(status.text(), "親科目の確認待ち（登録要否は未判定）")
 
+    def test_status_column_fits_the_longest_status_even_for_rows_hidden_at_first(self):
+        # Pilot walk: maximized at 150% the 状態 column read 「親…」 (ResizeToContents skips hidden rows).
+        dialog = self.open_dialog(_large_review(), 1280, 800 - 32)
+        table = self.table_in(dialog, "subaccounts")
+        widest = max(table.fontMetrics().horizontalAdvance(table.item(row, 5).text())
+                     for row in range(table.rowCount()))
+        self.assertGreater(table.columnWidth(5), widest)
+        self.assertGreaterEqual(table.columnWidth(4), CompanyMappingUpdateDialog._TARGET_COLUMN_FLOOR)
+        dialog.showMaximized()
+        self.app.processEvents()
+        self.assertGreater(table.columnWidth(5), widest)
+        self.assertGreaterEqual(table.columnWidth(4), CompanyMappingUpdateDialog._TARGET_COLUMN_FLOOR)
+
     def test_counts_name_what_they_count(self):
         dialog = self.open_dialog(_large_review(), 1920, 1200 - 48)
         strip = dialog.status_strip.text()
@@ -235,6 +248,17 @@ class ReviewLayoutTest(unittest.TestCase):
         _combo, check = dialog.account_controls["現金"]
         check.setChecked(True)
         self.assertEqual(dialog.tabs.tabText(dialog.category_tabs["accounts"]), "科目 ✓完了")
+
+    def test_other_tab_can_be_opened_even_when_nothing_is_left(self):
+        review = CompanyMappingUpdateReview(
+            company_setting_id="c", source_path=None, context_path=None,
+            items=(_account("現金", exact="現金"),), logical_journal_count=1,
+        )
+        dialog = self.open_dialog(review, 1280, 800 - 32)
+        other = dialog.category_tabs["other"]
+        self.assertTrue(dialog.tabs.isTabEnabled(other))
+        dialog.tabs.tabBar().setCurrentIndex(other)
+        self.assertEqual(dialog.tabs.currentIndex(), other)
 
 
 @unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
