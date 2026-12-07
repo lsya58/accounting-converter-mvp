@@ -24,6 +24,7 @@ from accounting_converter.application.jdl_account_registration import (
     FULL_RANGE_MESSAGE,
     INHERITED_ADVICE,
     parent_room_notes,
+    first_subaccount_parents,
     inherited_line,
     inherited_settings,
     AccountRequest,
@@ -163,6 +164,14 @@ def build_actions(
         raise ValueError("予定表に直すところがあります: " + "／".join(problems))
     if not accounts and not subaccounts:
         raise ValueError("予定表に追加するものがありません")
+    # 補助がまだない科目に初めて補助を足すと、JDL が過去の仕訳を全部その補助に移す（2026-12-07 実機）。
+    # 税理士の判断が要る変更なので、自動入力では行わない（手順書で、確認してから手で入れる）
+    first_parents = sorted(first_subaccount_parents(subaccounts, before))
+    if first_parents:
+        raise ValueError(
+            f"科目 {'・'.join(first_parents)} には、まだ補助がありません。初めて補助を足すと、その科目の今までの仕訳がすべて"
+            "新しい補助に移ります。自動入力では行いません。手順書（guide）で、税理士に確認してから手で入れてください"
+        )
     if len(accounts) + len(subaccounts) > MAX_ITEMS_PER_RUN:
         raise ValueError(f"1回で入力できるのは {MAX_ITEMS_PER_RUN} 件までです。予定表を分けてください")
     actions: list[UiAction] = []

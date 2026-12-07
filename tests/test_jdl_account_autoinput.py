@@ -16,7 +16,7 @@ BEFORE = JdlMasterObservation(
         JdlPrintedAccount("8621", "消耗品費", "消耗品", "DEBIT", True),
         JdlPrintedAccount("8461", "外注費", "外注費", "DEBIT", True),
     ),
-    subaccounts=(),
+    subaccounts=(JdlObservedSubaccount("8621", "消耗品費", "0005", "既存の補助"),),  # 補助がもうある科目（初めての補助ではない）
 )
 REQUEST = reg.AccountRequest("8621", "消耗品費", "テスト追加科目01")
 SUB = reg.SubaccountRequest("8621", "消耗品費", "1", "テスト補助01")
@@ -118,6 +118,17 @@ class JdlAccountAutoInputTest(unittest.TestCase):
         self.assertEqual(auto.first_account_parent(auto.build_actions([REQUEST, other], [], BEFORE, "0002")), "8621")
         self.assertEqual(auto.first_account_parent(auto.build_actions([other], [SUB], BEFORE, "0002")), "8461")
         self.assertIsNone(auto.first_account_parent(auto.build_actions([], [SUB], BEFORE, "0002")))
+
+    def test_first_subaccount_on_a_parent_is_not_auto_input(self) -> None:
+        """2026-12-07 実機: 補助のない科目に初めて補助を足すと、過去の仕訳が全部その補助に移った。自動入力では行わず、手順書で注意する。"""
+        first = reg.SubaccountRequest("8461", "外注費", "1", "テスト補助")
+        with self.assertRaises(ValueError) as caught:
+            auto.build_actions([], [first], BEFORE, "0002")
+        self.assertIn("今までの仕訳", str(caught.exception))
+        auto.build_actions([], [SUB], BEFORE, "0002")  # 補助がもうある科目は今までどおり
+        guide = reg.render_entry_guide([], [first, SUB], before=BEFORE)
+        self.assertEqual(1, guide.count("今までの仕訳"))
+        self.assertIn("税理士に確認", guide)
 
     def test_known_jdl_message_is_named_in_stop(self) -> None:
         self.assertIn("親科目の下に空きがありません", auto.known_jdl_message(["", "同一性質の科目はこれ以上追加できません"]))
