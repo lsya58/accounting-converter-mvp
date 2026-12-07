@@ -85,6 +85,8 @@ class ConversionResultPresentation:
     error_count: int
     output_validation_success: bool
     output_path: Path | None
+    # 「手で入力せずに済んだ仕訳 N件」など（保存できた変換だけ。記録できなければ空）
+    work_saved: str = ""
 
 
 @dataclass(frozen=True)

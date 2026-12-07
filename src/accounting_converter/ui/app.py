@@ -183,7 +183,7 @@ class AccountingConverterApp:
 
         self.convert_button = tk.Button(
             self.status_frame,
-            text="変換する",
+            text="② JDLに取り込むファイルを作る",
             font=(self.font_family, 12, "bold"),
             foreground="#FFFFFF",
             background=GUI_PALETTE["accent"],
@@ -208,7 +208,7 @@ class AccountingConverterApp:
         ttk.Label(self.result_frame, text="変換結果", style="Section.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Label(self.result_frame, textvariable=self.result_var, style="Body.TLabel", justify="left", wraplength=680).grid(row=1, column=0, columnspan=3, sticky="w", pady=(14, 16))
         ttk.Button(self.result_frame, text="保存先を開く", style="Secondary.TButton", command=self._open_output_folder).grid(row=2, column=0, sticky="w")
-        ttk.Button(self.result_frame, text="JDL取込手順", style="Secondary.TButton", command=self._show_jdl_help).grid(row=2, column=1, sticky="e", padx=(8, 0))
+        ttk.Button(self.result_frame, text="JDLへの取り込み方", style="Secondary.TButton", command=self._show_jdl_help).grid(row=2, column=1, sticky="e", padx=(8, 0))
         ttk.Button(self.result_frame, text="検証レポート", style="Secondary.TButton", command=self._show_report).grid(row=2, column=2, sticky="e", padx=(8, 0))
         self.result_frame.grid_remove()
 
