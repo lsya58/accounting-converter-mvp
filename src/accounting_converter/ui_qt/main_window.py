@@ -112,6 +112,7 @@ from .review_layout import (
 from .theme import COLORS, OWNER_VISUALS, pill_style, status_visual
 from accounting_converter.application.review_bulk import (
     account_bulk_row,
+    duplicate_name_note,
     description_rules,
     subaccount_bulk_row,
 )
@@ -4442,6 +4443,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 if row is not None and combo.findData(row.target) >= 0:
                     pairs.append((row, combo, check))
             title = "科目の候補をまとめて確認"
+            note = duplicate_name_note(i for i in self.review.items if i.mapping_type == "ACCOUNT")
         else:
             pairs = []
             for item, combo, check, _status in self._subaccount_rows:
@@ -4453,10 +4455,11 @@ class CompanyMappingUpdateDialog(QDialog):
                 if row is not None:
                     pairs.append((row, combo, check))
             title = "補助科目の候補をまとめて確認（親科目を確定した補助だけ）"
+            note = ""
         if not pairs:
-            QMessageBox.information(self, title, "まとめて確認できる候補はありません。")
+            QMessageBox.information(self, title, "\n\n".join(filter(None, ("まとめて確認できる候補はありません。", note))))
             return
-        dialog = BulkCandidateDialog(title, [row for row, _c, _k in pairs], self)
+        dialog = BulkCandidateDialog(title, [row for row, _c, _k in pairs], self, note=note)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         chosen = {row.index for row in dialog.selected()}

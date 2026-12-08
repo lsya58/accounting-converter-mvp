@@ -73,9 +73,10 @@ class BulkCandidateDialog(QDialog):
     only fill the review screen's own selections.
     """
 
-    def __init__(self, title: str, rows: list[BulkRow], parent=None) -> None:
+    def __init__(self, title: str, rows: list[BulkRow], parent=None, note: str = "") -> None:
         super().__init__(parent)
         self.rows = rows
+        self._note = note
         self.setWindowTitle(title)
         _size_to_screen(self, 1280, 820)
         self._has_parent = any(row.parent for row in rows)
@@ -105,6 +106,11 @@ class BulkCandidateDialog(QDialog):
         note.setObjectName("detailText")
         note.setWordWrap(True)
         layout.addWidget(CollapsibleSection("この画面の説明", note))
+        if self._note:
+            extra = QLabel(self._note)
+            extra.setObjectName("detailText")
+            extra.setWordWrap(True)
+            layout.addWidget(extra)
         toolbar = QHBoxLayout()
         self.kind_filter = QComboBox()
         self.kind_filter.addItem("すべての候補", "")
