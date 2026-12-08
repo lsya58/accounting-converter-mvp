@@ -437,6 +437,7 @@ QLabel#workStepBadge[status="done"] {{ color: white; background: {COLORS['ready'
 QLabel#workStepBadge[status="now"] {{ color: white; background: {COLORS['accent']}; }}
 QLabel#workStepTitle {{ font-weight: 600; }}
 QLabel#workStepHint {{ color: {COLORS['muted']}; font-size: 12px; }}
+QLabel#triageLine {{ font-weight: 600; padding: 2px 0; }}
 QFrame#heroCard {{ background: {COLORS['surface']}; border: 1px solid {COLORS['border']}; border-radius: 12px; }}
 QLabel#heroTitle {{ font-size: 20px; font-weight: 700; }}
 QToolButton#detailsToggle {{ border: 0; color: {COLORS['muted']}; padding: 4px 0; }}
