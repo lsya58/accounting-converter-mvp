@@ -524,9 +524,30 @@ E6R_OBSERVATION = FreeeObservation(
     tax_line_inclusion_pairs=frozenset({("内税", "内税"), ("外税", "内税")}),
 )
 
+# E6 S (2026-12-08): the second test office (法人・税込経理・簡易課税 第五種). Three journals imported with the 事業区分
+# names 課売上一10% / 課売上五10% / 課売上四8%（軽） (9741–9743), exported as 新CSV (SHA b4bd28a1…, not committed).
+# Only the 税区分 names and the 税込経理 values are registered; columns come from the earlier observations.
+E6S_EVIDENCE_ID = "EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261208-E6S-001"
+E6S_OBSERVATION = FreeeObservation(
+    evidence_id=E6S_EVIDENCE_ID,
+    exported="税込経理・簡易課税（第五種）のテスト事業所。事業区分つきの売上 3 仕訳（2026-12-08）。新CSV",
+    header_fingerprints=frozenset({header_fingerprint(NEW_CSV_97_HEADER)}),
+    columns_with_values={},
+    value_sets={
+        "内税・外税": frozenset({"内税"}),
+        "税率": frozenset({"0", "8", "10"}),
+        "軽減税率有無": frozenset({"0", "1"}),
+        "消費税経理処理方法": frozenset({"税込経理"}),
+        "登録した方法": frozenset({"振替伝票"}),
+        "税区分": frozenset({"対象外", "課売上一10%", "課売上五10%", "課売上四8%（軽）"}),
+    },
+    row_layouts=frozenset({(_BOTH,)}),
+    registration_sources=frozenset({("振替伝票", True, False)}),
+)
+
 OBSERVATIONS: tuple[FreeeObservation, ...] = (
     E4_OBSERVATION, E5B1_OBSERVATION, E5B2A_OBSERVATION, E5B2B_OBSERVATION, E5C1_OBSERVATION, E5C2_OBSERVATION,
-    E6R_OBSERVATION,
+    E6R_OBSERVATION, E6S_OBSERVATION,
 )
 OBSERVATION_EVIDENCE_IDS: tuple[str, ...] = tuple(o.evidence_id for o in OBSERVATIONS)
 # Kept for existing readers: the Evidence of the observed HEADERS (E5B1 showed the same headers).

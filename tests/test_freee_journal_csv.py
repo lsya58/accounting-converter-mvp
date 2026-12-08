@@ -550,7 +550,8 @@ class FreeeDiagnosisTest(unittest.TestCase):
 
     def test_tax_hints(self):
         self.assertEqual(tax_hint("課税売上8%(軽)").__dict__,
-                         {"kind": "SALES_TAXABLE", "rate": "8", "reduced": True, "deduction_ratio": None, "allocation": None})
+                         {"kind": "SALES_TAXABLE", "rate": "8", "reduced": True, "deduction_ratio": None, "allocation": None,
+                          "business_category": None})
         self.assertEqual(tax_hint("共対仕入(控50)10%").allocation, "共通対応")
         self.assertEqual(tax_hint("共対仕入(控50)10%").deduction_ratio, "50")
         self.assertEqual(tax_hint("非課売上").kind, "NON_TAXABLE_SALES")

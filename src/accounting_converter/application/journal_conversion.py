@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import csv
 import io
 from dataclasses import dataclass
@@ -462,11 +464,22 @@ def convert(
     category_note = ""
     if request.target == "jdl" and request.jdl_company in jdi.SIMPLIFIED_COMPANIES:
         scope = jdi.SIMPLIFIED_SALES_SCOPES.get(request.jdl_simplified_category or "", "")
-        sales_rows = sum(row[8] == scope or row[18] == scope for plan in ready_plans for row in plan.rows)
-        if sales_rows:
-            category_note = (f"課税売上の {sales_rows} 行は、選んだ主たる事業区分（{request.jdl_simplified_category}）"
-                             f"の課区「{scope}」で書きました。ほかの事業区分の売上があれば、取込のあと JDL で課区を直してください"
-                             "（どの事業区分かは自動では決めません）。")
+        main_rows = sum(row[8] == scope or row[18] == scope for plan in ready_plans for row in plan.rows)
+        # 元のファイルが行ごとに事業区分を持っていた売上（freee の 課売上N）は、その区分のまま書いている
+        sources = Counter(
+            value for plan in ready_plans for row in plan.rows for value in (row[8], row[18])
+            if value in jdi.SIMPLIFIED_SALES_SCOPES.values()
+        )
+        notes = []
+        if main_rows:
+            notes.append(f"事業区分のない課税売上の行は、選んだ主たる事業区分（{request.jdl_simplified_category}）"
+                         f"の課区「{scope}」で書きました。ほかの事業区分の売上があれば、取込のあと JDL で課区を直してください"
+                         "（どの事業区分かは自動では決めません）。")
+        if main_rows and sum(sources.values()) > main_rows or not main_rows and sources:
+            listed = "、".join(f"{name} {count} 行" for name, count in sorted(sources.items()))
+            notes.append(f"元のファイルで行ごとに事業区分が付いていた売上は、その事業区分のまま書きました（課区ごと: {listed}）。")
+        if notes:
+            category_note = "\n".join(notes)
             report = report.rstrip("\n") + "\n\n" + category_note + "\n"
     if (request.target == "jdl" and request.jdl_company not in jdi.SIMPLIFIED_COMPANIES
             and request.jdl_tax_method == jdi.INDIVIDUAL):

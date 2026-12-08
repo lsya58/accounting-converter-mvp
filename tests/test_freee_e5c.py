@@ -93,12 +93,12 @@ def layout(entry):
 
 class EvidenceBindingTest(unittest.TestCase):
     def test_e5c_ids_and_bindings(self):
-        self.assertEqual(jc.OBSERVATION_EVIDENCE_IDS[-3:], (E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID, jc.E6R_EVIDENCE_ID))
+        self.assertEqual(jc.OBSERVATION_EVIDENCE_IDS[-4:], (E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID, jc.E6R_EVIDENCE_ID, jc.E6S_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("外税", "内税")), (E5C1_EVIDENCE_ID, jc.E6R_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("内税", "外税")), ())
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("外税", "外税")), ())
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, BOTH, DEBIT_ONLY, DEBIT_ONLY)), (E5C1_EVIDENCE_ID,))
-        self.assertEqual(jc.evidence_for_layout((BOTH,))[-2:], (E5C1_EVIDENCE_ID, jc.E6R_EVIDENCE_ID))
+        self.assertEqual(jc.evidence_for_layout((BOTH,))[-3:], (E5C1_EVIDENCE_ID, jc.E6R_EVIDENCE_ID, jc.E6S_EVIDENCE_ID))
         # Safe side: the E5C-02 / 07b layouts are NOT registered anywhere.
         for unregistered in ((BOTH, BOTH, DEBIT_ONLY, DEBIT_ONLY), (BOTH, BOTH, DEBIT_ONLY)):
             self.assertNotIn(unregistered, jc.OBSERVED_ROW_LAYOUTS)
