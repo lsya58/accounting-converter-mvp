@@ -119,20 +119,6 @@ _TAX_ROUTES = {
 }
 
 
-_SIMPLIFIED_SALES_SUFFIXES = tuple(f" {kanji}種" for kanji in "一二三四五六")
-
-
-def _route_tax_name(name: str) -> str:
-    """簡易課税の MF の売上の税区分名（`課税売上 10% 五種`）を、出力の形を選ぶときだけ事業区分なしの名前に戻す.
-
-    事業区分は税区分の対応（売N種）で運ぶ。出力の形（どの実機確認の形か）は事業区分で変わらない。
-    税区分の対応の確認（USER_CONFIRMED・根拠のID）は元の名前のまま見る。
-    """
-    if name.startswith("課税売上 ") and name.endswith(_SIMPLIFIED_SALES_SUFFIXES):
-        return name[: -len(" 一種")]
-    return name
-
-
 _NAME_LIMIT = 10
 
 # 要確認0件でも出力が止まる理由（画面にそのまま出す）
@@ -542,7 +528,7 @@ class MoneyForwardConversionWorkflow:
                     route = None
                     if len(effective) == 1:
                         source, mapped = effective[0]
-                        route = _TAX_ROUTES.get((mapped.side, _route_tax_name(source.tax_info.category), bool(mapped.sub_account)))
+                        route = _TAX_ROUTES.get((mapped.side, source.tax_info.category, bool(mapped.sub_account)))
                     verified_combination = False
                     selected_profile = None
                     if route is not None:
@@ -659,7 +645,7 @@ class MoneyForwardConversionWorkflow:
                     for source_line, mapped_line in source_tax_lines
                     if (
                         mapped_line.side,
-                        _route_tax_name(source_line.tax_info.category),
+                        source_line.tax_info.category,
                         bool(mapped_line.sub_account),
                     )
                     in _TAX_ROUTES
@@ -674,7 +660,7 @@ class MoneyForwardConversionWorkflow:
             source_tax = source_line.tax_info.category
             mapping = profile.tax_mappings.get(source_tax)
             route = _TAX_ROUTES.get(
-                (mapped_line.side, _route_tax_name(source_tax), bool(mapped_line.sub_account))
+                (mapped_line.side, source_tax, bool(mapped_line.sub_account))
             )
             if (
                 route is None
