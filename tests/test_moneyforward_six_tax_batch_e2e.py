@@ -167,8 +167,14 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
             context, tax_processing_mode=JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED,
             standard_taxation_confirmed=False, individual_credit_method_confirmed=False,
             taxation_method=JdlTaxationMethod.SIMPLIFIED)
+        # 税抜・簡易は 0004 の往復（EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001）で確かめた。主たる事業区分は人が確かめる
+        from accounting_converter.adapters.output.jdl.models import JdlSimplifiedBusinessCategory
+
         self.assertFalse(Setup._tax_context_compatible(excluded_simplified))
-        self.assertIn("「税抜経理・簡易課税」", unverified_company_reason(excluded_simplified))
+        self.assertIn("主たる事業区分", unverified_company_reason(excluded_simplified))
+        fifth = replace(excluded_simplified, simplified_business_category=JdlSimplifiedBusinessCategory.FIFTH)
+        self.assertTrue(Setup._tax_context_compatible(fifth))
+        self.assertEqual("", unverified_company_reason(fifth))
 
     def test_simplified_company_writes_sales_by_business_category(self) -> None:
         # 0008（簡易・税込・第一種）: 売一種〜売六種は通り、「売　上」は拒否された

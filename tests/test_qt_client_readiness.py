@@ -38,9 +38,11 @@ class ClientReadinessDialogTest(unittest.TestCase):
         self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
         self.assertIn("JDLと見比べる確認表", dialog.details.text())
         self.assertIn("まず中身を見る", dialog.details.text())
-        pick(dialog.taxation, True)                  # MF→JDL の税抜・簡易はまだ書けない
-        self.assertTrue(dialog.credit.isHidden())
+        pick(dialog.credit, "個別対応")               # MF→JDL の税抜・個別対応はまだ書けない
         self.assertTrue(dialog.answer.text().startswith("× いまはまだ使えません"), dialog.answer.text())
+        pick(dialog.taxation, True)                  # MF→JDL の税抜・簡易は 0004 の往復で書ける
+        self.assertTrue(dialog.credit.isHidden())
+        self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
         pick(dialog.source, "freee")
         self.assertTrue(dialog.answer.text().startswith("○ 使えます"), dialog.answer.text())
 
