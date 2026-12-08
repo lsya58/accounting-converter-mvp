@@ -29,9 +29,11 @@ SALES_SUB = (SUBACCOUNTS[1],)
 PURCHASE_SUB = (("消耗品費", "テスト補助01", "0001"),)
 
 
-def _run(*rows, subaccounts=()):
+def _run(*rows, subaccounts=(), rounding=None):
     # 補助は、その仕訳で使うものだけを科目一覧に入れる（使わない補助があると「科目一覧が更新」で止まる）
-    return table.run_mf_journals(SETTING, (), accounts=MORE_ACCOUNTS, mf_rows=rows, subaccounts=subaccounts)
+    return table.run_mf_journals(
+        SETTING, (), accounts=MORE_ACCOUNTS, mf_rows=rows, subaccounts=subaccounts, rounding=rounding
+    )
 
 
 class Reduced8OpenTest(unittest.TestCase):
@@ -90,6 +92,19 @@ class Reduced8OpenTest(unittest.TestCase):
         even = dataclasses.replace(line, amount=Decimal("1080"))
         self.assertEqual((), ev.reduced8_tax_gaps(even, "DEBIT", semantic, "8521", half_up))
         self.assertIn("切捨て", REDUCED8_ROUNDING_REASON)
+
+    def test_half_up_company_stops_fractional_reduced8_through_the_screen_path(self) -> None:
+        # 画面と同じ道すじ（analyze → 保存 → prepare → execute）で、JDL の会社の端数処理が四捨五入のとき
+        fractional = _row("1", "2027/03/02", "会議費", P8, 3334, "現金", "対象外", 3334, "架空")  # 246.96
+        run = _run(fractional, rounding=JdlTaxRounding.HALF_UP)
+        self.assertIsNone(run.output)
+        self.assertIn(REDUCED8_ROUNDING_REASON, run.blocking_reasons)
+        # 端数が出ない金額（11,880 → 880）は、四捨五入の会社でも通る
+        even = _row("1", "2027/03/04", "普通預金", "対象外", 11880, "雑収入", S8, 11880, "架空")
+        run = _run(even, rounding=JdlTaxRounding.HALF_UP)
+        self.assertEqual((), run.blocking_reasons)
+        line = run.output.decode("cp932").splitlines()[1].split(",")
+        self.assertEqual(("9251", "売　上", "軽減8%", "外税", "880"), (line[13], line[18], line[19], line[20], line[22]))
 
     def test_other_sources_do_not_use_the_mf_round_trip(self) -> None:
         # 弥生などの対応（根拠IDが違う）には広げない

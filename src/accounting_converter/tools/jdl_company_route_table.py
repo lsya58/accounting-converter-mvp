@@ -111,7 +111,7 @@ def _mf_context(setting: CompanySetting, accounts=()):
     )
 
 
-def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: dict | None = None):
+def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: dict | None = None, rounding=None):
     """試し仕訳用の、人が確かめた状態の JDL 設定（科目一覧つき）."""
     from accounting_converter.adapters.output.jdl import (
         JdlAccountIdentity, JdlContextConfirmationState, JdlContextProvenance, JdlTargetContextBuilder,
@@ -161,8 +161,9 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: d
         simplified_business_category=JdlSimplifiedBusinessCategory.FIRST if setting.simplified else None,
         # 端数処理は、実機で確かめたエビデンス用の会社（0002〜0008）と同じ切捨て。軽減8%の税額は、
         # 切捨ての会社でだけ書ける（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）ので、表もその前提で判定する
-        sales_tax_rounding=JdlTaxRounding.FLOOR,
-        purchase_tax_rounding=JdlTaxRounding.FLOOR,
+        # rounding: テストで、ほかの端数処理の会社を試すときだけ渡す
+        sales_tax_rounding=rounding or JdlTaxRounding.FLOOR,
+        purchase_tax_rounding=rounding or JdlTaxRounding.FLOOR,
     )
     if not built.success or built.context is None:  # pragma: no cover - fixed data
         raise RuntimeError(f"試し仕訳の JDL 設定を作れませんでした: {setting.label}")
@@ -188,6 +189,7 @@ def run_mf_journals(
     amount: int = 1100,
     accounts: dict | None = None,
     mf_rows: tuple[tuple[str, ...], ...] | None = None,
+    rounding=None,
 ) -> ProbeRun:
     """架空の MF 仕訳（1ファイル）を、画面と同じ道すじで通す.
 
@@ -205,7 +207,7 @@ def run_mf_journals(
     from accounting_converter.infrastructure.conversion_profile_store import ConversionProfileStore
     from accounting_converter.infrastructure.jdl_target_context_loader import JdlTargetContextLoader
 
-    context = _probe_context(setting, subaccounts, accounts)
+    context = _probe_context(setting, subaccounts, accounts, rounding)
     sub_of = {parent: name for parent, name, _code in (_sub(item) for item in subaccounts)}
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
