@@ -1754,6 +1754,7 @@ class AccountingConverterController:
         self.state = replace(
             self.state,
             selected_file=selected,
+            opening_balance_acknowledged=False,
             diagnostic_status=DiagnosticStatus.NOT_RUN,
             diagnostic_summary=None,
             file_recognition=recognition,
@@ -1826,6 +1827,7 @@ class AccountingConverterController:
         self.state = replace(
             self.state,
             selected_output_file=selected,
+            opening_balance_acknowledged=False,
             conversion_available=False,
             conversion_summary=None,
             result_presentation=None,
@@ -1833,6 +1835,16 @@ class AccountingConverterController:
                 "出力先を選択しました。" if selected else "出力先が未選択です。"
             ),
             developer_error=None,
+        )
+        return self.state
+
+    def set_opening_balance_acknowledged(self, acknowledged: bool) -> AppState:
+        """MF→JDL: 開始残高の仕訳かもしれない仕訳を、この回だけ「そのまま取り込む」とする（保存しない）."""
+        self._prepared = None
+        self.state = replace(
+            self.state,
+            opening_balance_acknowledged=bool(acknowledged),
+            conversion_available=False,
         )
         return self.state
 
@@ -1888,6 +1900,7 @@ class AccountingConverterController:
                         else resolved.user_message
                         or "JDL科目一覧が更新されています。会社設定を確認してください。"
                     ),
+                    opening_balance_acknowledged=self.state.opening_balance_acknowledged,
                 )
             else:
                 self._active_conversion_workflow = self.conversion_workflow
@@ -2026,7 +2039,14 @@ class AccountingConverterController:
                 user_message="実行前チェックを先に完了してください。",
             )
             return self.state
+        prepared_summary = self._prepared.summary
         result = self._active_conversion_workflow.execute(self._prepared)
+        if result is not None and getattr(prepared_summary, "opening_balance_acknowledged", False):
+            # 事務所が「そのまま取り込む」を選んで出力した記録（件数だけ。内容は残さない）。選択はこの回限り
+            log_local_event("MF-JDL-OPENING-BALANCE-IMPORTED-AS-IS", {
+                "candidate_count": len(prepared_summary.opening_balance_candidates),
+            })
+            self.state = replace(self.state, opening_balance_acknowledged=False)
         if result is None:
             self.state = replace(
                 self.state,
