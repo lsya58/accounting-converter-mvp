@@ -429,6 +429,17 @@ QLabel#modeBanner {{ border-radius: 4px; padding: 6px 10px; font-weight: 600; }}
 QLabel#modeBanner[mode="view"] {{ color: {TOKENS['text.secondary']}; background: {TOKENS['bg.subtle']}; border: 1px solid {TOKENS['border.default']}; }}
 QLabel#modeBanner[mode="trial"] {{ color: {TOKENS['accent']}; background: {TOKENS['accent.soft']}; border: 1px dashed {TOKENS['accent']}; }}
 QLabel#modeBanner[mode="unapproved"] {{ color: {TOKENS['status.block']}; background: {TOKENS['status.block.bg']}; border: 1px solid {TOKENS['status.block.border']}; }}
+QFrame#workStep {{ background: {COLORS['surface']}; border: 1px solid {COLORS['border']}; border-radius: 12px; }}
+QFrame#workStep[status="now"] {{ border: 2px solid {COLORS['accent']}; }}
+QLabel#workStepBadge {{ min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; border-radius: 14px;
+    qproperty-alignment: AlignCenter; font-weight: 700; color: {COLORS['muted']}; background: {COLORS['neutral_soft']}; }}
+QLabel#workStepBadge[status="done"] {{ color: white; background: {COLORS['ready']}; }}
+QLabel#workStepBadge[status="now"] {{ color: white; background: {COLORS['accent']}; }}
+QLabel#workStepTitle {{ font-weight: 600; }}
+QLabel#workStepHint {{ color: {COLORS['muted']}; font-size: 12px; }}
+QFrame#heroCard {{ background: {COLORS['surface']}; border: 1px solid {COLORS['border']}; border-radius: 12px; }}
+QLabel#heroTitle {{ font-size: 20px; font-weight: 700; }}
+QToolButton#detailsToggle {{ border: 0; color: {COLORS['muted']}; padding: 4px 0; }}
 QFrame#detailCard {{ background: {COLORS['surface']}; border: 1px solid {COLORS['border']}; border-radius: 8px; }}
 QLabel#detailCardTitle {{ font-size: 14px; font-weight: 600; }}
 /* ---- Phase 4A: Evidence waiting, row detail, key values, operations that remove something ---- */

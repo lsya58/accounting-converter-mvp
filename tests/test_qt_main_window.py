@@ -158,7 +158,7 @@ class MainWindowTest(unittest.TestCase):
 
     def test_home_sample_button_opens_the_conversion_with_the_sample(self):
         with tempfile.TemporaryDirectory() as directory:
-            env, window = self._window(directory)
+            env, window = self._window(directory, select=False)   # the samples are for before a file is chosen
             opened = []
             window.open_sample_conversion = lambda: opened.append(True)
             window.home_page.sample_requested.disconnect()
@@ -170,7 +170,7 @@ class MainWindowTest(unittest.TestCase):
 
     def test_home_mf_jdl_sample_is_the_first_button(self):
         with tempfile.TemporaryDirectory() as directory:
-            _env, window = self._window(directory)
+            _env, window = self._window(directory, select=False)
             opened = []
             window.open_sample_mf_jdl = lambda: opened.append(True)
             window.home_page.sample_mf_jdl_requested.disconnect()
@@ -188,7 +188,7 @@ class MainWindowTest(unittest.TestCase):
 
         app_settings().remove(frg.SHOWN_KEY)
         with tempfile.TemporaryDirectory() as directory:
-            _env, window = self._window(directory)
+            _env, window = self._window(directory, select=False)
             opened = []
             window.open_sample_mf_jdl = lambda: opened.append(True)
             self.assertTrue(window.maybe_show_first_run_guide())

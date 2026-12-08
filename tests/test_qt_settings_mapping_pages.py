@@ -210,7 +210,7 @@ class SettingsPageTest(PagesTestBase):
                 self._click(page.action_buttons[sv.ACT_ROW_LIMIT][0])
             self._idle(window)
             self.assertTrue(page.saved_bar.isVisible())
-            self.assertIn("変換診断", page.saved_label.text())
+            self.assertIn("詳しい点検", page.saved_label.text())
             self.assertIn("自動では実行しません", page.saved_label.text())
             row_limit = next(r for s in page.overview.sections for r in s.rows if r.key == "row_limit")
             self.assertIn("64", row_limit.value)

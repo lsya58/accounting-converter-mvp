@@ -158,7 +158,7 @@ def _ratio_text(pair) -> str:
 
 
 COUNT_SCOPE_NOTE = ("「確認済みの設定」は、この画面の設定の項目数です。税理士の確認待ち（税区分の項目・仕訳・明細行）は"
-                    "別の集計で、ここには含めず、合算もしません（「要確認」と「変換診断」で確認します）。")
+                    "別の集計で、ここには含めず、合算もしません（「② 科目を合わせる」と「詳しい点検」で確認します）。")
 
 
 def build_settings_overview(facts: SettingsFacts | None) -> SettingsOverview:
@@ -191,7 +191,7 @@ def build_settings_overview(facts: SettingsFacts | None) -> SettingsOverview:
         message = ("warning", "実機での確認待ちの設定があります。確認が済むまで、関係する仕訳は変換できません（BLOCK）。"
                               "人が確認しても解決しないため、設定の値と、下の説明を確認してください。")
     elif not unique:
-        message = ("success", "必要な設定はすべて確認済みです。変換への影響は「変換診断」で確認できます。")
+        message = ("success", "必要な設定はすべて確認済みです。変換への影響は「詳しい点検」で確認できます。")
     else:
         message = ("warning", f"未確認の設定が{len(unique)}項目あります。確認が済むまで、関係する仕訳は変換できません（BLOCK）。")
     return SettingsOverview(facts.display_name or "（名称なし）", sections, tuple(unique[:6]), message,
@@ -366,13 +366,13 @@ def _conditions(f: SettingsFacts) -> SettingSection:
                "16行を超える仕訳は自動分割せず、税理士の判断が必要です。")]
     if f.source_kind == MONEYFORWARD:
         ok = bool(f.trade_partner_confirmed)
-        # 取引先のある仕訳が無ければ確認は要らない（要るときは「① 要確認」に出る）。取引先の無い CSV で
+        # 取引先のある仕訳が無ければ確認は要らない（要るときは「② 科目を合わせる」に出る）。取引先の無い CSV で
         # 「未確認」と出し、保存できない確認画面へ誘っていた（パイロット下見 2026-12-07）
         rows.append(SettingRow(
             "trade_partner", "取引先情報の扱い",
             "確認済み（摘要へ追記）" if ok else "取引先のある仕訳が出たときだけ確認します",
             CONFIRMED if ok else NOT_APPLICABLE,
-            note="" if ok else "JDLには取引先欄がありません。取引先のある仕訳があれば「① 要確認」に出ます。",
+            note="" if ok else "JDLには取引先欄がありません。取引先のある仕訳があれば「② 科目を合わせる」に出ます。",
             action=ACT_TRADE_PARTNER, action_label="取引先情報の扱い…",
             impact="未確認の間、取引先のある仕訳は変換できません（BLOCK）。"))
     elif f.source_kind == YAYOI:
@@ -419,5 +419,5 @@ def _technical(f: SettingsFacts) -> SettingSection:
 
 
 SAVED_CHANGE_NOTICE = (
-    "設定を保存しました。変換できる仕訳の数がどう変わったかは「変換診断」で確認できます"
+    "設定を保存しました。変換できる仕訳の数がどう変わったかは「詳しい点検」で確認できます"
     "（この画面は診断を自動では実行しません）。")

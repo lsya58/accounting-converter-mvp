@@ -10,22 +10,24 @@ Rules:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from accounting_converter.ui.view_models import AppState, RecognizedFormat
 
 # Navigation keys (also the page order and the Ctrl+1..6 shortcuts).
 NAV_HOME, NAV_IMPORT, NAV_DIAGNOSIS, NAV_REVIEW, NAV_OUTPUT, NAV_SETTINGS = (
     "home", "import", "diagnosis", "review", "output", "settings")
+# 2026-12-08 (UI/UX renewal plan B, docs/development/ui_ux_plan_b_20261208.md): the menu follows the order of the
+# work and uses the words of the LP's 「利用の流れ」 (① ファイルを入れる → ② 科目を合わせる → ③ 取込ファイルを作る).
 NAV_ITEMS = (
-    (NAV_HOME, "ホーム"), (NAV_IMPORT, "データ取込"), (NAV_DIAGNOSIS, "変換診断"),
-    (NAV_REVIEW, "① 要確認"), (NAV_OUTPUT, "② 出力・照合"), (NAV_SETTINGS, "設定"),
+    (NAV_HOME, "今日の作業"), (NAV_IMPORT, "① ファイルを入れる"), (NAV_REVIEW, "② 科目を合わせる"),
+    (NAV_OUTPUT, "③ 取込ファイルを作る"), (NAV_DIAGNOSIS, "詳しい点検"), (NAV_SETTINGS, "顧問先の設定"),
 )
 # The compact navigation (narrow windows): a symbol and a short name per page. The full name is always the
 # accessible name and the tooltip; the symbol alone never carries the meaning.
 NAV_COMPACT = {
-    NAV_HOME: ("⌂", "ホーム"), NAV_IMPORT: ("⇩", "取込"), NAV_DIAGNOSIS: ("✓", "診断"),
-    NAV_REVIEW: ("!", "要確認"), NAV_OUTPUT: ("⇧", "出力"), NAV_SETTINGS: ("≡", "設定"),
+    NAV_HOME: ("⌂", "今日"), NAV_IMPORT: ("①", "入れる"), NAV_DIAGNOSIS: ("✓", "点検"),
+    NAV_REVIEW: ("②", "合わせる"), NAV_OUTPUT: ("③", "作る"), NAV_SETTINGS: ("≡", "設定"),
 }
 NAV_PENDING_MARK = "●要対応"   # compact: something on the page waits (the counts are in the tooltip / reader)
 
@@ -43,6 +45,18 @@ class Metric:
     value: str
     hint: str = ""
     tone: str = "neutral"       # ready / block / pending / neutral (components.MetricCard)
+
+
+@dataclass(frozen=True)
+class WorkStep:
+    """One of the three steps at the top of 今日の作業. status: done / now / todo. Display only."""
+    number: int
+    label: str
+    hint: str
+    status: str
+
+
+STEP_LABELS = ("ファイルを入れる", "科目を合わせる", "JDLに取り込むファイルを作る")
 
 
 @dataclass(frozen=True)
@@ -76,6 +90,8 @@ class HomePresentation:
     review_journals: int | None = None       # journals needing the tax accountant's decision (仕訳); None = unknown
     review_breakdown: tuple[tuple[str, int], ...] = ()
     notes: tuple[str, ...] = field(default_factory=tuple)
+    steps: tuple[WorkStep, ...] = ()
+    headline: str = ""
 
 
 def _n(value: int) -> str:
@@ -137,7 +153,7 @@ def review_nav_text(settings: int, journals: int | None) -> tuple[str, str]:
         parts.append(f"設定{_n(settings)}件")
     if journals:
         parts.append(f"判断{_n(journals)}仕訳")
-    label = "① 要確認" + ("\n" + "・".join(parts) if parts else "")
+    label = "② 科目を合わせる" + ("\n" + "・".join(parts) if parts else "")
     description = ("対応の確認: " + (f"{_n(settings)}件（科目・補助・税区分の設定の数）" if settings else "なし")
                    + "。税理士の判断: " + (f"{_n(journals)}仕訳（仕訳の数）" if journals else
                                           "なし" if journals == 0 else "未診断")
@@ -225,6 +241,82 @@ def run_cards(yayoi: dict | None) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 def build_home(state: AppState, *, tax_context_text: str | None = None,
                yayoi: dict | None = None, yayoi_busy: bool = False, yayoi_error: str | None = None) -> HomePresentation:
+    """build_home_details plus the three work steps and the one-line headline of 今日の作業."""
+    presentation = build_home_details(state, tax_context_text=tax_context_text, yayoi=yayoi, yayoi_busy=yayoi_busy,
+                                      yayoi_error=yayoi_error)
+    steps = work_steps(state, tax_context_text=tax_context_text, review_journals=presentation.review_journals)
+    return replace(presentation, steps=steps, headline=headline(steps, presentation))
+
+
+def work_steps(state: AppState, *, tax_context_text: str | None = None,
+               review_journals: int | None = 0) -> tuple[WorkStep, ...]:
+    """Where the work is, from the existing state only (no judgment of its own: the counts are the pre-run check's).
+
+    ① done = a company and a recognised file; ② done = no setting waits for a confirmation, the JDL tax setting is
+    not asked for and no journal waits for the tax accountant (review_journals == 0; None = not diagnosed yet, so
+    never ✓: the tool does not move on silently); ③ done = the conversion result is successful. The first step that is not done is "now"."""
+    company = selected_company(state)
+    recognition = state.file_recognition
+    fmt = source_format(state)
+    pending = sum(count for _, count in pending_breakdown(state))
+    tax_open = bool(company is not None and tax_context_text and "確認が必要" in tax_context_text)
+    loaded = company is not None and state.selected_file is not None and fmt is not RecognizedFormat.UNKNOWN
+    if loaded:
+        count = recognition.journal_count if recognition and recognition.journal_count is not None else None
+        hint1 = f"{_n(count)}仕訳を読み込みました" if count is not None else "読み込みました"
+    elif company is None:
+        hint1 = "顧問先を選ぶ（まだ保存しません）"
+    else:
+        hint1 = "仕訳のファイルを選ぶ（まだ保存しません）"
+    matched = loaded and not pending and not tax_open and review_journals == 0
+    if not loaded:
+        hint2 = "ファイルを入れたあとに数えます"
+    elif pending:
+        hint2 = f"あと{_n(pending)}件"
+    elif tax_open:
+        hint2 = "JDLの税の設定を確かめてください"
+    elif review_journals is None:
+        hint2 = "点検の前です（件数はまだ分かりません）"
+    elif review_journals:
+        hint2 = f"税理士の判断があと{_n(review_journals)}仕訳"
+    else:
+        hint2 = "確認することはありません"
+    result = state.result_presentation
+    made = bool(matched and result is not None and result.successful)
+    hint3 = "作りました" if made else "保存先を選んで作ります"
+    done = (loaded, matched, made)
+    now = next((i for i, d in enumerate(done) if not d), None)
+    return tuple(
+        WorkStep(i + 1, STEP_LABELS[i], hint, "done" if done[i] else ("now" if i == now else "todo"))
+        for i, hint in enumerate((hint1, hint2, hint3)))
+
+
+def headline(steps: tuple[WorkStep, ...], presentation: HomePresentation) -> str:
+    """One sentence: which step the work is at. It never says that a file can be made (the pre-run check says that)."""
+    now = next((step for step in steps if step.status == "now"), None)
+    if now is None:
+        return "取込ファイルができました。取込前チェック表で件数を確かめてから、JDLで読み込んでください"
+    if now.number == 1:
+        return "顧問先と、今月の仕訳のファイルを選んでください"
+    if now.number == 2:
+        pending = presentation.review_settings
+        if not pending and presentation.review_journals:
+            return f"税理士の判断があと{_n(presentation.review_journals)}仕訳あります"
+        if not pending and presentation.review_journals is None and "税設定" not in "".join(
+                a.button for a in presentation.next_actions[:1]):
+            return "点検の結果を待っています（まだ先へは進みません）"
+        tax_first = bool(presentation.next_actions) and "税設定" in presentation.next_actions[0].button
+        if pending and tax_first:
+            return f"JDLの税の設定を確かめてから、科目などをあと{_n(pending)}件決めてください"
+        return (f"顧問先の科目などを、あと{_n(pending)}件決めてください" if pending
+                else "JDLの税の設定を確かめてください")
+    # Whether the file can be made is said by the next action (the existing pre-run check), not here.
+    return "取込ファイルを作る段階です"
+
+
+def build_home_details(state: AppState, *, tax_context_text: str | None = None,
+                       yayoi: dict | None = None, yayoi_busy: bool = False,
+                       yayoi_error: str | None = None) -> HomePresentation:
     """What the home page shows for the current company / source. `yayoi` is controller.home_yayoi_overview().
 
     `tax_context_text`: the screen's JDL税設定 line. Only when it is given and says 確認が必要 does
@@ -243,9 +335,9 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
 
     if company is None:
         actions.append(NextAction("会社を選んでください（画面上部の「会社」）。会社がない場合は設定で追加します。",
-                                  "settings", "設定へ（会社）", 1))
+                                  "settings", "顧問先の設定へ（会社）", 1))
     if state.selected_file is None:
-        actions.append(NextAction("変換する仕訳データ（CSV / TXT）を選んでください。", "import", "データ取込へ", 1))
+        actions.append(NextAction("変換する仕訳データ（CSV / TXT）を選んでください。", "import", "① ファイルを入れる", 1))
         metrics = (
             Metric("元仕訳", "—", "仕訳データ未選択"),
             Metric("変換可能", "—", "仕訳データ未選択"),
@@ -258,13 +350,13 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
     if fmt is RecognizedFormat.UNKNOWN:
         message = ("error", "選んだファイルを対応している仕訳形式として認識できませんでした。元のファイルは変更していません。")
         actions.append(NextAction("Money Forward・弥生・JDLから出力した仕訳データを選び直してください。", "import",
-                                  "データ取込へ", 1))
+                                  "① ファイルを入れる", 1))
     if company is not None and tax_context_text and "確認が必要" in tax_context_text:
         actions.append(NextAction("JDL税設定を確認してください（JDLの会社設定を見ながら、項目を1つずつ選びます）。",
-                                  "settings", "設定へ（JDL税設定）", 2))
+                                  "settings", "顧問先の設定へ（JDL税設定）", 2))
     if pending:
         actions.append(NextAction(f"変換前に確認が必要な設定があります: {pending_text(breakdown)}（設定の数）。",
-                                  "review", "要確認へ（① 顧問先の科目を合わせる）", 2))
+                                  "review", "② 科目を合わせる", 2))
 
     if fmt is RecognizedFormat.YAYOI and company is not None:
         accountant = approvals = "—"
@@ -289,11 +381,11 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
             if yayoi["blocked"]:
                 actions.append(NextAction(
                     f"変換できない {_n(yayoi['blocked'])}仕訳の理由と担当を確認してください。",
-                    "diagnosis", "変換診断で理由を見る", 3))
+                    "diagnosis", "詳しい点検で理由を見る", 3))
             if review_journals:
                 actions.append(NextAction(
                     f"税理士の判断が必要な仕訳が {_n(review_journals)}仕訳あります（試算は画面、承認の記録はCLI）。",
-                    "review", "要確認で税理士の判断を見る", 4))
+                    "review", "② の画面で税理士の判断を見る", 4))
             runs = tuple(yayoi.get("runs") or ())
             usable = [r for r in runs if r.get("usable")]
             unused = [r for r in runs if not r.get("usable")]
@@ -301,19 +393,19 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
                 notes.append(
                     f"この元データの旧い・使えない変換できる仕訳だけの出力が {len(unused)}件あります（"
                     + "、".join(f"{r['file']}: {RUN_STATE_TEXT.get(r.get('state'), r.get('state'))}" for r in unused)
-                    + "）。削除はしません。出力・照合で内容を確認できます。")
+                    + "）。削除はしません。「③ 取込ファイルを作る」で内容を確認できます。")
             if len(usable) > 1:
                 actions.append(NextAction(
                     f"現在の診断と一致する変換できる仕訳だけの出力が {len(usable)}件あります。未移行の管理で使う出力を1つ選んでください。",
-                    "review", "要確認で未移行の管理へ", 6))
+                    "review", "② の画面で未移行の管理へ", 6))
             elif not usable and yayoi["ready"]:
                 actions.append(NextAction(
                     "現在の診断と一致する変換できる仕訳だけの出力はまだありません。変換できる仕訳だけを出力できます（未移行分は手入力・後日対応）。",
-                    "output", "出力・照合へ", 5))
+                    "output", "③ 取込ファイルを作る", 5))
             elif usable and usable[0].get("state") == "NO_TRACKER":
                 actions.append(NextAction(
                     f"変換できる仕訳だけの出力（{usable[0]['file']}）の未移行の管理を始められます（管理表は明示操作で作成）。",
-                    "review", "要確認で未移行の管理へ", 6))
+                    "review", "② の画面で未移行の管理へ", 6))
         elif yayoi_busy:
             message = ("info", "診断しています…（全仕訳を正式診断します。保存はしません）")
         elif yayoi_error:
@@ -331,7 +423,7 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
         summary = state.formal_ready_summary
         ready = _n(summary[0]) if summary else "—"
         blocked = _n(summary[1] - summary[0]) if summary else "—"
-        hint = "" if summary else "②の保存先を選ぶと数えます（選んでもまだファイルは作りません）"
+        hint = "" if summary else "③の保存先を選ぶと数えます（選んでもまだファイルは作りません）"
         excluded = "弥生のデータのみ"
         metrics = (
             Metric("元仕訳", total_text, "仕訳"),
@@ -345,12 +437,12 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
         if fmt is RecognizedFormat.YAYOI and company is None:
             notes.append("会社を選ぶと弥生データの正式診断を行います。")
     if state.selected_file is not None and company is not None and state.selected_output_file is None:
-        actions.append(NextAction("② JDLに取り込むファイルの保存先を選んでください。", "output", "出力・照合へ", 5))
+        actions.append(NextAction("③ JDLに取り込むファイルの保存先を選んでください。", "output", "③ 取込ファイルを作る", 5))
     if (state.conversion_available and state.selected_output_file is not None
             and not (state.result_presentation and state.result_presentation.successful)):
-        actions.append(NextAction("全件を変換できます。内容を確認して変換してください。", "output", "出力・照合へ", 5))
+        actions.append(NextAction("全件を変換できます。内容を確認して変換してください。", "output", "③ 取込ファイルを作る", 5))
     if state.result_presentation is not None and state.result_presentation.successful:
-        actions.append(NextAction("変換が完了しました。保存したCSVをJDLで読み込んでください。", "output", "出力・照合へ", 5))
+        actions.append(NextAction("変換が完了しました。保存したCSVをJDLで読み込んでください。", "output", "③ 取込ファイルを作る", 5))
     if not actions:
         actions.append(NextAction("いま必要な作業はありません。", None, "", 9))
     return HomePresentation(lines, metrics, migration, _ordered(actions), message,
