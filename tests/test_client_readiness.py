@@ -23,7 +23,8 @@ class ClientReadinessTest(unittest.TestCase):
 
     def test_known_rows(self):
         self.assertTrue(cr.check("mf", False, False, "一括比例配分").usable)
-        no = cr.check("mf", False, True, None)                       # MF→JDL 税抜・簡易は書けない
+        self.assertTrue(cr.check("mf", False, True, None).usable)     # MF→JDL 税抜・簡易（0004 の往復）
+        no = cr.check("mf", False, False, "個別対応")                 # MF→JDL 税抜・個別対応は書けない
         self.assertFalse(no.usable)
         self.assertIn("いまはまだ使えません", no.headline)
         self.assertTrue(cr.check("freee", False, True, None).usable)

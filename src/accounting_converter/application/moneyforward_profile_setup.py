@@ -12,6 +12,9 @@ from accounting_converter.adapters.output.jdl import (
     TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
     included_sales_scope,
     simplified_included_context,
+    simplified_excluded_context,
+    SIMPLIFIED_SALES_SCOPES,
+    TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID,
     TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
     JdlAccountIdentity,
     JdlOutputRuntimeFactory,
@@ -55,7 +58,7 @@ from accounting_converter.profiles.known_formats import (
 
 # MF→JDL（移行の画面）で実機で確かめた JDL の会社の設定（_tax_context_compatible と同じ範囲。
 # tests/test_jdl_company_route_table.py が docs の表とコードの判定を突き合わせる）
-MF_VERIFIED_COMPANIES = "税抜経理・原則課税・一括比例配分方式、税込経理・原則課税・個別対応方式、税込経理・簡易課税"
+MF_VERIFIED_COMPANIES = "税抜経理・原則課税・一括比例配分方式、税込経理・原則課税・個別対応方式、税抜経理・簡易課税、税込経理・簡易課税"
 
 
 def unverified_company_reason(context: JdlTargetContext) -> str:
@@ -78,8 +81,10 @@ def unverified_company_reason(context: JdlTargetContext) -> str:
         JdlInputTaxCreditMethod.PROPORTIONAL: "一括比例配分方式",
         JdlInputTaxCreditMethod.INDIVIDUAL: "個別対応方式",
     }.get(credit, "控除方式が全額控除または未確認")
-    if mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.SIMPLIFIED:
-        return messages.unverified_company("税抜経理・簡易課税", MF_VERIFIED_COMPANIES)
+    if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.SIMPLIFIED
+            and context.simplified_business_category is None):
+        # 税抜・簡易は 0004 の往復（EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001）で確かめた。主たる事業区分は人が確かめる
+        return messages.SIMPLIFIED_CATEGORY_NEEDED
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.STANDARD
             and credit is not JdlInputTaxCreditMethod.PROPORTIONAL):
         return messages.unverified_company(f"税抜経理・原則課税・{credit_label}", MF_VERIFIED_COMPANIES)
@@ -605,6 +610,14 @@ class MoneyForwardProfileSetupService:
             and context.no_automatic_replacement
         ):
             return True  # 簡易課税・税込（主たる事業区分を確認済み。0008 実機確認）
+        if (
+            simplified_excluded_context(context)
+            and context.product == "JDL IBEX 出納帳"
+            and context.version == "35.5"
+            and context.no_fuzzy_matching
+            and context.no_automatic_replacement
+        ):
+            return True  # 簡易課税・税抜（主たる事業区分を確認済み。0004 実機確認）
         return tax_excluded_proportional_context_verified(context) or bool(
             context.product == "JDL IBEX 出納帳"
             and context.version == "35.5"
@@ -661,6 +674,23 @@ class MoneyForwardProfileSetupService:
                     TAX_MAPPING_SPECS["課税売上 (軽)8%"][2],
                 ),
             }
+        elif simplified_excluded_context(context):
+            # 税抜・簡易（0004 の往復、Reo の例外決定で1回だけ）。補助なしの 1対1 だけ書く（科目・端数は経路の検査が見る）
+            evidence = TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+            scope = SIMPLIFIED_SALES_SCOPES[context.simplified_business_category]
+            specs = {
+                MF_PURCHASE_TAX_10: ("10%", "仕入 / 10%（税抜）", "仕　入", evidence),
+                "課税仕入 (軽)8%": ("軽減8%", "仕入 / 軽減8%（税抜）", "仕　入", evidence),
+                "非課税仕入": ("", "非課税仕入（課区 非仕入）", "非仕入", evidence),
+                "非課税売上": ("", "非課税売上（課区 非売上）", "非売上", evidence),
+                "対象外": ("", "対象外", "", evidence),
+            }
+            for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
+                specs[name] = (label, f"売上 / {label}（外税、{scope}＝主たる事業区分）", scope, evidence)
+                for kanji in "一二三四五六":
+                    specs[f"{name} {kanji}種"] = (
+                        label, f"売上 / {label}（外税、売{kanji}種＝元の事業区分のまま）", f"売{kanji}種", evidence,
+                    )
         else:
             specs = {
             MF_PURCHASE_TAX_10: ("10%", "仕入 / 10%", "仕　入", EVIDENCE_ID_MF_JDL_PURCHASE_10_ROUNDTRIP),
