@@ -3,23 +3,24 @@ from __future__ import annotations
 from accounting_converter.ui.view_models import UserFacingStatus
 
 
-# Design tokens (docs/development/ui_ux_renewal_plan.md 3.1, Fluent 2 x Modern Enterprise). Measured contrast:
+# Design tokens (docs/development/ui_ux_renewal_plan.md 3.1; 2026-12-08 accent/status aligned with the LP: Tailwind blue-700,
+# emerald-700, amber-800). Measured contrast:
 # body text >= 14:1 on page/surface, status text >= 5.6:1 on its own background, control borders >= 3:1.
 TOKENS = {
     "bg.page": "#F7F8FA", "bg.surface": "#FFFFFF", "bg.subtle": "#F1F3F6",
     "border.default": "#E1E5EB", "border.control": "#828C9B",
     "text.primary": "#1B2433", "text.secondary": "#505B6B", "text.disabled": "#6F7988", "bg.disabled": "#EEF1F4",
-    "accent": "#1F3A68", "accent.hover": "#18305A", "accent.pressed": "#12264A", "accent.soft": "#E8EDF5",
-    "focus": "#3D6FD1",
-    "status.ready": "#146C43", "status.ready.bg": "#E6F4EC",
-    "status.block": "#8A4B00", "status.block.bg": "#FFF3DC", "status.block.border": "#F0C985",
-    "status.pending": "#1F3A68", "status.pending.bg": "#EEF1F6",
+    "accent": "#1D4ED8", "accent.hover": "#1E40AF", "accent.pressed": "#1E3A8A", "accent.soft": "#EFF4FF",
+    "focus": "#2563EB",
+    "status.ready": "#047857", "status.ready.bg": "#ECFDF5",
+    "status.block": "#92400E", "status.block.bg": "#FFFBEB", "status.block.border": "#FCD34D",
+    "status.pending": "#1D4ED8", "status.pending.bg": "#EFF4FF",
     "status.evidence": "#57409B", "status.evidence.bg": "#F1EDFA",
     "status.error": "#B3261E", "status.error.bg": "#FDECEA",
     "status.neutral": "#505B6B", "status.neutral.bg": "#EEF1F6",
 }
 SPACING = {"xs": 4, "s": 8, "m": 12, "l": 16, "xl": 24, "xxl": 32}
-RADIUS = {"control": 4, "card": 8}
+RADIUS = {"control": 8, "card": 12}
 
 # The original keys (the UI contract and older screens use them), now taking their values from the tokens.
 COLORS = {
@@ -131,7 +132,7 @@ QPushButton {{
     padding: 0 16px;
     color: {COLORS['text']};
     border: 1px solid {COLORS['input_border']};
-    border-radius: 4px;
+    border-radius: 8px;
     background: {COLORS['surface']};
     font-weight: 600;
 }}
@@ -149,7 +150,7 @@ QPushButton#primaryButton {{
     color: white;
     background: {COLORS['accent']};
     border: 0;
-    border-radius: 4px;
+    border-radius: 8px;
     font-size: 15px;
     font-weight: 700;
 }}

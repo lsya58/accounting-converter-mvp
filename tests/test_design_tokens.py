@@ -33,8 +33,8 @@ class TokenTest(unittest.TestCase):
         self.t = _dict("TOKENS")
 
     def test_the_planned_colours(self):
-        expected = {"bg.page": "#F7F8FA", "bg.surface": "#FFFFFF", "accent": "#1F3A68",
-                    "status.ready": "#146C43", "status.block": "#8A4B00"}
+        expected = {"bg.page": "#F7F8FA", "bg.surface": "#FFFFFF", "accent": "#1D4ED8",
+                    "status.ready": "#047857", "status.block": "#92400E"}
         self.assertEqual({k: self.t[k] for k in expected}, expected)
 
     def test_text_status_and_control_contrast(self):
