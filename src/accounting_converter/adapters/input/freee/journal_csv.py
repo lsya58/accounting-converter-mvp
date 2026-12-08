@@ -69,6 +69,7 @@ TAX_ACCOUNTING_METHOD_KEY = "freee_tax_accounting_method"  # raw 消費税経理
 PERIOD_END_FLAG_KEY = "freee_period_end_flag"  # raw 期末日取引フラグ (新CSV), not interpreted
 REGISTRATION_METHOD_KEY = "freee_registration_method"  # raw 登録した方法 (新CSV)
 REGISTRATION_SOURCE_KEY = "freee_registration_source"  # (登録した方法, 振替伝票ID present, 取引ID present), 新CSV
+TRANSFER_ID_PRESENT_KEY = "freee_transfer_id_present"  # 口座振替ID non-blank (新CSV)
 LINE_SIDE_DESCRIPTION_KEY = "freee_side_description"  # raw 借方備考 / 貸方備考 (新CSV)
 LINE_DISPLAY_NAME_KEY = "freee_account_display_name"
 LINE_ACCOUNT_CODE_KEY = "freee_account_code"  # freee-side code column; NOT a JDL code
@@ -468,8 +469,64 @@ E5C2_OBSERVATION = FreeeObservation(
     tax_line_inclusion_pairs=_SAME_INCLUSIVE,
 )
 
+# E6 R / T (2026-12-08, freee thread, Chrome only): the same test office (個人, 税抜経理・個別対応方式), journals
+# registered by every common 登録した方法 (自動で経理・請求書・請求書の決済・口座振替・手動（プライベート資金）・家事按分・
+# 減価償却) and imported multi-tax-row journals (9801–9806). Three 新CSV exports (SHA 770c6819… / 41e5e803… /
+# 8cd311ae…), 61 distinct rows. Originals not committed (creator e-mail, freee IDs): tests/evidence/freee_e6_t1.
+# Registered on the SAFE side, as E5C: only the registration sources, the columns / values seen, and the
+# (外税 base, 内税 tax row) pair of the 請求書 sale. Not registered: journals with several tax rows (T: they come in
+# REVERSE order of the base lines), the 家事按分 journal (a purchase tax row on the CREDIT side) — both stay
+# FREEE_TAX_LINE_UNIDENTIFIED. 決算整理仕訳 = 1 stays FREEE_CLOSING_MARKER_UNVERIFIED.
+E6R_EVIDENCE_ID = "EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261208-E6R-001"
+_E6_SIDE_COLUMNS = ("勘定科目", "決算書表示名", "勘定科目ショートカット１", "勘定科目ショートカット２（勘定科目コード）",
+                    "金額", "税区分", "内税・外税", "税率", "軽減税率有無", "備考", "取引先名")
+E6R_OBSERVATION = FreeeObservation(
+    evidence_id=E6R_EVIDENCE_ID,
+    exported="同じテスト事業所（個人・税抜経理・個別対応方式）。自動で経理・請求書（決済を含む）・口座振替・手動・家事按分・"
+             "減価償却で登録した仕訳と、消費税の行が複数ある取込仕訳 9801〜9806（2026-12-08）。新CSV 3本・重複を除き61行",
+    header_fingerprints=frozenset({header_fingerprint(NEW_CSV_97_HEADER)}),
+    columns_with_values={
+        FreeeJournalVariant.NEW_CSV: frozenset({
+            "No", "取引日", "管理番号",
+            *(f"{prefix}{suffix}" for prefix in ("借方", "貸方") for suffix in _E6_SIDE_COLUMNS),
+            "決算整理仕訳", "作成日時", "更新日時", "承認状況(仕訳承認)", "作成者", "消費税経理処理方法",
+            "取引ID",  # 自動で経理・請求書・手動・家事按分・減価償却
+            "口座振替ID",  # 口座振替 only
+            "振替伝票ID", "仕訳ID", "仕訳番号", "期末日取引フラグ", "取引支払日", "仕訳行番号", "仕訳行数", "レコード番号",
+            "取引内容",  # 自動で経理: the bank statement text as is
+            "登録した方法",
+        }),
+    },
+    value_sets={
+        "決算整理仕訳": frozenset({"0", "1"}),
+        "期末日取引フラグ": frozenset({"0", "1"}),
+        "内税・外税": frozenset({"内税", "外税"}),  # 外税 only on the 請求書 base line (credit)
+        "税率": frozenset({"0", "8", "10"}),
+        "軽減税率有無": frozenset({"0", "1"}),
+        "消費税経理処理方法": frozenset({"税抜経理"}),
+        "登録した方法": frozenset({"振替伝票", "請求書", "自動で経理", "口座振替", "手動", "家事按分", "減価償却"}),
+        "承認状況(仕訳承認)": frozenset({"なし"}),
+        "税区分": frozenset({
+            "対象外", "課対仕入10%", "課対仕入8%（軽）", "共対仕入10%", "課対仕入（控70）10%", "課税売返10%",
+            "課税売上10%", "課税売上8%（軽）",
+        }),
+    },
+    # 口座振替 and the 請求書 決済: one row, both sides 対象外.
+    row_layouts=frozenset({(_BOTH,)}),
+    # 取引ID for every 取引-based method; 口座振替 carries only 口座振替ID (neither 振替伝票ID nor 取引ID).
+    registration_sources=frozenset({
+        ("振替伝票", True, False), ("請求書", False, True), ("自動で経理", False, True), ("手動", False, True),
+        ("家事按分", False, True), ("減価償却", False, True), ("口座振替", False, False),
+    }),
+    # 自動で経理 / 手動 / 請求書: 1D1C + one tax row on the side of the taxable line.
+    tax_line_layouts=frozenset({(_BOTH, _DEBIT_ONLY), (_BOTH, _CREDIT_ONLY)}),
+    tax_line_accounts=_TAX_LINE_ACCOUNTS,
+    tax_line_inclusion_pairs=frozenset({("内税", "内税"), ("外税", "内税")}),
+)
+
 OBSERVATIONS: tuple[FreeeObservation, ...] = (
     E4_OBSERVATION, E5B1_OBSERVATION, E5B2A_OBSERVATION, E5B2B_OBSERVATION, E5C1_OBSERVATION, E5C2_OBSERVATION,
+    E6R_OBSERVATION,
 )
 OBSERVATION_EVIDENCE_IDS: tuple[str, ...] = tuple(o.evidence_id for o in OBSERVATIONS)
 # Kept for existing readers: the Evidence of the observed HEADERS (E5B1 showed the same headers).
@@ -491,6 +548,9 @@ OBSERVED_VALUE_SETS: dict[str, frozenset[str]] = {
 }
 OBSERVED_ROW_LAYOUTS: frozenset[RowLayout] = _union(o.row_layouts for o in OBSERVATIONS)
 OBSERVED_REGISTRATION_SOURCES: frozenset[RegistrationSource] = _union(o.registration_sources for o in OBSERVATIONS)
+# 口座振替ID: seen non-blank only with 登録した方法 = 口座振替 (E6 R), and that journal had it. A 口座振替 journal
+# without it, or any other method with it, was never exported.
+OBSERVED_TRANSFER_ID_METHODS: frozenset[str] = frozenset({"口座振替"})
 OBSERVED_TAX_LINE_LAYOUTS: frozenset[RowLayout] = _union(o.tax_line_layouts for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_ACCOUNTS: frozenset[tuple[str, str, str]] = _union(o.tax_line_accounts for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_INCLUSION_PAIRS: frozenset[tuple[str, str]] = _union(o.tax_line_inclusion_pairs for o in OBSERVATIONS)
@@ -932,6 +992,7 @@ class _JournalBuilder:
                     first.get("登録した方法", ""), bool(first.get("振替伝票ID", "").strip()),
                     bool(first.get("取引ID", "").strip()),
                 )} if self.new else {}),
+                **({TRANSFER_ID_PRESENT_KEY: bool(first.get("口座振替ID", "").strip())} if self.new else {}),
                 JOURNAL_CONTENT_IDENTITY_KEY: journal_content_identity(
                     self.header.source_format_key,
                     entry_date.isoformat(),

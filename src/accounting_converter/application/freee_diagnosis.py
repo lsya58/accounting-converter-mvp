@@ -27,6 +27,8 @@ from accounting_converter.adapters.input.freee.journal_csv import (
     NONBLANK_COLUMNS_KEY,
     OBSERVATION_EVIDENCE_IDS,
     OBSERVED_REGISTRATION_SOURCES,
+    OBSERVED_TRANSFER_ID_METHODS,
+    TRANSFER_ID_PRESENT_KEY,
     OBSERVED_ROW_LAYOUTS,
     OBSERVED_TAX_LINE_LAYOUTS,
     PERIOD_END_FLAG_KEY,
@@ -301,7 +303,10 @@ def journal_blockers(entry: JournalEntry, *, header_verified: bool, ready_allowe
     # 新CSV: 登録した方法 together with which source ID is filled (振替伝票ID / 取引ID). Other combinations
     # (手動 with 振替伝票ID, both IDs, 自動で経理 …) were never exported.
     source = entry.metadata.get(REGISTRATION_SOURCE_KEY)
-    if source is not None and tuple(source) not in OBSERVED_REGISTRATION_SOURCES:
+    if source is not None and (
+        tuple(source) not in OBSERVED_REGISTRATION_SOURCES
+        or entry.metadata.get(TRANSFER_ID_PRESENT_KEY, False) != (source[0] in OBSERVED_TRANSFER_ID_METHODS)
+    ):
         found.add("SYSTEM_EVIDENCE:FREEE_REGISTRATION_SOURCE_UNOBSERVED")
     # 税抜経理: the freee-generated 仮払/仮受消費税 row is not a taxable line of its own (never double counted).
     # Identified only by the full observed structure; otherwise the journal blocks (freee_tax_lines).

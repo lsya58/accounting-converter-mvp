@@ -78,6 +78,8 @@ class ConversionRequest:
     format_fixes: frozenset[str] = frozenset()  # 利用者が選んだ摘要の直し方（format_fixes.FIX_*）。既定は直さない
     # freee の管理番号を外して変換する（変換先に列がない。利用者が選んだときだけ。Reo の判断 2026-12-06）
     drop_freee_reference: bool = False
+    # freee の取引先名・明細の文言（取引内容）を摘要に入れて変換する（MF→JDL と同じ形。Reo の判断 2026-12-08）
+    carry_freee_description: bool = False
 
 
 @dataclass(frozen=True)
@@ -102,6 +104,7 @@ class ConversionResult:
     excluded_already_output: int = 0       # 前回出力済みのため、今回の対象から外した仕訳
     format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
     dropped_references: tuple = ()         # 利用者の選択で外した freee の管理番号（(仕訳, 管理番号)）
+    carried_descriptions: int = 0          # 利用者の選択で取引先名・明細の文言を摘要に入れた freee の仕訳の数
     business_category_note: str = ""       # JDL の会社で、簡易課税の事業区分（売N種）・個別対応方式の用途区分の書き方のお知らせ（税務の判断に関わる）
 
     @property
@@ -251,11 +254,13 @@ def check_jdl_company(request: ConversionRequest) -> None:
         )
 
 
-def load_entries(request: ConversionRequest, dropped: list | None = None) -> list[JournalEntry]:
+def load_entries(request: ConversionRequest, dropped: list | None = None,
+                 carried: list | None = None) -> list[JournalEntry]:
     _check(request)
     if request.source == "freee":
         return load_freee_entries(
-            request.source_path, drop_reference_numbers=request.drop_freee_reference, dropped=dropped)
+            request.source_path, drop_reference_numbers=request.drop_freee_reference, dropped=dropped,
+            carry_to_description=request.carry_freee_description, carried=carried)
     if request.source == "jdl":
         return load_jdl_entries(request.source_path, tax_method=request.jdl_tax_method or "")
     source_format = detect_format(request.source_path)
@@ -390,7 +395,8 @@ def convert(
         )
     check_jdl_company(request)
     dropped: list[tuple[str, str]] = []
-    entries = load_entries(request, dropped)
+    carried: list[str] = []
+    entries = load_entries(request, dropped, carried)
     label = TARGETS[request.target]
     mapping = ft.load_account_sheet(
         sheet_text, request.target_accounts, target=label, allow_new_accounts=_allow_new(request.target)
@@ -472,6 +478,10 @@ def convert(
     if dropped_references:
         report = (report.rstrip("\n") + f"\n\n選んだとおり、freee の管理番号を外した仕訳 {len(dropped_references)} 件"
                   "（変換先に列がないため）。外した番号は、出力と一緒に「_管理番号を外した仕訳.csv」に残します。\n")
+    carried_count = len(set(carried) & output_ids)
+    if carried_count:
+        report = (report.rstrip("\n") + f"\n\n選んだとおり、freee の取引先名・明細の文言を摘要に入れた仕訳 {carried_count} 件"
+                  "（取引先は「取引先:名前」、明細の文言は備考が空の行だけ）。\n")
     return ConversionResult(
         len(plans), ready, report, output, new_accounts, OUTPUT_ENCODING[request.target],
         partial_text=partial,
@@ -480,6 +490,7 @@ def convert(
         excluded_already_output=excluded,
         format_changes=format_changes,
         dropped_references=dropped_references,
+        carried_descriptions=carried_count,
         business_category_note=category_note,
     )
 

@@ -222,7 +222,19 @@ class JournalConversionDialog(QDialog):
         self.drop_reference_box.setToolTip(
             "変換先に管理番号の列がないため、選んだときだけ外します。外した番号は出力と一緒に「_管理番号を外した仕訳.csv」に残します")
         self.drop_reference_box.toggled.connect(lambda _checked: self._refresh())
+        fixes_row.addStretch(1)
+        layout.addLayout(fixes_row)
+        # freee だけの選択は別の行に並べる（小さい画面で横にはみ出さないように）
+        fixes_row = QHBoxLayout()
         fixes_row.addWidget(self.drop_reference_box)
+        # freee の取引先名・明細の文言は変換先に列がない。選んだときだけ摘要に入れる（MF→JDL と同じ形。Reo の判断 2026-12-08）
+        self.carry_description_box = QCheckBox("freee の取引先名・明細の文言を摘要に入れる")
+        self.carry_description_box.setAccessibleName("freee の取引先名・明細の文言を摘要に入れる")
+        self.carry_description_box.setToolTip(
+            "取引先は「取引先:名前」を摘要の後ろにつなぎます。自動で経理の明細の文言は、備考が空の行だけ摘要にします。"
+            "変換先に取引先の列があっても摘要に入れます。摘要が長すぎる（全角32文字を超える）仕訳は止まります")
+        self.carry_description_box.toggled.connect(lambda _checked: self._refresh())
+        fixes_row.addWidget(self.carry_description_box)
         fixes_row.addStretch(1)
         layout.addLayout(fixes_row)
         self.hint = ui.WrappingLabel("")
@@ -452,6 +464,8 @@ class JournalConversionDialog(QDialog):
         self.mf_rounding_combo.setEnabled(self.target == "mf")
         if getattr(self, "drop_reference_box", None) is not None:
             self.drop_reference_box.setEnabled(self.source == "freee")
+        if getattr(self, "carry_description_box", None) is not None:
+            self.carry_description_box.setEnabled(self.source == "freee")
         sheet_missing = self.missing(for_convert=False)
         convert_missing = self.missing(for_convert=True)
         self.sheet_button.setEnabled(not sheet_missing)
@@ -498,6 +512,7 @@ class JournalConversionDialog(QDialog):
             jdl_individual_confirmed=self.individual_company and self.jdl_individual_box.isChecked(),
             format_fixes=frozenset(fix for fix, box in self.fix_boxes.items() if box.isChecked()),
             drop_freee_reference=self.source == "freee" and self.drop_reference_box.isChecked(),
+            carry_freee_description=self.source == "freee" and self.carry_description_box.isChecked(),
         )
 
     def _reveal_soon(self) -> None:

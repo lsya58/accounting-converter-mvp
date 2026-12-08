@@ -35,10 +35,15 @@ from accounting_converter.application.freee_tax_lines import (
     TaxLineStatus,
     classify_tax_lines,
 )
-from accounting_converter.application.freee_diagnosis import NO_JDL_COLUMN, information_class
+from accounting_converter.application.freee_diagnosis import NEEDS_HUMAN_TRANSFORMATION, NO_JDL_COLUMN, information_class
 from accounting_converter.domain.journal import JournalEntry
 from accounting_converter.domain.source_information import source_fields
-from accounting_converter.domain.journal_rows import LINE_ROW_KEY, ROW_ORDER_KEY
+from accounting_converter.domain.journal_rows import (
+    LINE_COUNTERPARTY_KEY,
+    LINE_ROW_DESCRIPTION_KEY,
+    LINE_ROW_KEY,
+    ROW_ORDER_KEY,
+)
 
 # 変換の確認シート・変換先の書き出し・この読み込みで扱うので、ここでは止めない理由
 HANDLED_HERE = frozenset({
@@ -52,6 +57,15 @@ HANDLED_HERE = frozenset({
     "HUMAN:ACCOUNT_DISPLAY_NAME_DIFFERS",
 })
 REFERENCE_COLUMN = "管理番号"
+# 摘要に入れる情報（Reo の判断 2026-12-08、MF→JDL の取引先の引き継ぎと同じ形）:
+# 自動で経理の明細の文言（取引内容）は備考が空の行だけ摘要にし、取引先名は「取引先:名前」を「 / 」でつなぐ。
+STATEMENT_COLUMN = "取引内容"
+COUNTERPARTY_COLUMNS = frozenset({"借方取引先名", "貸方取引先名"})
+CARRY_COLUMNS = frozenset({STATEMENT_COLUMN, *COUNTERPARTY_COLUMNS})
+CARRY_PREFIX = "取引先:"  # moneyforward_trade_partner.TRADE_PARTNER_DESCRIPTION_PREFIX と同じ
+CARRY_SEPARATOR = " / "  # 同 TRADE_PARTNER_DESCRIPTION_SEPARATOR
+CARRY_BLOCKER = "FREEE_SOURCE:DESCRIPTION_CARRY"
+CARRY_UNSUPPORTED = "FREEE_SOURCE:DESCRIPTION_CARRY_UNSUPPORTED"
 REFERENCE_BLOCKER = "FREEE_SOURCE:REFERENCE_NUMBER"
 # 消費税の行を本体に戻せた仕訳だけ、ここでは止めない理由
 HANDLED_BY_MERGE = frozenset({
@@ -59,6 +73,10 @@ HANDLED_BY_MERGE = frozenset({
     "SYSTEM_EVIDENCE:FREEE_TAX_AMOUNT_ABSENT",
     "SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED",
 })
+
+# 本体の 内税・外税 のうち、消費税の行を戻せるもの。外税は E5C-06（取引・外税）と E6 R（請求書）で、本体 外税・
+# 消費税の行 内税 の組だけを観測（組の確認は freee_tax_lines が OBSERVED_TAX_LINE_INCLUSION_PAIRS で行う）。
+MERGEABLE_BASE_INCLUSIONS = frozenset({"内税", "外税"})
 
 REASON_TEXTS = {
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_AGGREGATED": "複数の行の消費税が1行にまとめられている（按分しないため止めます）",
@@ -86,6 +104,9 @@ REASON_TEXTS = {
     "HUMAN:COUNTERPARTY_POLICY": "取引先がある（変換先に移す方法が未決定）",
     "HUMAN:NON_RETAINED_INFORMATION": "変換先に列のない情報（品目・メモタグ など）がある",
     "HUMAN:TRANSITIONAL_CREDIT_PERIOD": "経過措置の割合が日付に合わない",
+    CARRY_BLOCKER: "取引先名・明細の文言（取引内容）がある（変換先に列がありません。「freee の取引先名・明細の文言を摘要に入れる」を"
+                   "選ぶと、摘要に入れて変換します）",
+    CARRY_UNSUPPORTED: "取引先名・明細の文言を摘要に入れられない形（備考と明細の文言が両方ある、1行に取引先が2つ以上 など）",
     REFERENCE_BLOCKER: "管理番号がある（変換先に列がありません。「freee の管理番号を外して変換する」を選ぶと、"
                        "外して変換し、外した番号を記録に残します）",
 }
@@ -102,12 +123,19 @@ def merge_tax_line(entry: JournalEntry) -> JournalEntry | None:
         return None
     base_index, tax_index = classification.base_lines[0], classification.tax_line
     base, tax_line = entry.lines[base_index], entry.lines[tax_index]
-    if base.tax_info is None or base.tax_info.metadata.get("freee_tax_inclusion_raw") != "内税":
+    inclusion = base.tax_info.metadata.get("freee_tax_inclusion_raw") if base.tax_info is not None else None
+    if inclusion not in MERGEABLE_BASE_INCLUSIONS:
         return None
+    # 外税の本体（請求書・外税で入力した取引）も、税抜経理の出力では本体＝税抜・消費税の行＝税額で内税の本体と同じ形。
+    # 戻した行は税込金額なので 内税 として持つ（freee 自身の JDL・弥生形式も E5C-06 を 11,000＋税額 1,000 で出した）。
     merged = replace(
         base,
         amount=base.amount + tax_line.amount,
-        tax_info=replace(base.tax_info, tax_amount=tax_line.amount),
+        tax_info=replace(
+            base.tax_info, tax_amount=tax_line.amount,
+            metadata={**base.tax_info.metadata, "freee_tax_inclusion_raw": "内税",
+                      "freee_tax_inclusion_before_merge": inclusion},
+        ),
         metadata={**base.metadata, "freee_tax_line_merged": True},
     )
     lines = [merged if i == base_index else line for i, line in enumerate(entry.lines) if i != tax_index]
@@ -128,10 +156,68 @@ def inclusive_lines_ready(entry: JournalEntry) -> bool:
 
 def _reference_value(entry: JournalEntry) -> str | None:
     """「変換先に列のない情報」が管理番号だけなら、その値。ほかの列（品目・メモ など）もあれば None."""
-    values = [v for v in source_fields(entry) if information_class(v.field) == NO_JDL_COLUMN]
+    # 摘要に入れられる取引内容は別に扱う（carry_descriptions）。入れないときはそちらの理由で止まる
+    values = [v for v in source_fields(entry) if information_class(v.field) == NO_JDL_COLUMN and v.field not in CARRY_COLUMNS]
     if not values or any(v.field != REFERENCE_COLUMN for v in values):
         return None
     return values[0].value
+
+
+def _carry_values(entry: JournalEntry) -> list:
+    return [v for v in source_fields(entry) if v.field in CARRY_COLUMNS]
+
+
+def _only_carry_and_reference(entry: JournalEntry) -> bool:
+    """変換先に列のない情報が、摘要に入れられるもの（と管理番号）だけ."""
+    others = [v for v in source_fields(entry)
+              if information_class(v.field) in (NO_JDL_COLUMN, NEEDS_HUMAN_TRANSFORMATION)
+              and v.field not in CARRY_COLUMNS and v.field != REFERENCE_COLUMN]
+    return not others
+
+
+def carry_descriptions(entry: JournalEntry) -> JournalEntry | None:
+    """取引内容・取引先名を行ごとの摘要に入れた仕訳。入れられない形なら None（止める）.
+
+    - 取引内容: その行の備考が空のときだけ摘要にする。備考もあれば None（どちらかを捨てることはしない）
+    - 取引先名: その行の取引先が1つなら「取引先:名前」を摘要の後ろに「 / 」でつなぐ。2つ以上なら None
+    摘要の長さ・文字は書き出し側（JDL の 64 バイト・置き換わる文字）で確かめ、超えれば止まる。
+    """
+    rows = tuple(entry.metadata.get(ROW_ORDER_KEY, ()) or ())
+    statements: dict[int, set[str]] = {}
+    for value in _carry_values(entry):
+        if value.field == STATEMENT_COLUMN and value.row_number in rows:
+            statements.setdefault(value.row_number, set()).add(value.value)
+    descriptions: dict[int, str] = {}
+    for row in rows:
+        row_lines = [line for line in entry.lines if line.metadata.get(LINE_ROW_KEY) == row]
+        current = {line.metadata.get(LINE_ROW_DESCRIPTION_KEY) for line in row_lines}
+        if len(current) != 1 or not isinstance(next(iter(current)), str):
+            return None
+        text = next(iter(current))
+        statement = statements.get(row, set())
+        if len(statement) > 1 or (statement and text):
+            return None
+        if statement:
+            text = next(iter(statement))
+        partners = {line.metadata.get(LINE_COUNTERPARTY_KEY) for line in row_lines} - {None, ""}
+        if len(partners) > 1:
+            return None
+        if partners:
+            suffix = CARRY_PREFIX + next(iter(partners))
+            text = f"{text}{CARRY_SEPARATOR}{suffix}" if text else suffix
+        descriptions[row] = text
+    def carried_line(line):
+        # 取引先は摘要に入れたので、取引先の欄としては渡さない（元の値は freee_counterparty_carried に残す）
+        metadata = {key: value for key, value in line.metadata.items() if key != LINE_COUNTERPARTY_KEY}
+        if line.metadata.get(LINE_COUNTERPARTY_KEY):
+            metadata["freee_counterparty_carried"] = line.metadata[LINE_COUNTERPARTY_KEY]
+        metadata[LINE_ROW_DESCRIPTION_KEY] = descriptions[line.metadata[LINE_ROW_KEY]]
+        metadata["freee_description_carried"] = True
+        return replace(line, metadata=metadata)
+
+    lines = [carried_line(line) if line.metadata.get(LINE_ROW_KEY) in descriptions else line for line in entry.lines]
+    unique = set(descriptions.values())
+    return replace(entry, lines=lines, description=next(iter(unique)) if len(unique) == 1 else entry.description)
 
 
 def _unobserved_only_reference(entry: JournalEntry) -> bool:
@@ -144,9 +230,12 @@ def _reason(code: str) -> str:
 
 def load_freee_entries(
     path: Path, *, drop_reference_numbers: bool = False, dropped: list[tuple[str, str]] | None = None,
+    carry_to_description: bool = False, carried: list[str] | None = None,
 ) -> list[JournalEntry]:
     """drop_reference_numbers: 利用者が「管理番号を外して変換する」を選んだ（Reo の判断 2026-12-06）。
-    外した仕訳は dropped に (仕訳ID, 管理番号) で足す。管理番号のほかに止まる理由があれば外さない."""
+    外した仕訳は dropped に (仕訳ID, 管理番号) で足す。管理番号のほかに止まる理由があれば外さない.
+    carry_to_description: 利用者が「取引先名・明細の文言を摘要に入れる」を選んだ（Reo の判断 2026-12-08）。
+    入れた仕訳の ID は carried に足す."""
     parsed = FreeeJournalCsvParser().parse_path(path)
     header = parsed.header
     if header is None or not parsed.file_readable or parsed.rejected_journals:
@@ -182,6 +271,21 @@ def load_freee_entries(
         elif inclusive_lines_ready(entry):
             # 税金額の空欄（TAX_AMOUNT_ABSENT）は止めたまま。内税だけなので 内税/外税 の対応は決まる
             blockers.discard("SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED")
+        if _carry_values(entry) and _only_carry_and_reference(entry):
+            blockers.discard("HUMAN:COUNTERPARTY_POLICY")
+            if not ({v.field for v in source_fields(entry)
+                     if information_class(v.field) == NO_JDL_COLUMN} - CARRY_COLUMNS):
+                blockers.discard("HUMAN:NON_RETAINED_INFORMATION")  # 管理番号もあれば下の管理番号の扱いが外す
+            if not carry_to_description:
+                blockers.add(CARRY_BLOCKER)
+            else:
+                carried_entry = carry_descriptions(entry)
+                if carried_entry is None:
+                    blockers.add(CARRY_UNSUPPORTED)
+                else:
+                    entry = carried_entry
+                    if carried is not None:
+                        carried.append(entry.id)
         reference = _reference_value(entry)
         if reference is not None and "HUMAN:NON_RETAINED_INFORMATION" in blockers:
             # 管理番号だけが変換先に列のない情報（値は今回の実出力で観測。tests/evidence/freee_taxincl_source_t1）
