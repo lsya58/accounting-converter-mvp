@@ -336,7 +336,7 @@ def _next_actions(state: AppState, queue, summary) -> tuple[str, ...]:
         lines.append(
             "JDLに保持されない情報: " + _information_text(queue.information_pending)
             + "の扱いが未確認です。引継ぎ不要と判断済みの場合も、会社設定の確認画面の「JDLに保持されない情報の扱い」で"
-            "意味を記入して保存してください（JDLへは出さず、監査記録に原本の値を残します。未確認のまま変換はされません）"
+            "意味を記入して保存してください（JDLへは出さず、変換の控えに原本の値を残します。未確認のまま変換はされません）"
         )
     if awaiting and summary is None:
         lines.append("最終判定: 未実行。まずJDL税設定を確認して保存してください（保存先の選択はその後）")
@@ -418,7 +418,7 @@ def support_diagnostic_text(
         ("その他optional（Human確認待ち設定）", str(queue.description_settings) if queue else NOT_EVALUATED_REVIEW),
         ("その他optional blocker（未解決件数）", str(queue.other_optional_field_occurrences) if queue else NOT_EVALUATED_REVIEW),
         ("JDLに保持されない情報（扱い未確認）", _information_text(queue.information_pending) if queue else NOT_EVALUATED_REVIEW),
-        ("JDLに保持されない情報（扱い確認済み・監査記録のみ）", _information_text(queue.information_confirmed) if queue else NOT_EVALUATED_REVIEW),
+        ("JDLに保持されない情報（扱い確認済み・変換の控えのみ）", _information_text(queue.information_confirmed) if queue else NOT_EVALUATED_REVIEW),
         ("Formal出力条件未一致", str(summary.formal_output_blocker_count) if summary else NOT_EVALUATED_FORMAL),
         ("最終判定（formal）", summary.readiness.value if summary else NOT_EVALUATED_FORMAL),
         ("JDL科目一覧", "設定済み" if state.jdl_master_configured else "未設定"),

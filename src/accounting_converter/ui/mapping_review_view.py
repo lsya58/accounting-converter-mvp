@@ -322,7 +322,7 @@ def _retention_rows(review) -> list[ReviewRow]:
         rows.append(ReviewRow(
             G_RETENTION, field_.field, CONFIRMED if confirmed else UNCONFIRMED,
             candidate=f"意味: {field_.meaning}" if confirmed else "",
-            basis="JDLへは出さず、監査記録に残します" if confirmed else "JDLに入らない情報です。意味を確認すると監査記録に残します",
+            basis="JDLへは出さず、変換の控えに残します" if confirmed else "JDLに入らない情報です。意味を確認すると変換の控えに残します",
             journals=field_.journals or None))
     blockers = getattr(review, "optional_field_blocker_count", 0)
     if blockers and not getattr(review, "source_is_yayoi", False):

@@ -1454,7 +1454,7 @@ class AccountingConverterController:
         state = self.select_company_setting(company_setting_id)
         self.state = replace(
             state,
-            user_message=f"JDLに保持されない情報の扱いを{len(meanings)}項目保存しました（JDLへは出さず、監査記録に残します）。",
+            user_message=f"JDLに保持されない情報の扱いを{len(meanings)}項目保存しました（JDLへは出さず、変換の控えに残します）。",
         )
         return self.state
 

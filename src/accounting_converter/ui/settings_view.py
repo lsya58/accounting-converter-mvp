@@ -383,7 +383,7 @@ def _conditions(f: SettingsFacts) -> SettingSection:
             UNREADABLE if count is None else (CONFIRMED if count else NOT_APPLICABLE),
             note="項目ごとの確認は「対応の確認」の保持方法で行います。", action=ACT_MAPPING,
             action_label="対応の確認へ",
-            impact="確認した項目は、JDLへは出さず監査記録に残します。未確認の項目がある仕訳はBLOCKです。"))
+            impact="確認した項目は、JDLへは出さず変換の控えに残します。未確認の項目がある仕訳はBLOCKです。"))
     elif f.source_kind == JDL:
         rows.append(SettingRow(
             "jdl_migration", "JDL移行内容の確認", "仕訳データを選んで確認します", NOT_APPLICABLE,

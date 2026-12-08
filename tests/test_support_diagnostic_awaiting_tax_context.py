@@ -88,13 +88,13 @@ class InformationPolicyRowsTest(unittest.TestCase):
         text = support_diagnostic_text(state(queue(information_pending=(("付箋1", 2),))), "x")
         rows = lines(text)
         self.assertEqual(rows["JDLに保持されない情報（扱い未確認）"], "付箋1 2仕訳")
-        self.assertIn("監査記録に原本の値を残します", text)
+        self.assertIn("変換の控えに原本の値を残します", text)
         self.assertIn("未確認のまま変換はされません", text)
 
     def test_confirmed_fields_are_reported_as_audit_only(self):
         rows = lines(support_diagnostic_text(
             state(queue(information_confirmed=(("付箋1", 2), ("生成元", 5)))), "x"))
-        self.assertEqual(rows["JDLに保持されない情報（扱い確認済み・監査記録のみ）"], "付箋1 2仕訳、生成元 5仕訳")
+        self.assertEqual(rows["JDLに保持されない情報（扱い確認済み・変換の控えのみ）"], "付箋1 2仕訳、生成元 5仕訳")
         self.assertEqual(rows["JDLに保持されない情報（扱い未確認）"], "なし")
 
 
