@@ -64,8 +64,10 @@ def check(source: str | None, inclusive: bool | None, simplified: bool | None, c
     route = table.mf_route if source == "mf" else table.conversion_route
     verdict, reason = route(_setting(label))
     name = SOURCES[source]
-    if verdict == table.WRITABLE:
+    if verdict in (table.WRITABLE, table.PARTIAL):
         details = [f"始める場所: {START_SCREEN[source]}"]
+        if verdict == table.PARTIAL:
+            details.append(reason + "。止まった仕訳は理由を示して残り、ほかの仕訳は先に取り込めます。")
         if simplified:
             details.append("簡易課税の会社では、売上を主たる事業区分（第一種〜第六種）で書きます。区分は事務所でご判断ください。")
         if credit == "個別対応" and source != "mf":
@@ -73,7 +75,10 @@ def check(source: str | None, inclusive: bool | None, simplified: bool | None, c
         details.append("ここで見るのは会社の設定だけです。仕訳ごとに止まるものがあるかは、ファイルを選ぶと出る"
                        "「まず中身を見る」で分かります（止まった仕訳だけ後回しにして、残りを先に取り込めます）。")
         details.append("初めての顧問先では、取り込んだあと「JDLと見比べる確認表」で件数・貸借の合計を JDL の集計と見比べてください。")
-        return Readiness(True, f"使えます（{name} → JDL、JDL の会社は {label}）", tuple(details))
+        headline = f"使えます（{name} → JDL、JDL の会社は {label}）"
+        if verdict == table.PARTIAL:
+            headline = f"使えます。ただし一部の税区分は止まります（{name} → JDL、JDL の会社は {label}）"
+        return Readiness(True, headline, tuple(details))
     return Readiness(False, f"いまはまだ使えません（{name} → JDL、JDL の会社は {label}）",
                      (reason or "この組み合わせは、まだ書き出しを確かめていません。",
                       "どうすれば使えるか: この組み合わせの顧問先があれば、お問い合わせ窓口にご相談ください。"

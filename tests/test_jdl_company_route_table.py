@@ -47,7 +47,37 @@ class JdlCompanyRouteTableTest(unittest.TestCase):
                 if verdict == table.NOT_WRITABLE:
                     self.assertTrue(reason, (setting.label, route.__name__))
 
+    def test_rows_marked_writable_really_output_every_probe_journal(self) -> None:
+        # 全体レビュー 2026-12-08: 「書ける」と書いた行は、画面と同じ道すじ（科目一覧の読込 → 設定の保存 → prepare →
+        # execute）で、試し仕訳が実際に JDL 取込用CSV になること。税込の会社で売上が止まっていたのに「書ける」だった
+        docs = table.doc_table(table.STATUS_DOC.read_text(encoding="utf-8"))
+        checked = 0
+        for doc_label, labels in table.DOC_ROWS.items():
+            verdict = table.cell_verdict(docs[doc_label][0])
+            for label in labels:
+                setting = next(item for item in table.SETTINGS if item.label == label)
+                if table.mf_company_route(setting)[0] != table.WRITABLE:
+                    self.assertEqual(table.NOT_WRITABLE, verdict, label)
+                    continue
+                results = table.mf_probe(setting)
+                with self.subTest(setting=label, verdict=verdict):
+                    if verdict == table.WRITABLE:
+                        self.assertEqual({}, {name: why for name, why in results.items() if why})
+                    elif verdict == table.PARTIAL:
+                        self.assertTrue(any(not why for why in results.values()))
+                        self.assertTrue(any(why for why in results.values()))
+                    else:
+                        self.assertTrue(all(results.values()))
+                checked += 1
+        self.assertGreaterEqual(checked, 3)  # 税抜・一括比例、税込・個別、税込・簡易
+
+    def test_probe_journals_cover_common_tax_categories(self) -> None:
+        names = {journal[2] for journal in table.PROBE_JOURNALS} | {journal[4] for journal in table.PROBE_JOURNALS}
+        for category in ("課税仕入 10%", "課税売上 10%", "課税仕入 (軽)8%", "課税売上 (軽)8%", "非課税仕入", "非課税売上", "対象外"):
+            self.assertIn(category, names)
+
     def test_cell_verdict_reads_bold_and_notes(self) -> None:
+        self.assertEqual("一部の税区分だけ", table.cell_verdict("**一部の税区分だけ**（軽減8%は止まる）"))
         self.assertEqual("書けない", table.cell_verdict("**書けない**"))
         self.assertEqual("書ける", table.cell_verdict("書ける（482件の実データ往復）"))
         self.assertEqual("", table.cell_verdict("未確認"))
