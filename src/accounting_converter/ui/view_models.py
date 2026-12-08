@@ -126,6 +126,8 @@ class AppState:
     jdl_master_updated_at: str | None = None
     tax_context_save_status: TaxContextSaveStatus | None = None
     review_work_queue: CompanyReviewWorkQueue | None = None
+    # MF→JDL: 開始残高の仕訳かもしれない仕訳を「そのまま取り込む」と、この回だけ選んだか（入力・出力を変えると戻る）
+    opening_balance_acknowledged: bool = False
 
 
 @dataclass(frozen=True)

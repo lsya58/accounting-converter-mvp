@@ -47,17 +47,36 @@ class BulkRow:
         return self.kind in PRE_TICKED_KINDS and not self.warning
 
 
+# Where an account's exact_candidate came from (CompanyMappingUpdateItem.recommendation_kind).
+# Only a name match to exactly one JDL account is pre-ticked; a saved target asks to be
+# confirmed again, so it is listed unticked (全体レビュー 2026-12-08).
+NAME_MATCH_KINDS = frozenset({"NAME", "FORMAL_NAME"})
+SAVED_LABEL = "前回の対応先（再確認）"
+
+
 def account_bulk_row(index: int, item) -> BulkRow | None:
     """Best suggestion for one account review item (None when there is none)."""
     if item.exact_candidate:
+        if getattr(item, "recommendation_kind", "") in NAME_MATCH_KINDS:
+            return BulkRow(index, item.source_value, "", item.exact_candidate, item.exact_candidate,
+                           "EXACT", item.recommended_reason or "名前が同じ", item.affected_journal_count)
         return BulkRow(index, item.source_value, "", item.exact_candidate, item.exact_candidate,
-                       "EXACT", item.recommended_reason or "名前が同じ", item.affected_journal_count)
+                       "SAVED", SAVED_LABEL, item.affected_journal_count)
     candidates = tuple(getattr(item, "candidates", ()))
     if not candidates:
         return None
     best = candidates[0]
     return BulkRow(index, item.source_value, "", best.name, f"{best.code} {best.name}",
                    best.kind, best.label, item.affected_journal_count, best.warning)
+
+
+def duplicate_name_note(items) -> str:
+    """JDL に同じ名前の科目が複数あるため、名前では選べない科目の説明（なければ空文字）."""
+    names = sorted({item.source_value for item in items if getattr(item, "duplicate_name_in_jdl", False)})
+    if not names:
+        return ""
+    return (f"JDL に同じ名前の科目が複数あるため、ここでは選べません（{len(names)}件: {'、'.join(names)}）。"
+            "名前では区別できないので、選べる先から外しています。確認画面で別の科目を選ぶか、JDL で名前を分けてください。")
 
 
 def subaccount_bulk_row(index: int, item, options: Sequence[tuple[str, str]]) -> BulkRow | None:

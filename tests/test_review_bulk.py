@@ -46,6 +46,7 @@ def account(name, *, exact=None, candidates=(), journals=3):
     return CompanyMappingUpdateItem(
         key=f"ACCOUNT|{name}", mapping_type="ACCOUNT", source_value=name, parent_account=None,
         available_targets=("現金", "売上高", "手数料"), exact_candidate=exact, recommended_reason="表示名が一致しています" if exact else None,
+        recommendation_kind="NAME" if exact else "",
         affected_journal_count=journals, candidates=candidates,
     )
 
@@ -201,7 +202,7 @@ class BulkDialogTest(unittest.TestCase):
         dialog = CompanyMappingUpdateDialog(object(), self.review(items))
 
         class Accept:
-            def __init__(self, title, rows, parent):
+            def __init__(self, title, rows, parent, note=""):
                 self.rows = rows
 
             def exec(self):

@@ -50,6 +50,10 @@ from accounting_converter.application.moneyforward_tax_excluded_evidence import 
     context_is_verified as tax_excluded_proportional_context_verified,
     match_evidence_for_occurrence as match_tax_excluded_proportional_evidence,
 )
+from accounting_converter.application.opening_balance_check import (
+    find_opening_balance_candidates,
+    stop_reason as opening_stop_reason,
+)
 from accounting_converter.application.profile_preflight import mapping_rule_set_from_profile
 from accounting_converter.application.validation_pipeline import ValidationPipeline
 from accounting_converter.domain.conversion_profile import (
@@ -349,6 +353,7 @@ class MoneyForwardConversionWorkflow:
         context: JdlTargetContext | None,
         company_setting_validated: bool = False,
         company_setting_error: str | None = None,
+        opening_balance_acknowledged: bool = False,
     ) -> FirstReleasePreparedConversion:
         reasons = self._basic_reasons(
             input_path,
@@ -404,6 +409,13 @@ class MoneyForwardConversionWorkflow:
                 ("Money Forwardの仕訳帳CSVを安全に解析できませんでした。",),
             )
 
+        # 開始残高の仕訳かもしれない仕訳は止める（勝手に除かない）。事務所がその回だけ「そのまま取り込む」と選べば進む
+        opening_candidates = find_opening_balance_candidates(entries)
+        opening_reasons = (
+            [opening_stop_reason(opening_candidates)]
+            if opening_candidates and not opening_balance_acknowledged else []
+        )
+
         trade_partner_policy = MoneyForwardTradePartnerDescriptionPolicy(
             profile, context
         )
@@ -448,6 +460,7 @@ class MoneyForwardConversionWorkflow:
             company_setting_validated=company_setting_validated,
         )
         reasons.extend(route_reasons)
+        reasons.extend(opening_reasons)
         if context.voucher_row_limit is None and any(
             _physical_row_count(entry) > _ROW_LIMIT_ASSUMED_WHEN_UNSET for entry in mapped_entries
         ):
@@ -513,6 +526,8 @@ class MoneyForwardConversionWorkflow:
             formal_output_blocker_details=tuple(
                 dict.fromkeys(item.rule_id for item in formal_output_results)
             ),
+            opening_balance_candidates=opening_candidates,
+            opening_balance_acknowledged=bool(opening_candidates) and opening_balance_acknowledged,
         )
         if reasons:
             return FirstReleasePreparedConversion(summary)
@@ -1000,6 +1015,8 @@ class MoneyForwardConversionWorkflow:
         tax_evidence_mismatch_details=(),
         formal_output_blocker_count=0,
         formal_output_blocker_details=(),
+        opening_balance_candidates=(),
+        opening_balance_acknowledged=False,
     ):
         return FirstReleaseSummary(
             readiness=FirstReleaseReadiness.BLOCKED if reasons else FirstReleaseReadiness.READY,
@@ -1024,6 +1041,8 @@ class MoneyForwardConversionWorkflow:
             tax_evidence_mismatch_details=tax_evidence_mismatch_details,
             formal_output_blocker_count=formal_output_blocker_count,
             formal_output_blocker_details=formal_output_blocker_details,
+            opening_balance_candidates=tuple(opening_balance_candidates),
+            opening_balance_acknowledged=opening_balance_acknowledged,
         )
 
 

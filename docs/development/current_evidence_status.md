@@ -19,6 +19,8 @@
 | FY2027-05 real JDL round-trip | **VERIFIED**（`EVID-MF-JDL-35-5-REAL-482-FY2027-05-FULL-ROUNDTRIP-001`、2026-12-05） | 104/104、160/160、missing 0、extra 0、unexpected 0、silent loss 0、順序不一致 0、借方=貸方=4,053,397 |
 | Full 482 real E2E | **FULL 482 REAL E2E COMPLETE**（FY2026-05 + FY2027-05） | 482 journals / 639 rows |
 
+注（2026-12-08）: FY2026-05・FY2027-05 の実機往復は**仕訳どうしの比較**で、JDL の残高（期首残高を含む）は比べていない。MF の「CSV出力」では開始仕訳に印がない（`tests/evidence/mf_simplified_source_t1`、PR 124 §8）ため、もし482件に開始仕訳が含まれていても、往復は PASS していたはず。482件に開始仕訳が含まれていたかは、実データが Reo の PC にしかないため未確認。今の MF→JDL は、開始残高の仕訳かもしれない仕訳を止める（`application/opening_balance_check.py`、件数・判定の変更なし）。
+
 Evidence取得フェーズは終了しています。新しいprobeは作りません（HUMAN・SYSTEM_EVIDENCE・SYSTEM_IMPLEMENTATIONがすべて0で、FY2026-05は実機full batchでPASS済み）。
 
 ## Remaining critical path（2026-12-05 完了）

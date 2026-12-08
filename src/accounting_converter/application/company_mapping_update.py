@@ -90,6 +90,12 @@ class CompanyMappingUpdateItem:
     # Ranked suggestions with kind and basis (application.assist -> application.mapping_candidates).
     # Display only: selecting one is still an explicit Human confirmation.
     candidates: tuple = ()
+    # Where exact_candidate came from (ACCOUNT): NAME / FORMAL_NAME (the name matched one JDL
+    # account), SAVED (the saved target, to be confirmed again) or CONFIRMED (already confirmed).
+    # Only NAME / FORMAL_NAME may be pre-ticked in the bulk preview (review_bulk).
+    recommendation_kind: str = ""
+    # The JDL account list has two or more accounts with this name; they are not selectable by name.
+    duplicate_name_in_jdl: bool = False
 
     def subaccount_targets_for(self, parent_target: str) -> tuple[str, ...]:
         return next(
@@ -308,13 +314,14 @@ class CompanyMappingUpdateService:
                 ).apply(entries).entries
             )
         accounts = AccountMappingReviewService().build(entries, master, profile)
+        duplicate_names = {item.name for item in master.name_duplicate_printed_accounts}
         tax_usage = _tax_usage_by_account(entries, profile, runtime_context)
         items: list[CompanyMappingUpdateItem] = []
         for item in accounts.items:
             if item.usable and not include_confirmed:
                 continue
             current = profile.account_mappings.get(item.requirement.source_value)
-            recommendation, reason = self._account_recommendation(
+            recommendation, reason, kind = self._account_recommendation(
                 item.requirement.source_value,
                 item.selectable_targets,
                 runtime_context,
@@ -329,6 +336,9 @@ class CompanyMappingUpdateService:
             ):
                 recommendation = current.target_value
                 reason = "保存済みの候補です。再確認してください"
+                kind = "SAVED"
+            if item.usable and current is not None:
+                kind = "CONFIRMED"
             items.append(
                 CompanyMappingUpdateItem(
                     key=f"ACCOUNT|{item.requirement.source_value}",
@@ -342,6 +352,8 @@ class CompanyMappingUpdateService:
                         else recommendation
                     ),
                     recommended_reason=reason,
+                    recommendation_kind=kind or "",
+                    duplicate_name_in_jdl=item.requirement.source_value in duplicate_names,
                     already_confirmed=bool(
                         item.usable
                         and current is not None
@@ -995,15 +1007,15 @@ class CompanyMappingUpdateService:
                 )
             )
             if len(formal_matches) == 1:
-                return formal_matches[0], "正式名称が一致しています"
+                return formal_matches[0], "正式名称が一致しています", "FORMAL_NAME"
         display_matches = tuple(
             target.name
             for target in targets
             if source_value in {target.name, target.abbreviation}
         )
         if len(display_matches) == 1:
-            return display_matches[0], "表示名が一致しています"
-        return None, None
+            return display_matches[0], "表示名が一致しています", "NAME"
+        return None, None, None
 
     @staticmethod
     def _subaccount_recommendation(parent_account: str, source_value: str):

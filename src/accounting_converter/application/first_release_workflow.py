@@ -69,6 +69,9 @@ class FirstReleaseSummary:
     tax_evidence_mismatch_details: tuple[str, ...] = ()
     formal_output_blocker_count: int = 0
     formal_output_blocker_details: tuple[str, ...] = ()
+    # MF→JDL: 開始残高の仕訳かもしれない仕訳（application/opening_balance_check）と、その回の「そのまま取り込む」
+    opening_balance_candidates: tuple = ()
+    opening_balance_acknowledged: bool = False
 
 
 @dataclass(frozen=True)

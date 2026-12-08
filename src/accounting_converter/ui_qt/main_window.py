@@ -112,9 +112,12 @@ from .review_layout import (
 from .theme import COLORS, OWNER_VISUALS, pill_style, status_visual
 from accounting_converter.application.review_bulk import (
     account_bulk_row,
+    duplicate_name_note,
     description_rules,
     subaccount_bulk_row,
 )
+from accounting_converter.application.opening_balance_check import ACKNOWLEDGE_TEXT as OPENING_ACKNOWLEDGE_TEXT
+
 from .widgets import CsvDropZone, WheelSafeComboBox, scrolling_dialog_body, size_to_body
 
 CHOOSE_PLEASE = "選んでください"
@@ -558,6 +561,14 @@ class AccountingConverterMainWindow(QMainWindow):
         self.output_status_label = QLabel()
         self.output_status_label.setWordWrap(True)
         convert_layout.addWidget(self.output_status_label)
+        # MF→JDL: 開始残高の仕訳かもしれない仕訳があるときだけ出す。その回だけ有効で、保存しない（全体レビュー 2026-12-08）
+        self.opening_balance_check = QCheckBox(OPENING_ACKNOWLEDGE_TEXT)
+        self.opening_balance_check.setVisible(False)
+        self.opening_balance_check.setToolTip(
+            "JDL に期首残高をまだ入れておらず、この仕訳で入れる場合などに選びます。"
+            "期首残高を入れてあるなら、この仕訳を除いた CSV を使ってください。")
+        self.opening_balance_check.toggled.connect(self._opening_balance_toggled)
+        convert_layout.addWidget(self.opening_balance_check)
         convert_row = QHBoxLayout()
         self.ready_only_button = ui.make_button(
             "変換できる仕訳だけを出力…",
@@ -1022,6 +1033,12 @@ class AccountingConverterMainWindow(QMainWindow):
             and not state.pending_tax_confirmations
         ):
             self._render(self.controller.prepare_conversion())
+
+    def _opening_balance_toggled(self, checked: bool) -> None:
+        if checked == self.controller.state.opening_balance_acknowledged:
+            return
+        self.controller.set_opening_balance_acknowledged(checked)
+        self._refresh_current_csv_readiness()
 
     def _convert(self) -> None:
         summary = self.controller.state.conversion_summary
@@ -1651,6 +1668,12 @@ class AccountingConverterMainWindow(QMainWindow):
         )
         self._render_overview(state, selected_company, badge)
         self.convert_button.setEnabled(presentation.conversion_enabled)
+        summary = state.conversion_summary
+        show_opening = bool(summary is not None and getattr(summary, "opening_balance_candidates", ()))
+        self.opening_balance_check.setVisible(show_opening)
+        self.opening_balance_check.blockSignals(True)
+        self.opening_balance_check.setChecked(show_opening and state.opening_balance_acknowledged)
+        self.opening_balance_check.blockSignals(False)
         self.copy_guidance_button.setVisible(
             state.selected_file is not None
             and presentation.status.value in {"CONFIRM", "BLOCKED"}
@@ -4420,6 +4443,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 if row is not None and combo.findData(row.target) >= 0:
                     pairs.append((row, combo, check))
             title = "科目の候補をまとめて確認"
+            note = duplicate_name_note(i for i in self.review.items if i.mapping_type == "ACCOUNT")
         else:
             pairs = []
             for item, combo, check, _status in self._subaccount_rows:
@@ -4431,10 +4455,11 @@ class CompanyMappingUpdateDialog(QDialog):
                 if row is not None:
                     pairs.append((row, combo, check))
             title = "補助科目の候補をまとめて確認（親科目を確定した補助だけ）"
+            note = ""
         if not pairs:
-            QMessageBox.information(self, title, "まとめて確認できる候補はありません。")
+            QMessageBox.information(self, title, "\n\n".join(filter(None, ("まとめて確認できる候補はありません。", note))))
             return
-        dialog = BulkCandidateDialog(title, [row for row, _c, _k in pairs], self)
+        dialog = BulkCandidateDialog(title, [row for row, _c, _k in pairs], self, note=note)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         chosen = {row.index for row in dialog.selected()}
