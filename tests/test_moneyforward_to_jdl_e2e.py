@@ -716,9 +716,7 @@ class MoneyForwardToJdlSyntheticE2ETests(unittest.TestCase):
         profile = self._mapped_tax_profile(context)
         cases = (
             ("41", self._row("41", debit="当座預金", credit="普通預金", debit_tax="課税仕入 10%", credit_tax="対象外"), "TAX_PURCHASE_10"),
-            ("42", self._with_columns(self._row("42", debit="当座預金", credit="現金", debit_tax="対象外", credit_tax="課税売上 10%"), credit_sub="補助甲"), "TAX_SALES_10"),
             ("43", self._with_columns(self._row("43", debit="現金", credit="当座預金", debit_tax="課税仕入 (軽)8%", credit_tax="対象外"), debit_sub="補助甲"), "TAX_PURCHASE_REDUCED_8"),
-            ("44", self._with_columns(self._row("44", debit="当座預金", credit="現金", debit_tax="対象外", credit_tax="課税売上 (軽)8%"), credit_sub="補助甲"), "TAX_SALES_REDUCED_8"),
             ("45", self._with_columns(self._row("45", debit="現金", credit="当座預金", debit_tax="非課税仕入", credit_tax="対象外"), debit_sub="補助甲"), "TAX_NON_TAXABLE_PURCHASE"),
         )
         for transaction, row, label in cases:
@@ -737,6 +735,28 @@ class MoneyForwardToJdlSyntheticE2ETests(unittest.TestCase):
                 self.assertEqual(prepared.summary.readiness, FirstReleaseReadiness.READY)
                 self.assertIsNotNone(result)
                 self.assertEqual(result.status, ConversionStatus.SUCCESS)
+
+    def test_tax_included_sales_on_a_subaccount_stop_with_a_reason(self) -> None:
+        # 全体レビュー 2026-12-08: 税込の会社で補助のある科目に売上を入れる形は、0003・0008 の往復（補助なし）の外。
+        # 売上の課区が「売一種」だった元の会社の往復は、今の原則課税の会社には使えない。理由を示して止める
+        from accounting_converter.application.moneyforward_conversion_workflow import INCLUDED_SALES_SUBACCOUNT_REASON
+
+        context = self._mapped_tax_context()
+        profile = self._mapped_tax_profile(context)
+        for tax in ("課税売上 10%", "課税売上 (軽)8%"):
+            row = self._with_columns(
+                self._row("42", debit="当座預金", credit="現金", debit_tax="対象外", credit_tax=tax), credit_sub="補助甲",
+            )
+            with self.subTest(tax=tax), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                output = root / "jdl.csv"
+                prepared = MoneyForwardConversionWorkflow().prepare(
+                    input_path=self._write(root / "sales.csv", [row]), output_path=output,
+                    profile=profile, context=context, company_setting_validated=True,
+                )
+                self.assertEqual(prepared.summary.readiness, FirstReleaseReadiness.BLOCKED)
+                self.assertIn(INCLUDED_SALES_SUBACCOUNT_REASON, prepared.summary.blocking_reasons)
+                self.assertFalse(output.exists())
 
     def test_exact_company_workflow_blocks_unsafe_source_tax_pairs(self) -> None:
         context = self._mapped_tax_context()

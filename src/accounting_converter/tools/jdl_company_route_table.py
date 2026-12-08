@@ -111,13 +111,13 @@ def _mf_context(setting: CompanySetting, accounts=()):
     )
 
 
-def _probe_context(setting: CompanySetting):
+def _probe_context(setting: CompanySetting, subaccounts: tuple = ()):
     """試し仕訳用の、人が確かめた状態の JDL 設定（科目一覧つき）."""
     from accounting_converter.adapters.output.jdl import (
         JdlAccountIdentity, JdlContextConfirmationState, JdlContextProvenance, JdlTargetContextBuilder,
     )
     from accounting_converter.adapters.output.jdl.models import (
-        JdlInputTaxCreditMethod, JdlSimplifiedBusinessCategory, JdlTaxationMethod,
+        JdlInputTaxCreditMethod, JdlSimplifiedBusinessCategory, JdlSubaccountIdentity, JdlTaxationMethod,
     )
     from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
     from accounting_converter.profiles.known_formats import (
@@ -125,12 +125,16 @@ def _probe_context(setting: CompanySetting):
     )
 
     individual = setting.credit_method == "個別対応方式"
+    codes = {name: code for code, name in PROBE_ACCOUNTS.items()}
     built = JdlTargetContextBuilder().build(
         target_format_identity=jdl_ibex_cashbook_official_journal_import_schema_definition().identity,
         product="JDL IBEX 出納帳",
         version="35.5",
         account_master=tuple(JdlAccountIdentity(name, code, name, name) for code, name in PROBE_ACCOUNTS.items()),
-        subaccounts=(),
+        subaccounts=tuple(
+            JdlSubaccountIdentity(parent, name, "0001", "0001", name, True, codes[parent], name)
+            for parent, name in subaccounts
+        ),
         departments=(),
         tax_processing_mode=(
             JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED if setting.inclusive
@@ -156,8 +160,24 @@ def _probe_context(setting: CompanySetting):
     return built.context
 
 
-def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str, str]) -> str:
-    """試し仕訳1件を、画面と同じ道すじで通す。出力できたら空文字、止まったら画面に出る理由."""
+@dataclass(frozen=True)
+class ProbeRun:
+    blocking_reasons: tuple[str, ...]
+    output: bytes | None  # 出力できたときの JDL 取込用CSV（cp932）
+
+
+def run_mf_journals(
+    setting: CompanySetting,
+    journals: tuple[tuple[str, str, str, str, str], ...],
+    *,
+    subaccounts: tuple[tuple[str, str], ...] = (),
+    amount: int = 1100,
+) -> ProbeRun:
+    """架空の MF 仕訳（1ファイル）を、画面と同じ道すじで通す.
+
+    科目一覧の読込（analyze）→ 人が確かめた形で会社設定を保存（save_confirmed_profile。保存できない税区分は
+    確かめられない）→ prepare → execute。subaccounts は (親科目, 補助) で、その親科目の行には補助を付ける。
+    """
     import csv
     import io
     import tempfile
@@ -168,8 +188,8 @@ def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str,
     from accounting_converter.infrastructure.conversion_profile_store import ConversionProfileStore
     from accounting_converter.infrastructure.jdl_target_context_loader import JdlTargetContextLoader
 
-    _label, debit, debit_tax, credit, credit_tax = journal
-    context = _probe_context(setting)
+    context = _probe_context(setting, subaccounts)
+    sub_of = dict(subaccounts)
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         context_path = folder / "JDL設定.json"
@@ -177,11 +197,12 @@ def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str,
         buffer = io.StringIO(newline="")
         writer = csv.writer(buffer, lineterminator="\n", quoting=csv.QUOTE_ALL)
         writer.writerow(MONEYFORWARD_OBSERVED_HEADER)
-        writer.writerow(("1", "2026/11/06", debit, "", "", "", debit_tax, "", "1100",
-                         credit, "", "", "", credit_tax, "", "1100", "試し仕訳（架空）", "", ""))
+        for number, (_label, debit, debit_tax, credit, credit_tax) in enumerate(journals, 1):
+            writer.writerow((str(number), f"2026/11/{number:02d}", debit, sub_of.get(debit, ""), "", "", debit_tax, "",
+                             str(amount), credit, sub_of.get(credit, ""), "", "", credit_tax, "", str(amount),
+                             f"試し仕訳{number}（架空）", "", ""))
         source = folder / "mf.csv"
         source.write_bytes(buffer.getvalue().encode("cp932"))
-        # 画面と同じ: 科目一覧を読み、人が確かめた形で会社設定を保存する（保存できない税区分は確かめられない）
         service = MoneyForwardProfileSetupService(ConversionProfileStore(folder / "会社設定"))
         analysis = service.analyze(source, context_path)
         selections = {item.source_value: item.exact_candidate for item in analysis.account_items}
@@ -192,6 +213,8 @@ def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str,
             explicitly_confirmed=set(selections),
             explicitly_confirmed_tax={item.source_value for item in analysis.tax_items if item.human_confirmable},
         )
+        if subaccounts:
+            profile = _confirm_subaccounts(profile, subaccounts)
         workflow = MoneyForwardConversionWorkflow()
         output = folder / "jdl.csv"
         prepared = workflow.prepare(
@@ -199,9 +222,32 @@ def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str,
             company_setting_validated=True,
         )
         if prepared.summary.blocking_reasons:
-            return prepared.summary.blocking_reasons[0]
+            return ProbeRun(tuple(prepared.summary.blocking_reasons), None)
         workflow.execute(prepared)
-        return "" if output.exists() else "JDL 取込用CSV を保存できませんでした。"
+        if not output.exists():
+            return ProbeRun(("JDL 取込用CSV を保存できませんでした。",), None)
+        return ProbeRun((), output.read_bytes())
+
+
+def _confirm_subaccounts(profile, subaccounts):
+    """画面の「補助科目」で、元の補助を JDL の同じ名前の補助に合わせたのと同じ確認を足す."""
+    from dataclasses import replace
+
+    from accounting_converter.domain.mapping import MappingKey, MappingStatus, MappingType, MappingValue
+
+    mappings = dict(profile.subaccount_context_mappings)
+    for parent, name in subaccounts:
+        mappings[MappingKey(MappingType.SUBACCOUNT, name, parent)] = MappingValue(
+            name, name, MappingStatus.USER_CONFIRMED, parent,
+            {"target_code": "0001", "output_code": "0001", "output_name": name},
+        )
+    return replace(profile, subaccount_context_mappings=mappings)
+
+
+def mf_probe_journal(setting: CompanySetting, journal: tuple[str, str, str, str, str]) -> str:
+    """試し仕訳1件を、画面と同じ道すじで通す。出力できたら空文字、止まったら画面に出る理由."""
+    run = run_mf_journals(setting, (journal,))
+    return run.blocking_reasons[0] if run.blocking_reasons else ""
 
 
 def mf_probe(setting: CompanySetting) -> dict[str, str]:

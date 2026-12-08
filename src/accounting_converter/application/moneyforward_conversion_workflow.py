@@ -11,7 +11,9 @@ from accounting_converter.adapters.input.moneyforward import (
 from accounting_converter.adapters.output.jdl import (
     ExplicitJdlEvidenceRoutePolicy,
     JdlEvidenceProfile,
+    JdlInputTaxCreditMethod,
     JdlTargetContext,
+    JdlTaxationMethod,
     jdl_ibex_35_5_output_profile,
 )
 from accounting_converter.application.conversion import (
@@ -117,6 +119,75 @@ _TAX_ROUTES = {
         "EVID-JDL-MF-TAX-OUT-OF-SCOPE-SUBACCOUNT-ROUNDTRIP-001",
     ),
 }
+
+
+# 税込・補助なしの 1対1（全体レビュー 2026-12-08）。会社の種類ごとに、実機往復（0003 TIM 28件・0008 TIS 34件）で
+# 一致した (側, MF の税区分) だけ。科目に補助があれば使わない（補助つきは _TAX_ROUTES の別の根拠）
+_INCLUDED_STANDARD_INDIVIDUAL_ROUTES = frozenset({
+    (Side.DEBIT, "課税仕入 10%"),
+    (Side.DEBIT, "課税仕入 (軽)8%"),
+    (Side.CREDIT, "課税売上 10%"),
+    (Side.CREDIT, "課税売上 (軽)8%"),
+    (Side.DEBIT, "非課税仕入"),
+    (Side.DEBIT, "対象外"),
+})
+_INCLUDED_SIMPLIFIED_ROUTES = _INCLUDED_STANDARD_INDIVIDUAL_ROUTES | {(Side.CREDIT, "非課税売上")}
+
+# 税込の会社で、補助のある科目に売上を入れる形は確かめていない（0003・0008 の往復は補助なし。補助つきの売上の
+# 往復は売上の課区が「売一種」だった元の会社だけ）。理由を示して止める
+INCLUDED_SALES_SUBACCOUNT_REASON = (
+    "税込経理の JDL の会社で、補助科目のある科目に売上の仕訳を入れる形は、まだ確かめていないため止めています。"
+    "「① 要確認」で補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+
+
+def _included_company_route(context, side, name: str, has_subaccount: bool):
+    """税込・補助なしの 1対1 で、この会社の種類の実機往復が根拠になる形なら (profile, 根拠の ID)。そうでなければ None."""
+    if has_subaccount or context.tax_processing_mode is not JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED:
+        return None
+    from accounting_converter.adapters.output.jdl.preflight import (
+        TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+        TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
+        simplified_included_context,
+    )
+
+    if simplified_included_context(context):
+        if (side, name) in _INCLUDED_SIMPLIFIED_ROUTES:
+            return (JdlEvidenceProfile.TAX_INCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111, TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID)
+        return None
+    if (
+        context.standard_taxation_confirmed
+        and context.effective_taxation_method is JdlTaxationMethod.STANDARD
+        and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.INDIVIDUAL
+        and (side, name) in _INCLUDED_STANDARD_INDIVIDUAL_ROUTES
+    ):
+        return (
+            JdlEvidenceProfile.TAX_INCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111,
+            TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+        )
+    return None
+
+
+def _saved_evidence_id(name: str, context) -> str | None:
+    """この会社の設定で、税区分の確認の画面が保存する根拠の ID（画面と同じ表から引く。二重に持たない）."""
+    from accounting_converter.application.moneyforward_profile_setup import MoneyForwardProfileSetupService
+
+    items = MoneyForwardProfileSetupService._tax_items((name,), context)
+    return items[0].evidence_id if items and items[0].human_confirmable else None
+
+
+_SIMPLIFIED_SALES_SUFFIXES = tuple(f" {kanji}種" for kanji in "一二三四五六")
+
+
+def _route_tax_name(name: str) -> str:
+    """簡易課税の MF の売上の税区分名（`課税売上 10% 五種`）を、出力の形を選ぶときだけ事業区分なしの名前に戻す.
+
+    事業区分は税区分の対応（売N種）で運ぶ。出力の形（どの実機確認の形か）は事業区分で変わらない。
+    税区分の対応の確認（USER_CONFIRMED・根拠のID）は元の名前のまま見る。
+    """
+    if name.startswith("課税売上 ") and name.endswith(_SIMPLIFIED_SALES_SUFFIXES):
+        return name[: -len(" 一種")]
+    return name
 
 
 _NAME_LIMIT = 10
@@ -528,7 +599,7 @@ class MoneyForwardConversionWorkflow:
                     route = None
                     if len(effective) == 1:
                         source, mapped = effective[0]
-                        route = _TAX_ROUTES.get((mapped.side, source.tax_info.category, bool(mapped.sub_account)))
+                        route = _TAX_ROUTES.get((mapped.side, _route_tax_name(source.tax_info.category), bool(mapped.sub_account)))
                     verified_combination = False
                     selected_profile = None
                     if route is not None:
@@ -645,10 +716,14 @@ class MoneyForwardConversionWorkflow:
                     for source_line, mapped_line in source_tax_lines
                     if (
                         mapped_line.side,
-                        source_line.tax_info.category,
+                        _route_tax_name(source_line.tax_info.category),
                         bool(mapped_line.sub_account),
                     )
                     in _TAX_ROUTES
+                    or _included_company_route(
+                        context, mapped_line.side, _route_tax_name(source_line.tax_info.category),
+                        bool(mapped_line.sub_account),
+                    ) is not None
                 ]
             )
             if len(route_candidates) != 1:
@@ -659,14 +734,30 @@ class MoneyForwardConversionWorkflow:
             source_line, mapped_line = route_candidates[0]
             source_tax = source_line.tax_info.category
             mapping = profile.tax_mappings.get(source_tax)
-            route = _TAX_ROUTES.get(
-                (mapped_line.side, source_tax, bool(mapped_line.sub_account))
-            )
+            route_name = _route_tax_name(source_tax)
+            has_subaccount = bool(mapped_line.sub_account)
+            if (
+                context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED
+                and mapped_line.side is Side.CREDIT
+                and route_name.startswith("課税売上")
+                and has_subaccount
+            ):
+                reasons.append(INCLUDED_SALES_SUBACCOUNT_REASON)
+                unsupported.add(entry.id)
+                continue
+            company_route = _included_company_route(context, mapped_line.side, route_name, has_subaccount)
+            if company_route is not None:
+                # 根拠は会社の種類の往復。保存された確認は、この会社の設定で画面が保存する ID か、その往復の ID だけ
+                route = company_route
+                accepted = {company_route[1], _saved_evidence_id(source_tax, context)}
+            else:
+                route = _TAX_ROUTES.get((mapped_line.side, route_name, has_subaccount))
+                accepted = {route[1]} if route is not None else set()
             if (
                 route is None
                 or mapping is None
                 or mapping.status is not MappingStatus.USER_CONFIRMED
-                or mapping.metadata.get("jdl_evidence_id") != route[1]
+                or mapping.metadata.get("jdl_evidence_id") not in accepted - {None}
             ):
                 reasons.append("税区分確認が必要です。「税区分を確認」から設定してください。")
                 continue

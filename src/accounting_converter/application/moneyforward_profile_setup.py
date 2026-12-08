@@ -672,6 +672,15 @@ class MoneyForwardProfileSetupService:
                 for name in ("非課税仕入", "非課税売上", "対象外", MF_PURCHASE_TAX_10, "課税仕入 (軽)8%"):
                     value, display, jdl_scope, _evidence = specs[name]
                     specs[name] = (value, display, jdl_scope, TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID)
+                # 簡易課税の MF の事業者は、売上の税区分名の末尾に仕訳ごとの事業区分を付けて書き出す
+                # （`課税売上 10% 五種`。tests/evidence/mf_simplified_source_t1）。JDL も売一種〜売六種を仕訳ごとに
+                # 10%・軽減8% とも受け付ける（0008 実機）。元の事業区分をそのまま運ぶだけで、事業区分は判断しない
+                for kanji in "一二三四五六":
+                    for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
+                        specs[f"{name} {kanji}種"] = (
+                            label, f"売上 / {label}（売{kanji}種＝元の事業区分のまま）", f"売{kanji}種",
+                            TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
+                        )
             elif included_sales_scope(context) != "売一種":
                 # 原則課税と明示して確かめた会社は売上の課区「売　上」（0003 実機。「売一種」はファイルごと拒否された）
                 for name, label in (("課税売上 10%", "10%"), ("課税売上 (軽)8%", "軽減8%")):
