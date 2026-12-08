@@ -46,12 +46,12 @@ JDL_ROUNDING_NOTE = ("JDL の会社の消費税の端数処理です。今は「
 
 
 PARTIAL_LABEL = "変換できる分だけ保存…"
-STEP1_LABEL = "① 顧問先の科目を、事務所の科目に合わせる"
+STEP1_LABEL = "② 顧問先の科目を、事務所の科目に合わせる"
 CHECK_LABEL = "まず中身を見る（保存しません）"
 
 
 def step2_label(target_label: str) -> str:
-    return f"② {target_label}に取り込むファイルを作る"
+    return f"③ {target_label}に取り込むファイルを作る"
 
 
 # 保存のあとの「次にやること」（1行）。くわしい取込設定は結果の欄に出す
@@ -248,7 +248,7 @@ class JournalConversionDialog(QDialog):
                         "ファイルは作りません")
         self.check_button.clicked.connect(self._check)
         steps.addWidget(self.check_button)
-        # 画面で決める（おすすめ）: ① 表を出す → ② 取り込むファイルを作る。Excel で記入する道は番号なしで別の行に分ける
+        # 画面で決める（おすすめ）: ② 表を出す → ③ 取り込むファイルを作る。Excel で記入する道は番号なしで別の行に分ける
         self.decide_button = ui.make_button(
             STEP1_LABEL, "primary",
             description="元のファイルの科目を表にします。変換先の科目をプルダウンで選び、そのまま変換できます（Excel は不要です）")

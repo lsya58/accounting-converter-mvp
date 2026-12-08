@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QUrl, Qt
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -109,7 +109,7 @@ from .review_layout import (
     stretch_with_floor,
     text_item,
 )
-from .theme import OWNER_VISUALS, pill_style, status_visual
+from .theme import COLORS, OWNER_VISUALS, pill_style, status_visual
 from accounting_converter.application.review_bulk import (
     account_bulk_row,
     description_rules,
@@ -135,6 +135,12 @@ PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
 PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
               "プリンターに「Microsoft Print to PDF」を選んで保存します。")
 SAME_NAME_STATUS = "名前が同じ（確認してください）"
+UNDECIDED_STATUS = "決めてください"     # 対応先がまだない行（案B: 「決めてください」と「名前が同じ」を分けて見せる）
+
+
+def has_same_name_candidate(item) -> bool:
+    """表示だけの区分: 名前が同じ候補が対応先の一覧にあり、最初から選ばれている行（確認のチェックは人が付ける）."""
+    return bool(getattr(item, "exact_candidate", None)) and item.exact_candidate in getattr(item, "available_targets", ())
 
 
 def save_label(confirmed: int) -> str:
@@ -499,7 +505,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.review_status_label.setWordWrap(True)
         mapping_layout.addWidget(self.review_status_label)
         mapping_row = QHBoxLayout()
-        self.settings_action = QPushButton("① 顧問先の科目を、事務所の科目に合わせる")
+        self.settings_action = QPushButton("② 顧問先の科目を、事務所の科目に合わせる")
         self.settings_action.setObjectName("primaryButton")
         self.settings_action.clicked.connect(self._confirm_current_csv)
         mapping_row.addWidget(self.settings_action)
@@ -557,10 +563,10 @@ class AccountingConverterMainWindow(QMainWindow):
             "変換できる仕訳だけを出力…",
             description="弥生のデータで、変換できる仕訳だけを出力します（3つの了承と確認者名の入力が必要です）")
         self.ready_only_button.clicked.connect(self._open_ready_only)
-        self.convert_button = QPushButton("② JDLに取り込むファイルを作る")
+        self.convert_button = QPushButton("③ JDLに取り込むファイルを作る")
         self.convert_button.setObjectName("primaryButton")
         self.convert_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.convert_button.setAccessibleName("② JDLに取り込むファイルを作る（全件）")
+        self.convert_button.setAccessibleName("③ JDLに取り込むファイルを作る（全件）")
         self.convert_button.clicked.connect(self._convert)
         convert_row.addWidget(self.ready_only_button)
         convert_row.addStretch(1)
@@ -767,12 +773,12 @@ class AccountingConverterMainWindow(QMainWindow):
             QMessageBox.information(
                 self, "今月分のファイルを選ぶ",
                 f"今月新しく出た科目などの確認が {pending}件あります。「② 科目を合わせる」で確認してから、"
-                "「② JDLに取り込むファイルを作る」を押してください（先月までに決めた対応はそのまま使います）。")
+                "「③ JDLに取り込むファイルを作る」を押してください（先月までに決めた対応はそのまま使います）。")
         else:
             self.output_message.show_message(
                 "info",
                 f"今月分の準備ができました。保存先は自動で決めました: {output.name}（{output.parent}）。"
-                "変えるときは「保存先を選ぶ…」。内容を確かめて「② JDLに取り込むファイルを作る」を押してください。")
+                "変えるときは「保存先を選ぶ…」。内容を確かめて「③ JDLに取り込むファイルを作る」を押してください。")
 
     def _select_input(self, path: Path) -> None:
         self.output_message.clear_message()
@@ -1694,7 +1700,7 @@ class AccountingConverterMainWindow(QMainWindow):
         if fmt is RecognizedFormat.JDL:
             self.settings_action.setText("① JDL移行内容を確かめる")
         else:
-            self.settings_action.setText("① 顧問先の科目を、事務所の科目に合わせる")
+            self.settings_action.setText("② 顧問先の科目を、事務所の科目に合わせる")
         self.settings_action.setAccessibleName(self.settings_action.text())
         self.settings_action.setEnabled(has_input)
         view = (self.mapping_panel.view if has_input and self._mapping_key is not None
@@ -2827,7 +2833,7 @@ class CompanyMappingUpdateDialog(QDialog):
                 not review.optional_field_blocker_count
                 or (policy_state is not None and policy_state.confirmed)
             )
-        self.setWindowTitle("新しい科目を確認")
+        self.setWindowTitle("② 科目を合わせる（新しい科目を確認）")
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
         # Small enough for 1366x768 at 125% (about 1093x566 usable).
         self.setMinimumSize(760, 480)
@@ -3001,11 +3007,16 @@ class CompanyMappingUpdateDialog(QDialog):
         page_layout.setContentsMargins(0, 6, 0, 0)
         page_layout.setSpacing(6)
         if not items:
-            empty = QLabel("このカテゴリで確認が必要な項目はありません。")
+            empty = QLabel("このカテゴリで確認することはありません ✓")
             empty.setObjectName("muted")
             page_layout.addWidget(empty)
             page_layout.addStretch(1)
             return page
+        same_name_count = 0
+        if kind == "accounts":
+            # 決めることが要る行を上に、名前が同じ行を下に（並べ替えるだけ。選択・確認・保存の扱いは変えない）
+            items = sorted(items, key=has_same_name_candidate)
+            same_name_count = sum(1 for item in items if has_same_name_candidate(item))
         filter_bar = QHBoxLayout()
         filter_bar.setSpacing(8)
         search = QLineEdit()
@@ -3026,7 +3037,9 @@ class CompanyMappingUpdateDialog(QDialog):
         )
         view.setVisible(kind == "subaccounts")
         bulk_button = QPushButton(
-            "候補のある科目をまとめて確認（名前が同じ・似ている）…" if kind == "accounts" else "同じ名前の補助をまとめて確認…"
+            (f"候補のある科目をまとめて確認（名前が同じ {same_name_count}件・似ている）…" if same_name_count
+             else "候補のある科目をまとめて確認（名前が同じ・似ている）…")
+            if kind == "accounts" else "同じ名前の補助をまとめて確認…"
         )
         bulk_button.setObjectName("primaryButton")
         bulk_button.setVisible(kind in {"accounts", "subaccounts"})
@@ -3049,6 +3062,16 @@ class CompanyMappingUpdateDialog(QDialog):
         filter_bar.addWidget(unconfirmed_only)
         filter_bar.addWidget(detail_toggle)
         page_layout.addLayout(filter_bar)
+        if kind == "accounts":
+            undecided = len(items) - same_name_count
+            triage = QLabel(
+                f"決めてください {undecided}件（上に並べています）　／　名前が同じ {same_name_count}件（中身を見て確認してください。"
+                "「まとめて確認」でも、行ごとに中身を見てチェックします）"
+            )
+            triage.setObjectName("triageLine")
+            triage.setWordWrap(True)
+            triage.setAccessibleName(f"決めてください {undecided}件、名前が同じ {same_name_count}件")
+            page_layout.addWidget(triage)
         notes = QLabel(
             "候補は名前の一致・類似から機械的に表示しています（確定ではありません）。"
             "対応先を選んで「確認」列にチェックした行だけが保存されます。"
@@ -3376,7 +3399,7 @@ class CompanyMappingUpdateDialog(QDialog):
     @staticmethod
     def _update_mapping_status(combo, checkbox, status_cell) -> None:
         if combo.currentData() is None:
-            text = "未選択"
+            text = UNDECIDED_STATUS
         elif combo.currentData() == REGISTER_SELECTION:
             text = "JDLに登録が必要（手順書へ）"
         elif combo.currentData() == PARENT_ONLY_SELECTION:
@@ -3390,6 +3413,8 @@ class CompanyMappingUpdateDialog(QDialog):
             text = "要確認"
         status_cell.setText(text)
         status_cell.setToolTip(text)
+        # 決めることが残る行だけ黄（要確認の色）。色は補助で、意味は文字で伝える
+        status_cell.setForeground(QBrush(QColor(COLORS["confirm"])) if text == UNDECIDED_STATUS else QBrush())
         grow_column_to_fit(status_cell)
 
     def _mapping_confirmation_changed(self, combo, checkbox, status_cell) -> None:

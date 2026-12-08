@@ -479,9 +479,9 @@ class JournalConversionDialogTest(unittest.TestCase):
         self.assertIn("変換できる見込み", d.report.toPlainText())
         self.assertIn(jd.STEP1_LABEL, d.message.text())
         self.assertEqual(before, listing(self.dir))
-        self.assertEqual("② freeeに取り込むファイルを作る", d.convert_choices_button.text())
+        self.assertEqual("③ freeeに取り込むファイルを作る", d.convert_choices_button.text())
         self.select(d.target_combo, "jdl")
-        self.assertEqual("② JDLに取り込むファイルを作る", d.convert_choices_button.text())
+        self.assertEqual("③ JDLに取り込むファイルを作る", d.convert_choices_button.text())
         self.select(d.target_combo, "freee")
         self.click(d.check_button)
         self.assertEqual("info", d.message.level, d.message.text())
@@ -600,9 +600,9 @@ class JournalConversionDialogTest(unittest.TestCase):
         d = self.dialog
         texts = [b.text() for b in (d.check_button, d.decide_button, d.convert_choices_button, d.partial_button,
                                     d.sheet_button, d.convert_button)]
-        self.assertEqual(1, sum(t.startswith("①") for t in texts))
         self.assertEqual(1, sum(t.startswith("②") for t in texts))
-        self.assertFalse(any(t.startswith("③") for t in texts))
+        self.assertEqual(1, sum(t.startswith("③") for t in texts))
+        self.assertFalse(any(t.startswith(("①", "④")) for t in texts))
         for button in (d.decide_button, d.convert_choices_button, d.sheet_button, d.convert_button):
             self.assertGreaterEqual(button.width(), button.sizeHint().width(), button.text())  # 文字が切れない
         self.select(d.target_combo, "jdl")

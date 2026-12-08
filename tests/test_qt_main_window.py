@@ -236,7 +236,7 @@ class MainWindowTest(unittest.TestCase):
             self.assertIn("手で入力せずに済んだ仕訳: 3件", window.work_saved_label.text())
             window._render(replace(window.controller.state, result_presentation=replace(result, work_saved="")))
             self.assertFalse(window.work_saved_label.isVisible())
-            self.assertEqual(window.convert_button.text(), "② JDLに取り込むファイルを作る")
+            self.assertEqual(window.convert_button.text(), "③ JDLに取り込むファイルを作る")
 
     def test_monthly_import_picks_the_file_sets_a_new_output_and_opens_the_next_page(self):
         """毎月の取込: 顧問先を選んだまま、今月のファイルを選ぶだけ。保存先は上書きしない名前で自動で決める."""

@@ -204,7 +204,8 @@ class ReviewLayoutTest(unittest.TestCase):
         self.app.processEvents()
         self.assertFalse(page.findChild(QStackedWidget).isVisible())
         combo, check = dialog.account_controls["入力科目001"]
-        self.assertIs(table.cellWidget(1, 0).findChild(QCheckBox), check)
+        # rows are ordered 決めてください first (plan B); the check box of the row is still in the table
+        self.assertTrue(any(table.cellWidget(row, 0).findChild(QCheckBox) is check for row in range(table.rowCount())))
         self.assertTrue(check.isVisible())
         check.setChecked(True)
         self.assertIn("確認済み（保存待ち）1件", dialog.progress_label.text())
@@ -324,3 +325,24 @@ class BulkDialogLayoutTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class DecideFirstTest(unittest.TestCase):
+    """案B: 決めることが残る科目を上に、名前が同じ科目を下に。並べ替えと表示だけで、チェックは付けない."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_undecided_rows_come_first_and_nothing_is_pre_checked(self):
+        accounts = (_account("会議費", exact="会議費"), _account("社長車両費"), _account("現金", exact="現金"))
+        review = CompanyMappingUpdateReview(company_setting_id="company-test", source_path=None, context_path=None,
+                                           items=accounts, logical_journal_count=9)
+        dialog = CompanyMappingUpdateDialog(object(), review)
+        self.addCleanup(dispose_widget, dialog)
+        table = dialog.tabs.widget(dialog.category_tabs["accounts"]).findChild(QTableWidget)
+        self.assertEqual(table.item(0, 2).text(), "社長車両費")
+        self.assertEqual(table.item(0, 5).text(), "決めてください")
+        self.assertEqual(table.item(1, 5).text(), "名前が同じ（確認してください）")
+        self.assertFalse(any(check.isChecked() for _combo, check in dialog.account_controls.values()))
