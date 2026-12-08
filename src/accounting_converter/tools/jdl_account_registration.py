@@ -244,6 +244,18 @@ def _ask_line(prompt: str) -> str:
     return input(prompt)
 
 
+def _pdf_company_name(pdf: Path) -> str | None:
+    """科目一覧 PDF の1ページ目に印字された会社名（読めなければ None）。記録には残さない。"""
+    from accounting_converter.application.jdl_autoinput_guard import company_name_from_pdf_first_page
+    from accounting_converter.infrastructure.jdl_account_pdf_draft import PypdfTextExtractor
+
+    try:
+        pages = PypdfTextExtractor().extract_pages(pdf)
+    except Exception:  # noqa: BLE001 - 読めなければ止める側
+        return None
+    return company_name_from_pdf_first_page(pages[0]) if pages else None
+
+
 def _g5_preflight(args, plan) -> bool:
     """打ち始める前の守り（G5）。だめなら理由を出して False。JDL には何も打っていない。"""
     from accounting_converter.application.jdl_autoinput_guard import (
@@ -253,6 +265,15 @@ def _g5_preflight(args, plan) -> bool:
         typed_code_problem,
     )
 
+    from accounting_converter.application.jdl_account_autoinput import EVIDENCE_COMPANY_CODES
+    from accounting_converter.application.jdl_autoinput_guard import pdf_company_name_problem
+
+    # 追加前 PDF の会社名も照合する（別の会社の PDF の取り違えを止める）。顧問先の会社では必須
+    if args.company_name or args.company not in EVIDENCE_COMPANY_CODES:
+        problem = pdf_company_name_problem(_pdf_company_name(args.before), args.company_name)
+        if problem:
+            print(f"{problem}（JDL は操作していません）", file=sys.stderr)
+            return False
     problem = item_limit_problem(args.company, plan.accounts + plan.subaccounts, CompanyHistory(default_history_path()))
     if problem:
         print(f"{problem}（JDL は操作していません）", file=sys.stderr)

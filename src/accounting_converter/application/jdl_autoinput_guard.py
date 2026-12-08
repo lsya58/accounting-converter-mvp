@@ -56,10 +56,24 @@ def company_name_problem(title: str, expected_name: str) -> str | None:
     return None
 
 
+def company_name_from_pdf_first_page(text: str) -> str | None:
+    """科目一覧 PDF の1ページ目から会社名を取り出す。形が違えば None（止める側）。
+
+    2026-12-08 実機（0002）: 1行目「科 目 一 覧」（右に頁）、2行目に会社名だけ、3行目に決算日。会社コードは印字されない。"""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    for index, line in enumerate(lines[:-1]):
+        if re.sub(r"\s+", "", line).startswith("科目一覧"):
+            name = lines[index + 1]
+            if "決算" in name:
+                return None  # 会社名の行がない
+            return name or None
+    return None
+
+
 def pdf_company_name_problem(pdf_company_name: str | None, expected_name: str) -> str | None:
     """追加前 PDF に印字された会社名が、予定の会社名と一致するか（別の会社の PDF の取り違えを止める）。"""
     if pdf_company_name is None:
-        return "追加前の PDF から会社名が読めません（この照合はまだ作っていません）。顧問先の会社では動かしません。"
+        return "追加前の PDF から会社名が読めません（1ページ目の「科目一覧」の次の行）。何もしないで止めます。"
     if normalize_company_name(pdf_company_name) != normalize_company_name(expected_name):
         return "追加前の PDF の会社名が、指定した会社名と違います（別の会社の PDF ではありませんか）。何もしないで止めます。"
     return None
