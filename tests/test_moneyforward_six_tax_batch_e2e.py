@@ -203,6 +203,49 @@ class MoneyForwardSixTaxBatchE2ETests(unittest.TestCase):
         self.assertIn("主たる事業区分", items[0].target_display if hasattr(items[0], "target_display") else str(items[0]))
         self.assertIs(context.effective_taxation_method, JdlTaxationMethod.SIMPLIFIED)
 
+    def test_simplified_company_carries_mf_business_category_per_journal(self) -> None:
+        # 簡易課税の MF は売上の税区分名に事業区分を付けて書き出す（mf_simplified_source_t1）。
+        # 0008（簡易・税込）は売一種〜売六種を 10%・軽減8% とも仕訳ごとに受け付ける。元の事業区分のまま運ぶ
+        from accounting_converter.adapters.output.jdl import TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID
+        from accounting_converter.adapters.output.jdl.models import JdlSimplifiedBusinessCategory
+        from accounting_converter.application.moneyforward_profile_setup import MoneyForwardProfileSetupService
+
+        context = self._context(simplified=JdlSimplifiedBusinessCategory.FIFTH)
+        source = FIXTURE.read_bytes()
+        renamed = (
+            source.replace("課税売上 10%".encode("cp932"), "課税売上 10% 二種".encode("cp932"))
+            .replace("課税売上 (軽)8%".encode("cp932"), "課税売上 (軽)8% 四種".encode("cp932"))
+        )
+        self.assertNotEqual(source, renamed)
+        names = ("課税売上 10% 二種", "課税売上 (軽)8% 四種", "課税売上 10% 六種", "課税売上-返還等 10% 五種")
+        items = MoneyForwardProfileSetupService._tax_items(names, context)
+        self.assertEqual(
+            [(item.target_scope, item.target_value) for item in items[:3]],
+            [("売二種", "10%"), ("売四種", "軽減8%"), ("売六種", "10%")],
+        )
+        # 返還・貸倒などは今までどおり人の確認（対応の候補を出さない）
+        self.assertFalse(items[3].human_confirmable)
+        profile = self._profile()
+        tax = dict(profile.tax_mappings)
+        for name, label, scope in (("課税売上 10% 二種", "10%", "売二種"), ("課税売上 (軽)8% 四種", "軽減8%", "売四種")):
+            tax[name] = self._mapping(name, label, scope, TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID)
+        with tempfile.TemporaryDirectory() as directory:
+            source_path = Path(directory) / "mf_simplified.csv"
+            source_path.write_bytes(renamed)
+            output = Path(directory) / "simplified.csv"
+            result = self._convert(source_path, output, replace(profile, tax_mappings=tax), context)
+            rows = self._rows(output) if output.exists() else []
+        self.assertEqual(result.status, ConversionStatus.SUCCESS, result.validation_results)
+        # 主たる事業区分（五種）ではなく、元の仕訳の事業区分になる
+        self.assertEqual([row[18] for row in rows[1:] if row[18].startswith("売")], ["売二種", "売四種"])
+        # 移行の画面の出力の形の選び方は、事業区分つきの名前でも事業区分なしと同じになる
+        from accounting_converter.application.moneyforward_conversion_workflow import _route_tax_name
+
+        self.assertEqual(_route_tax_name("課税売上 10% 五種"), "課税売上 10%")
+        self.assertEqual(_route_tax_name("課税売上 (軽)8% 二種"), "課税売上 (軽)8%")
+        self.assertEqual(_route_tax_name("課税売上-返還等 10% 五種"), "課税売上-返還等 10% 五種")
+        self.assertEqual(_route_tax_name("課税仕入 10%"), "課税仕入 10%")
+
     def test_one_wrong_parent_subaccount_blocks_whole_batch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "blocked.csv"
