@@ -46,10 +46,10 @@ class YayoiInformationPolicyDialog(QDialog):
         layout.addWidget(title)
         explanation = QLabel(
             "次の項目は、JDLの取込CSVに入れる欄がありません。確認すると、この情報は"
-            "<b>JDLには出力されず</b>、正式CSVと同じ場所に作られる<b>監査記録ファイル"
+            "<b>JDLには出力されず</b>、正式CSVと同じ場所に作られる<b>変換の控えファイル"
             "（出力ファイル名.audit.json）にすべての元の値を残します</b>。"
             "JDLの帳簿の上ではこの情報を見られなくなります。"
-            "監査記録に残すことと、JDLに保持することは別です。"
+            "変換の控えに残すことと、JDLに保持することは別です。"
         )
         explanation.setTextFormat(Qt.TextFormat.RichText)
         explanation.setObjectName("warningCard")
@@ -83,14 +83,14 @@ class YayoiInformationPolicyDialog(QDialog):
             self.table.setItem(row, 3, text_item(field_help(item.field)))
             if item.confirmed:
                 self.table.setItem(row, 4, text_item(item.meaning))
-                self.table.setItem(row, 5, text_item("確認済み（監査記録に残す）"))
+                self.table.setItem(row, 5, text_item("確認済み（変換の控えに残す）"))
                 self.rows.append((item, None, None))
                 continue
             meaning = QLineEdit()
             meaning.setPlaceholderText("例: 担当者の確認済みの印")
             check = QCheckBox()
             check.setEnabled(False)
-            check.setToolTip("この項目をJDLへは出さず、監査記録に残すことを確認しました")
+            check.setToolTip("この項目をJDLへは出さず、変換の控えに残すことを確認しました")
             meaning.textChanged.connect(
                 lambda text, box=check: (box.setChecked(False), box.setEnabled(bool(text.strip())))
             )
@@ -101,7 +101,7 @@ class YayoiInformationPolicyDialog(QDialog):
             self.rows.append((item, meaning, check))
         layout.addWidget(self.table, 1)
         self.acknowledge = QCheckBox(
-            "チェックした項目はJDLに保持されず、監査記録ファイルにのみ残ることを理解しました"
+            "チェックした項目はJDLに保持されず、変換の控えファイルにのみ残ることを理解しました"
         )
         self.acknowledge.toggled.connect(self._update)
         layout.addWidget(self.acknowledge)

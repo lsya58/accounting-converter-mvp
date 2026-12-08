@@ -45,6 +45,10 @@ def main() -> int:
     window = AccountingConverterMainWindow()
     window.show()
     fit_window_to_screen(window)  # 150% 表示などで窓の下がタスクバーに隠れないように
+    from accounting_converter.ui_qt.terms_consent import ensure_consent
+
+    if not ensure_consent(window):  # 初回だけ利用条件に同意してもらう。同意しないときは終了する
+        return 0
     window.maybe_show_first_run_guide()  # 初回だけ。架空のサンプルへ誘導
     return app.exec()
 

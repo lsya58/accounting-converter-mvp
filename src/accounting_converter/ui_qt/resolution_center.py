@@ -173,7 +173,7 @@ def tax_review_detail_html(report, item) -> str:
     return ("".join(blocks)
             + f"<p><b>JDLでの扱い</b>: {escape(facts.JDL_COUNTERPART_NONCREDIT)}<br>"
             f"<b>JDLに残らない情報</b>: {escape(facts.NOT_KEPT_IN_JDL_NONCREDIT)}<br>"
-            "監査記録（外部ファイル）に残ることは、JDL内に残ることとは別です。</p>"
+            "変換の控え（外部ファイル）に残ることは、JDL内に残ることとは別です。</p>"
             f"<p><b>税理士に確認いただきたい点</b></p><ul>{points}</ul>")
 
 
