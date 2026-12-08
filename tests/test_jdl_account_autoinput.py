@@ -825,6 +825,10 @@ class AutoInputCliTest(unittest.TestCase):
         )
         ask_patch.start()
         self.addCleanup(ask_patch.stop)
+        self.pdf_company = "エビデンス用テスト01"
+        pdf_patch = mock.patch.object(cli, "_pdf_company_name", lambda _p: self.pdf_company)
+        pdf_patch.start()
+        self.addCleanup(pdf_patch.stop)
 
         test = self
 
@@ -906,6 +910,32 @@ class AutoInputCliTest(unittest.TestCase):
         self.assertEqual(0, self.run_window_flow())
         self.assertEqual(1, len(self.calls))
 
+    def test_pdf_company_name_is_read_and_checked(self) -> None:
+        """2026-12-08 実機の見出しの形: 1行目「科 目 一 覧」、2行目に会社名、3行目に決算日。"""
+        from accounting_converter.application import jdl_autoinput_guard as guard
+
+        page = "科 目 一 覧                1頁\nエビ デンス用テスト01\n令和 9年 3月31日決算\nコード 科目名\n"
+        self.assertEqual("エビ デンス用テスト01", guard.company_name_from_pdf_first_page(page))
+        self.assertIsNone(guard.company_name_from_pdf_first_page("科 目 一 覧\n令和 9年 3月31日決算\n"))
+        self.assertIsNone(guard.company_name_from_pdf_first_page("別の帳票\n会社\n"))
+        self.assertIsNone(guard.pdf_company_name_problem("エビ デンス用テスト０１", "エビデンス用テスト01"))
+        self.assertIsNotNone(guard.pdf_company_name_problem("エビデンス用テスト02", "エビデンス用テスト01"))
+        self.assertIsNotNone(guard.pdf_company_name_problem(None, "エビデンス用テスト01"))
+        # CLI: --company-name を付けたら、PDF の会社名が違えば JDL に触る前に止まる
+        import contextlib
+        import io
+
+        args = [*self.window_args(), "--company-name", "エビデンス用テスト01"]
+        self.pdf_company = "別の会社"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(1, self.cli.main(args))
+        self.assertIn("PDF の会社名", err.getvalue())
+        self.pdf_company = None
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(1, self.cli.main(args))
+        self.assertEqual([], self.calls)
+
     def test_company_name_is_checked_against_title(self) -> None:
         title = "JDL IBEX出納帳 ［0002］エビデンス用テスト01 （令和 9年 3月31日決算）"
         self.assertIsNone(auto.check_company(title, "0002", evidence_only=True, expected_name="エビデンス用テスト０１"))
@@ -962,9 +992,12 @@ class AutoInputCliTest(unittest.TestCase):
         import io
 
         self.answers = {"会社コード": "0514", "退避": "y"}
+        self.pdf_company = "架空の会社"
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = self.cli.main(["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0514", "--run", "--step"])
+            code = self.cli.main(
+                ["autoinput", str(self.plan), "--before", str(self.pdf), "--company", "0514", "--company-name", "架空の会社", "--run", "--step"]
+            )
         self.assertEqual(1, code)
         self.assertEqual([], self.calls)
         self.assertIn("手順書", err.getvalue())
