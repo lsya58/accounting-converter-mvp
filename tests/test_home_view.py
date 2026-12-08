@@ -487,3 +487,14 @@ class WorkStepsTest(unittest.TestCase):
     def test_unknown_format_is_not_loaded(self):
         home = hv.build_home(state(RecognizedFormat.UNKNOWN))
         self.assertEqual(self.statuses(home), ["now", "todo", "todo"])
+
+    def test_journals_waiting_for_the_accountant_keep_step_2_open(self):
+        home = hv.build_home(state(), tax_context_text="JDL税設定: 確認済み", yayoi=overview())
+        self.assertEqual(self.statuses(home)[1], "now")
+        self.assertEqual(home.steps[1].hint, "税理士の判断があと20仕訳")
+        self.assertNotIn("段階です", home.headline)
+
+    def test_an_undiagnosed_source_never_gets_a_tick_on_step_2(self):
+        home = hv.build_home(state(), tax_context_text="JDL税設定: 確認済み")       # Yayoi, diagnosis not back yet
+        self.assertEqual(self.statuses(home)[1], "now")
+        self.assertIn("点検の前", home.steps[1].hint)

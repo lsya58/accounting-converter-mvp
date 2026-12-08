@@ -244,15 +244,17 @@ def build_home(state: AppState, *, tax_context_text: str | None = None,
     """build_home_details plus the three work steps and the one-line headline of 今日の作業."""
     presentation = build_home_details(state, tax_context_text=tax_context_text, yayoi=yayoi, yayoi_busy=yayoi_busy,
                                       yayoi_error=yayoi_error)
-    steps = work_steps(state, tax_context_text=tax_context_text)
+    steps = work_steps(state, tax_context_text=tax_context_text, review_journals=presentation.review_journals)
     return replace(presentation, steps=steps, headline=headline(steps, presentation))
 
 
-def work_steps(state: AppState, *, tax_context_text: str | None = None) -> tuple[WorkStep, ...]:
+def work_steps(state: AppState, *, tax_context_text: str | None = None,
+               review_journals: int | None = 0) -> tuple[WorkStep, ...]:
     """Where the work is, from the existing state only (no judgment of its own: the counts are the pre-run check's).
 
-    ① done = a company and a recognised file; ② done = no setting waits for a confirmation and the JDL tax setting is
-    not asked for; ③ done = the conversion result is successful. The first step that is not done is "now"."""
+    ① done = a company and a recognised file; ② done = no setting waits for a confirmation, the JDL tax setting is
+    not asked for and no journal waits for the tax accountant (review_journals == 0; None = not diagnosed yet, so
+    never ✓: the tool does not move on silently); ③ done = the conversion result is successful. The first step that is not done is "now"."""
     company = selected_company(state)
     recognition = state.file_recognition
     fmt = source_format(state)
@@ -266,13 +268,17 @@ def work_steps(state: AppState, *, tax_context_text: str | None = None) -> tuple
         hint1 = "顧問先を選ぶ（まだ保存しません）"
     else:
         hint1 = "仕訳のファイルを選ぶ（まだ保存しません）"
-    matched = loaded and not pending and not tax_open
+    matched = loaded and not pending and not tax_open and review_journals == 0
     if not loaded:
         hint2 = "ファイルを入れたあとに数えます"
     elif pending:
         hint2 = f"あと{_n(pending)}件"
     elif tax_open:
         hint2 = "JDLの税の設定を確かめてください"
+    elif review_journals is None:
+        hint2 = "点検の前です（件数はまだ分かりません）"
+    elif review_journals:
+        hint2 = f"税理士の判断があと{_n(review_journals)}仕訳"
     else:
         hint2 = "確認することはありません"
     result = state.result_presentation
@@ -289,11 +295,16 @@ def headline(steps: tuple[WorkStep, ...], presentation: HomePresentation) -> str
     """One sentence: which step the work is at. It never says that a file can be made (the pre-run check says that)."""
     now = next((step for step in steps if step.status == "now"), None)
     if now is None:
-        return "取込ファイルができました。JDLで読み込んでください"
+        return "取込ファイルができました。取込前チェック表で件数を確かめてから、JDLで読み込んでください"
     if now.number == 1:
         return "顧問先と、今月の仕訳のファイルを選んでください"
     if now.number == 2:
         pending = presentation.review_settings
+        if not pending and presentation.review_journals:
+            return f"税理士の判断があと{_n(presentation.review_journals)}仕訳あります"
+        if not pending and presentation.review_journals is None and "税設定" not in "".join(
+                a.button for a in presentation.next_actions[:1]):
+            return "点検の結果を待っています（まだ先へは進みません）"
         tax_first = bool(presentation.next_actions) and "税設定" in presentation.next_actions[0].button
         if pending and tax_first:
             return f"JDLの税の設定を確かめてから、科目などをあと{_n(pending)}件決めてください"
