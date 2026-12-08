@@ -171,9 +171,12 @@ class Simplified0004PackTest(unittest.TestCase):
         # 11,111 の 10% は 1010.09（MF の値 1,010 と同じ）、3,334 の 8% は 246.96（切捨て 246・四捨五入 247）
         self.assertEqual(Decimal("1010"), (Decimal(11111) * 10 / 110).quantize(Decimal("1"), rounding=ROUND_DOWN))
 
-    def test_current_route_still_stops_this_company(self) -> None:
-        # 往復が一致して製品化の PR で開けるまでは、MF→JDL は税抜・簡易の会社に書かない
-        self.assertEqual(table.NOT_WRITABLE, table.mf_company_route(SIMPLIFIED_SETTING)[0])
+    def test_route_now_writes_exactly_the_round_tripped_pack(self) -> None:
+        # 往復 PASS（EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001）のあと、今の経路（画面と同じ道すじ）が
+        # 税抜・簡易の会社に、実機で一致したパックと1バイトも違わない取込ファイルを書く
+        run = table.run_mf_journals(SIMPLIFIED_SETTING, (), accounts=ACCOUNTS, mf_rows=ROWS)
+        self.assertEqual((), run.blocking_reasons)
+        self.assertEqual(IMPORT.read_bytes(), run.output)
 
 
 if __name__ == "__main__":
