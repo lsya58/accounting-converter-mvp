@@ -218,3 +218,84 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
     if failed:
         return unidentified(*failed)
     return TaxLineClassification(TaxLineStatus.IDENTIFIED, tax_line=index, base_lines=tuple(base))
+
+
+# --------------------------------------------------------------------------- one tax row per 税区分 (E5C-02, E6 T)
+def _tax_row_problems(entry: JournalEntry, index: int) -> list[str]:
+    """The single-tax-row conditions 2–4 for the line at `index` (a one-sided row of its own)."""
+    tax = entry.lines[index]
+    failed: list[str] = []
+    info = tax.tax_info
+    hint = tax_hint(info.category if info is not None else None)
+    expected_kind = "PURCHASE_TAXABLE" if tax.side is Side.DEBIT else "SALES_TAXABLE"
+    if info is None or hint.kind != expected_kind:
+        failed.append("TAX_ROW_CATEGORY_NOT_TAXED_FOR_ITS_SIDE")
+    else:
+        meta = info.metadata
+        if info.tax_amount is not None or not meta.get("tax_amount_blank"):
+            failed.append("TAX_ROW_TAX_AMOUNT_NOT_BLANK")
+        if not meta.get("freee_tax_rate_raw") or not meta.get("freee_tax_inclusion_raw"):
+            failed.append("TAX_ROW_RATE_OR_INCLUSION_MISSING")
+    if tax.metadata.get(LINE_SIDE_DESCRIPTION_KEY, "") != "":
+        failed.append("TAX_ROW_DESCRIPTION_NOT_BLANK")
+    if (tax.side.value, tax.account, tax.metadata.get(LINE_ACCOUNT_CODE_KEY, "")) not in OBSERVED_TAX_LINE_ACCOUNTS:
+        failed.append("TAX_ROW_ACCOUNT_UNOBSERVED")
+    return failed
+
+
+def pair_tax_rows_per_category(entry: JournalEntry) -> tuple[tuple[int, int], ...] | None:
+    """税抜経理で、消費税の行が税区分ごとに1行ずつ（2行以上）ある仕訳の (本体, 消費税の行) の組。合わなければ None.
+
+    E5C-02 / E6 T (9801・9802・9806): freee は 税区分 (税区分・税率・軽減) ごとに消費税の行を1行付け、仕訳の最後の行に
+    並べる（新CSV では本体と逆の順）。組にするのは、次の全部を満たすときだけ:
+    - 最後の2行以上がすべて、片側だけの消費税の行（反対側は空、観測した消費税の科目、税金額・備考は空）
+    - それ以外の行に消費税の科目がなく、税金額はすべて空
+    - 消費税の行ごとに、同じ側・同じ (税区分, 税率, 軽減)・観測した 内税/外税 の組の本体がちょうど1行
+      （本体が2行以上 = まとめた消費税の行 → 按分しないので None）
+    - 課税の本体はどれも、ちょうど1つの消費税の行の相手。ほかの行は 対象外
+    - 0 < 消費税の行の金額 < 本体の金額
+    順番は問わない（税区分で組にする）。控除・マイナスの行がある形（E5C-07b、消費税の行が最後でない）は None。
+    """
+    if entry.metadata.get(TAX_ACCOUNTING_METHOD_KEY) != TAX_EXCLUSIVE:
+        return None
+    rows = tuple(entry.metadata.get(ROW_ORDER_KEY, ()) or ())
+    blanks = {(row, side, rep) for row, side, rep in entry.metadata.get(BLANK_SIDES_KEY, ()) or ()}
+    tax_indexes: list[int] = []
+    for row in reversed(rows):
+        indexes = [i for i, line in enumerate(entry.lines) if line.metadata.get(LINE_ROW_KEY) == row]
+        if len(indexes) != 1 or not _tax_account_line(entry.lines[indexes[0]]):
+            break
+        line = entry.lines[indexes[0]]
+        other = Side.CREDIT if line.side is Side.DEBIT else Side.DEBIT
+        if (row, other.value, BLANK_SIDE_NEW_ALL_EMPTY) not in blanks or _tax_row_problems(entry, indexes[0]):
+            return None
+        tax_indexes.append(indexes[0])
+    if len(tax_indexes) < 2 or len(tax_indexes) >= len(rows):
+        return None
+    keys = [(entry.lines[i].side, _tax_key(entry.lines[i])) for i in tax_indexes]
+    if len(set(keys)) != len(keys):
+        return None
+    pairs: list[tuple[int, int]] = []
+    matched: set[int] = set()
+    for t in tax_indexes:
+        tax = entry.lines[t]
+        bases = [i for i, line in enumerate(entry.lines)
+                 if i not in tax_indexes and line.side is tax.side and _taxed(line)
+                 and _tax_key(line) == _tax_key(tax)]
+        if len(bases) != 1 or not _inclusion_matches(entry.lines[bases[0]], tax):
+            return None
+        if not (Decimal(0) < tax.amount < entry.lines[bases[0]].amount):
+            return None
+        pairs.append((bases[0], t))
+        matched.add(bases[0])
+    for i, line in enumerate(entry.lines):
+        if i in tax_indexes:
+            continue
+        if _tax_account_line(line):
+            return None
+        if line.tax_info is not None and (line.tax_info.tax_amount is not None
+                                          or not line.tax_info.metadata.get("tax_amount_blank")):
+            return None
+        if i not in matched and (line.tax_info is None or line.tax_info.category != "対象外"):
+            return None
+    return tuple(pairs)

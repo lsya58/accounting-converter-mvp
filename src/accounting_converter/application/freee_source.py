@@ -13,7 +13,7 @@ JDL・弥生などの「税込金額＋消費税額」の形と同じになり�
 - 形式の実機往復が未確認・変換方向が未公開（この経路は検証用）
 - 経理方式の対応（利用者が変換先の会社の設定を確かめて選ぶ）
 - 消費税の行の表し方（上の判断）、本体の税額が空欄・内税外税の対応（本体に戻すことで決まる。内税だけ）
-それ以外（合算された消費税の行、税区分ごとの消費税の行、外税、未観測の値・形、取引先・品目など
+それ以外（合算された消費税の行、本体と1対1にならない消費税の行、未観測の値・形、取引先・品目など
 変換先に列のない情報、マイナス・0円、決算整理…）が1件でもあれば、何も変換しない。
 """
 from __future__ import annotations
@@ -23,6 +23,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from accounting_converter.adapters.input.freee.journal_csv import (
+    OBSERVED_ROW_LAYOUTS,
+    OBSERVED_TAX_LINE_LAYOUTS,
     TAX_ACCOUNTING_METHOD_KEY,
     FreeeJournalCsvParser,
     FreeeJournalVariant,
@@ -32,8 +34,10 @@ from accounting_converter.application.freee_tax_lines import (
     BLOCKER_JDL_UNVERIFIED,
     TAX_EXCLUSIVE,
     TAX_INCLUSIVE,
+    BLOCKER_UNIDENTIFIED,
     TaxLineStatus,
     classify_tax_lines,
+    pair_tax_rows_per_category,
 )
 from accounting_converter.application.freee_diagnosis import NEEDS_HUMAN_TRANSFORMATION, NO_JDL_COLUMN, information_class
 from accounting_converter.domain.journal import JournalEntry
@@ -43,6 +47,7 @@ from accounting_converter.domain.journal_rows import (
     LINE_ROW_DESCRIPTION_KEY,
     LINE_ROW_KEY,
     ROW_ORDER_KEY,
+    journal_physical_rows,
 )
 
 # 変換の確認シート・変換先の書き出し・この読み込みで扱うので、ここでは止めない理由
@@ -80,7 +85,7 @@ MERGEABLE_BASE_INCLUSIONS = frozenset({"内税", "外税"})
 
 REASON_TEXTS = {
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_AGGREGATED": "複数の行の消費税が1行にまとめられている（按分しないため止めます）",
-    "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNIDENTIFIED": "消費税の行を特定できない（税区分ごとに複数ある、控除行がある など）",
+    "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNIDENTIFIED": "消費税の行を特定できない（控除行がある、同じ税区分の本体が2行以上ある など）",
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNDETERMINABLE": "税込経理か税抜経理か分からない（旧CSV）",
     "SYSTEM_EVIDENCE:FREEE_TAX_AMOUNT_ABSENT": "課税の行に税額がない（税額を自動で計算し直すことはしません）",
     "SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED": "外税の行（まだ確認していない形）",
@@ -142,6 +147,52 @@ def merge_tax_line(entry: JournalEntry) -> JournalEntry | None:
     tax_row = tax_line.metadata.get(LINE_ROW_KEY)
     rows = tuple(row for row in entry.metadata.get(ROW_ORDER_KEY, ()) if row != tax_row)
     return replace(entry, lines=lines, metadata={**entry.metadata, ROW_ORDER_KEY: rows})
+
+
+def merge_tax_rows_per_category(entry: JournalEntry) -> JournalEntry | None:
+    """税区分ごとに消費税の行がある仕訳（8% と 10% が混ざった仕訳など）を、組ごとに本体に戻す。
+    組の決め方は freee_tax_lines.pair_tax_rows_per_category（本体1行＋消費税の行1行の組だけ。按分はしない）."""
+    pairs = pair_tax_rows_per_category(entry)
+    if pairs is None:
+        return None
+    lines = list(entry.lines)
+    for base_index, tax_index in pairs:
+        base, tax_line = entry.lines[base_index], entry.lines[tax_index]
+        inclusion = base.tax_info.metadata.get("freee_tax_inclusion_raw")
+        if inclusion not in MERGEABLE_BASE_INCLUSIONS:
+            return None
+        lines[base_index] = replace(
+            base,
+            amount=base.amount + tax_line.amount,
+            tax_info=replace(
+                base.tax_info, tax_amount=tax_line.amount,
+                metadata={**base.tax_info.metadata, "freee_tax_inclusion_raw": "内税",
+                          "freee_tax_inclusion_before_merge": inclusion},
+            ),
+            metadata={**base.metadata, "freee_tax_line_merged": True},
+        )
+    removed = {tax_index for _, tax_index in pairs}
+    tax_rows = {entry.lines[i].metadata.get(LINE_ROW_KEY) for i in removed}
+    rows = tuple(row for row in entry.metadata.get(ROW_ORDER_KEY, ()) if row not in tax_rows)
+    kept = [line for i, line in enumerate(lines) if i not in removed]
+    return replace(entry, lines=kept, metadata={**entry.metadata, ROW_ORDER_KEY: rows})
+
+
+# 税区分ごとに消費税の行を本体に戻せた仕訳だけ、ここでは止めない理由（形・消費税の行の特定は上の組の条件で確かめた）
+HANDLED_BY_PER_CATEGORY_MERGE = HANDLED_BY_MERGE | {
+    BLOCKER_UNIDENTIFIED,
+    "SYSTEM_EVIDENCE:FREEE_JOURNAL_SHAPE_UNOBSERVED",
+}
+
+
+def _base_layout_observed(entry: JournalEntry) -> bool:
+    """消費税の行を戻したあとの行の並びが、観測した並び（ふつうの仕訳、または消費税の行を除いた並び）."""
+    rows = journal_physical_rows(entry)
+    if rows is None:
+        return False
+    layout = tuple((row.debit is not None, row.credit is not None) for row in rows)
+    without_tax_rows = {tuple(layout_[:-1]) for layout_ in OBSERVED_TAX_LINE_LAYOUTS}
+    return layout in OBSERVED_ROW_LAYOUTS or layout in without_tax_rows
 
 
 def inclusive_lines_ready(entry: JournalEntry) -> bool:
@@ -268,6 +319,11 @@ def load_freee_entries(
             if merged is not None:
                 blockers -= HANDLED_BY_MERGE
                 entry = merged
+            else:
+                merged = merge_tax_rows_per_category(entry)
+                if merged is not None and _base_layout_observed(merged):
+                    blockers -= HANDLED_BY_PER_CATEGORY_MERGE
+                    entry = merged
         elif inclusive_lines_ready(entry):
             # 税金額の空欄（TAX_AMOUNT_ABSENT）は止めたまま。内税だけなので 内税/外税 の対応は決まる
             blockers.discard("SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED")
