@@ -45,9 +45,9 @@ def invoice_sale(**extra):  # 請求書: 本体 外税・消費税の行 内税�
     ], day="2026-12-10", **by_deal("請求書", **extra))
 
 
-def transfer():  # 口座振替: 1行・両側 対象外、口座振替ID だけ（取引ID・振替伝票ID・取引支払日は空）、借方備考
+def transfer(transfer_id="5500000001"):  # 口座振替: 1行・両側 対象外、口座振替ID だけ（取引ID・振替伝票ID・取引支払日は空）、借方備考
     return journal("3", "8800000603", [{**side("借方", "合成現金", "10000", memo="合成 振替"), **side("貸方", "合成口座", "10000")}],
-                   day="2026-12-11", 登録した方法="口座振替", 振替伝票ID="", 取引支払日="", 口座振替ID="5500000001")
+                   day="2026-12-11", 登録した方法="口座振替", 振替伝票ID="", 取引支払日="", 口座振替ID=transfer_id)
 
 
 def household_split():  # 家事按分: 決算整理 1、控70 の仕入を逆向き（貸方に仕入の消費税の行）
@@ -102,6 +102,11 @@ class E6ReadTest(unittest.TestCase):
         self.assertFalse({REGISTRATION, UNOBSERVED} & found)
         self.assertTrue({CLOSING, BLOCKER_UNIDENTIFIED} <= found)
 
+    def test_transfer_id_must_match_the_method(self):
+        # 観測は「口座振替 のときだけ 口座振替ID がある」。ID が全部空の口座振替、口座振替ID のある他の方法は止める。
+        self.assertIn(REGISTRATION, self.journal_blockers(transfer(transfer_id="")))
+        self.assertIn(REGISTRATION, self.journal_blockers(auto_purchase(口座振替ID="5500000002")))
+
     def test_unobserved_method_still_blocks(self):
         rows = journal("5", "8800000605", [{**side("借方", "合成費用", "500"), **side("貸方", "合成現金", "500")}],
                        **by_deal("経費精算"))
@@ -143,6 +148,20 @@ class OuterTaxMergeTest(unittest.TestCase):
         rows[1] = tuple("外税" if i == index else v for i, v in enumerate(rows[1]))
         with self.assertRaises(FreeeSourceError):
             self.load(tuple(rows))
+
+    def test_invoice_with_several_lines_and_one_tax_row_stops(self):
+        # 請求書の明細が複数行で消費税が1行にまとまっている形は按分しない（AGGREGATED で止める）。
+        rows = journal("6", "8800000606", [
+            {**side("借方", "合成売掛", "16500"),
+             **side("貸方", "合成売上", "10000", "課税売上10%", "10", "500"), f"貸方{INCL}": "外税"},
+            {**side("貸方", "合成売上", "5000", "課税売上10%", "10", "500"), f"貸方{INCL}": "外税"},
+            tax_row("貸方", "1500", "課税売上10%"),
+        ], day="2026-12-10", **by_deal("請求書"))
+        entry = parse(NEW_CSV_97_HEADER, list(rows)).entries[0]
+        self.assertIsNone(merge_tax_line(entry))
+        with self.assertRaises(FreeeSourceError) as caught:
+            self.load(rows)
+        self.assertIn("按分しない", str(caught.exception))
 
     def test_statement_text_or_counterparty_stops_the_file(self):
         for journal_rows in (auto_purchase(取引内容="E6 合成 デンキダイ"), invoice_sale(貸方取引先名="合成商事")):

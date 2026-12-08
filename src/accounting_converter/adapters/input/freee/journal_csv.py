@@ -69,6 +69,7 @@ TAX_ACCOUNTING_METHOD_KEY = "freee_tax_accounting_method"  # raw 消費税経理
 PERIOD_END_FLAG_KEY = "freee_period_end_flag"  # raw 期末日取引フラグ (新CSV), not interpreted
 REGISTRATION_METHOD_KEY = "freee_registration_method"  # raw 登録した方法 (新CSV)
 REGISTRATION_SOURCE_KEY = "freee_registration_source"  # (登録した方法, 振替伝票ID present, 取引ID present), 新CSV
+TRANSFER_ID_PRESENT_KEY = "freee_transfer_id_present"  # 口座振替ID non-blank (新CSV)
 LINE_SIDE_DESCRIPTION_KEY = "freee_side_description"  # raw 借方備考 / 貸方備考 (新CSV)
 LINE_DISPLAY_NAME_KEY = "freee_account_display_name"
 LINE_ACCOUNT_CODE_KEY = "freee_account_code"  # freee-side code column; NOT a JDL code
@@ -547,6 +548,9 @@ OBSERVED_VALUE_SETS: dict[str, frozenset[str]] = {
 }
 OBSERVED_ROW_LAYOUTS: frozenset[RowLayout] = _union(o.row_layouts for o in OBSERVATIONS)
 OBSERVED_REGISTRATION_SOURCES: frozenset[RegistrationSource] = _union(o.registration_sources for o in OBSERVATIONS)
+# 口座振替ID: seen non-blank only with 登録した方法 = 口座振替 (E6 R), and that journal had it. A 口座振替 journal
+# without it, or any other method with it, was never exported.
+OBSERVED_TRANSFER_ID_METHODS: frozenset[str] = frozenset({"口座振替"})
 OBSERVED_TAX_LINE_LAYOUTS: frozenset[RowLayout] = _union(o.tax_line_layouts for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_ACCOUNTS: frozenset[tuple[str, str, str]] = _union(o.tax_line_accounts for o in OBSERVATIONS)
 OBSERVED_TAX_LINE_INCLUSION_PAIRS: frozenset[tuple[str, str]] = _union(o.tax_line_inclusion_pairs for o in OBSERVATIONS)
@@ -988,6 +992,7 @@ class _JournalBuilder:
                     first.get("登録した方法", ""), bool(first.get("振替伝票ID", "").strip()),
                     bool(first.get("取引ID", "").strip()),
                 )} if self.new else {}),
+                **({TRANSFER_ID_PRESENT_KEY: bool(first.get("口座振替ID", "").strip())} if self.new else {}),
                 JOURNAL_CONTENT_IDENTITY_KEY: journal_content_identity(
                     self.header.source_format_key,
                     entry_date.isoformat(),
