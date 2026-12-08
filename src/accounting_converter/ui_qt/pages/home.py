@@ -4,8 +4,8 @@ The page shows a ui.home_view.HomePresentation; it computes nothing itself and w
 「次に必要な作業」 only switch to another page (navigate signal)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation
 
@@ -25,7 +25,8 @@ class HomePage(QWidget):
         super().__init__(parent)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll, layout = scroll_page("ホーム", "選択中の会社と仕訳データの状態、次に必要な作業を表示します。", name="homeContent")
+        scroll, layout = scroll_page("今日の作業", "いまどの段階か、次に何をするかを表示します（この画面では何も保存しません）。",
+                                     name="homeContent")
         outer.addWidget(scroll)
         self.scroll = scroll
         # 「閲覧のみ」の帯はホームでは出さない（アプリ全体で保存できないように読めるため）
@@ -35,13 +36,64 @@ class HomePage(QWidget):
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
 
+        # 3つのステップ（いまどこか）と、次にやること（大きいボタンは1つだけ）。表示だけで、判定は今の仕組みのまま
+        self.steps_bar = QFrame()
+        self.steps_bar.setObjectName("workSteps")
+        self.steps_bar.setAccessibleName("作業の段階")
+        steps_row = QHBoxLayout(self.steps_bar)
+        steps_row.setContentsMargins(0, 0, 0, 0)
+        steps_row.setSpacing(8)
+        self.step_widgets: list[tuple[QFrame, QLabel, QLabel, QLabel]] = []
+        for _ in range(3):
+            box = QFrame()
+            box.setObjectName("workStep")
+            row = QHBoxLayout(box)
+            row.setContentsMargins(14, 10, 14, 10)
+            row.setSpacing(10)
+            badge = QLabel()
+            badge.setObjectName("workStepBadge")
+            texts = QVBoxLayout()
+            texts.setSpacing(0)
+            title = QLabel()
+            title.setObjectName("workStepTitle")
+            title.setWordWrap(True)
+            hint = QLabel()
+            hint.setObjectName("workStepHint")
+            hint.setWordWrap(True)
+            texts.addWidget(title)
+            texts.addWidget(hint)
+            row.addWidget(badge)
+            row.addLayout(texts, 1)
+            steps_row.addWidget(box, 1)
+            self.step_widgets.append((box, badge, title, hint))
+        layout.addWidget(self.steps_bar)
+
+        self.hero = QFrame()
+        self.hero.setObjectName("heroCard")
+        hero_row = QHBoxLayout(self.hero)
+        hero_row.setContentsMargins(24, 20, 24, 20)
+        hero_row.setSpacing(20)
+        hero_texts = QVBoxLayout()
+        hero_texts.setSpacing(6)
+        self.headline = QLabel()
+        self.headline.setObjectName("heroTitle")
+        self.headline.setWordWrap(True)
+        self.hero_text = ui.WrappingLabel("")
+        self.hero_text.setObjectName("muted")
+        hero_texts.addWidget(self.headline)
+        hero_texts.addWidget(self.hero_text)
+        hero_row.addLayout(hero_texts, 1)
+        self.hero_button_box = QHBoxLayout()
+        hero_row.addLayout(self.hero_button_box)
+        layout.addWidget(self.hero)
+
         # 毎月の取込: いつもの顧問先で今月のファイルを選ぶだけ。先月までの対応をそのまま使い、② の手前まで進める
         monthly_row = QHBoxLayout()
         self.monthly_button = ui.make_button(
-            "今月分のファイルを選ぶ…", "primary",
+            "今月分のファイルを選ぶ…", "secondary",
             description="上で選んでいる顧問先の、今月の仕訳ファイルを選びます。先月までに決めた科目の対応をそのまま使い、"
                         "保存先も自動で決めて「② JDLに取り込むファイルを作る」の手前まで進めます。"
-                        "新しく出た科目があれば「① 要確認」に出します（自動では決めません）")
+                        "新しく出た科目があれば「② 科目を合わせる」に出します（自動では決めません）")
         self.monthly_button.clicked.connect(lambda _checked=False: self.monthly_requested.emit())
         monthly_row.addWidget(self.monthly_button)
         monthly_row.addStretch(1)
@@ -50,16 +102,17 @@ class HomePage(QWidget):
         # はじめての方へ: 架空のサンプルで「読み込み → 科目の対応 → 変換」を最後まで試せる（自分のデータは使わない）
         self.first_run_card = ui.DetailCard("はじめての方へ")
         self.first_run_card.set_lines([
-            "使い方: 顧問先の会計ソフトから出した仕訳のファイルを選んだら、次の2つです。",
-            "① 顧問先の科目を、事務所の科目に合わせる（決めたことは顧問先ごとに次回も使えます）",
-            "② JDLに取り込むファイルを作る（事務所のソフトが freee・MF なら、そのソフトに）",
+            "使い方は、上の3つのステップのとおりです。",
+            "① 顧問先の会計ソフトから出した仕訳のファイルを入れる（まだ何も保存しません）",
+            "② 顧問先の科目を、事務所の科目に合わせる（決めたことは顧問先ごとに次回も使えます）",
+            "③ JDLに取り込むファイルを作る（事務所のソフトが freee・MF なら、そのソフトに）",
             "まずは架空のサンプルで、最後まで試せます（お手元のデータは使いません）。",
         ], bullet=False)
         layout.addWidget(self.first_run_card)
         sample_row = QHBoxLayout()
         # 1つ目: いちばん多い使い方（顧問先の MF → 事務所の JDL）。2つ目: JDL → freee
         self.sample_mf_jdl_button = ui.make_button(
-            "サンプルで最後まで試す（架空データ・MF→JDL）", "primary",
+            "サンプルで最後まで試す（架空データ・MF→JDL）", "secondary",
             description="架空の顧問先の MF の仕訳を、事務所の JDL の取込用ファイルにするまでを試します。"
                         "JDL にない科目の扱い（まとめる／追加する）も見られます。ファイルは一時フォルダにだけ作ります")
         self.sample_mf_jdl_button.clicked.connect(lambda _checked=False: self.sample_mf_jdl_requested.emit())
@@ -72,17 +125,14 @@ class HomePage(QWidget):
         sample_row.addWidget(self.sample_button)
         sample_row.addStretch(1)
         layout.addLayout(sample_row)
-        readiness_row = QHBoxLayout()
+        readiness_row = monthly_row      # 今月分・使えるかの確認は、同じ行に並べる
         self.readiness_button = ui.make_button(
             "この顧問先で使えるか確かめる（保存しません）", "secondary",
             description="顧問先の会計ソフトと、JDL のその会社の設定を選ぶと、いま取込用ファイルを作れるかを答えます（何も保存しません）")
         self.readiness_button.clicked.connect(lambda _checked=False: self.readiness_requested.emit())
-        readiness_row.addWidget(self.readiness_button)
-        readiness_row.addStretch(1)
-        layout.addLayout(readiness_row)
+        readiness_row.insertWidget(1, self.readiness_button)
 
         self.company_card = ui.DetailCard("会社・入力データ・JDL設定")
-        layout.addWidget(self.company_card)
 
         self.metric_grid = QGridLayout()
         self.metric_grid.setHorizontalSpacing(12)
@@ -102,11 +152,22 @@ class HomePage(QWidget):
         self.notes.setWordWrap(True)
         layout.addWidget(self.notes)
 
-        actions_title = ui.SectionHeader("次に必要な作業")
-        layout.addWidget(actions_title)
+        self.actions_title = ui.SectionHeader("そのほかの作業")
+        layout.addWidget(self.actions_title)
         self.actions_box = QVBoxLayout()
         self.actions_box.setSpacing(8)
         layout.addLayout(self.actions_box)
+        # 詳しい状態（会社・JDL環境・会計期間など）は折りたたむ。開けばいつでも見られる
+        self.details_toggle = QToolButton()
+        self.details_toggle.setObjectName("detailsToggle")
+        self.details_toggle.setCheckable(True)
+        self.details_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.details_toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self.details_toggle.setText("詳しい状態を見る（会社・JDL環境・会計期間・JDL税設定）")
+        self.details_toggle.toggled.connect(self._toggle_details)
+        layout.addWidget(self.details_toggle)
+        self.company_card.hide()
+        layout.addWidget(self.company_card)
         refresh_row = QHBoxLayout()
         refresh_row.addStretch(1)
         self.refresh_button = ui.make_button(
@@ -130,10 +191,19 @@ class HomePage(QWidget):
     def _render(self, presentation: HomePresentation, busy: bool) -> None:
         self.presentation = presentation
         self.company_card.set_lines(presentation.company_lines)
+        self.company_card.setVisible(self.details_toggle.isChecked())     # set_lines shows the card; keep it folded
+        self._render_steps(presentation)
+        # はじめての方へ・サンプルは、まだファイルを入れていないときだけ（毎月の作業の邪魔をしない）
+        first_run = not presentation.steps or presentation.steps[0].status != "done"
+        for widget in (self.first_run_card, self.sample_mf_jdl_button, self.sample_button):
+            widget.setVisible(first_run)
         for metric in (*presentation.metrics, presentation.migration):
             self.metric_cards[metric.label].set_value(metric.value, metric.hint, metric.tone)
-            # 弥生専用の数字（税理士の判断・承認済み・移行全体）は、ほかのソフトの会社では出さない
-            self.metric_cards[metric.label].setVisible(metric.value != "対象外")
+            # 弥生専用の数字（税理士の判断・承認済み・移行全体）は、弥生のデータのときだけ。
+            # ファイルを入れる前は「—」だけのカードを並べない
+            yayoi_only = metric.label in ("税理士の判断", "承認済み", "移行全体")
+            self.metric_cards[metric.label].setVisible(
+                not first_run and metric.value != "対象外" and not (yayoi_only and not presentation.yayoi))
         by_label = {m.label: m.value for m in presentation.metrics}
         if all(by_label.get(k, "—") not in ("—", "対象外") for k in ("元仕訳", "変換可能", "止まっている")):
             self.counts_label.setText(
@@ -164,7 +234,23 @@ class HomePage(QWidget):
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(8)
         self.action_buttons = []
-        for number, action in enumerate(presentation.next_actions, start=1):
+        # 1つ目の作業は上の大きいカード（ボタンは画面に1つだけ主ボタン）。ここには2つ目から並べる
+        while self.hero_button_box.count():
+            old = self.hero_button_box.takeAt(0).widget()
+            if old is not None:
+                old.hide()
+                old.deleteLater()
+        first, rest = (presentation.next_actions[0], presentation.next_actions[1:]) if presentation.next_actions else (None, ())
+        priority = PRIORITY_LABELS.get(first.priority, "") if first else ""
+        self.hero_text.setText(((f"【{priority}】" if priority else "") + first.text) if first else "")
+        if first is not None and first.target:
+            button = ui.make_button(first.button + "  →", "primary", description=first.text)
+            button.setMinimumHeight(44)
+            button.clicked.connect(lambda _checked=False, t=first.target: self.navigate.emit(t))
+            self.hero_button_box.addWidget(button)
+            self.action_buttons.append(button)
+        self.actions_title.setVisible(bool(rest))
+        for number, action in enumerate(rest, start=2):
             row = QHBoxLayout()
             priority = PRIORITY_LABELS.get(action.priority, "")
             text = QLabel(f"{number}. " + (f"【{priority}】" if priority else "") + action.text)
@@ -183,3 +269,23 @@ class HomePage(QWidget):
             self.actions_box.removeWidget(previous)
             previous.hide()
             previous.deleteLater()
+
+    def _render_steps(self, presentation: HomePresentation) -> None:
+        self.steps_bar.setVisible(bool(presentation.steps))
+        self.headline.setText(presentation.headline)
+        for (box, badge, title, hint), step in zip(self.step_widgets, presentation.steps):
+            badge.setText("✓" if step.status == "done" else str(step.number))
+            title.setText(step.label)
+            hint.setText(step.hint)
+            for widget in (box, badge):
+                widget.setProperty("status", step.status)
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+            state = {"done": "済み", "now": "いまここ", "todo": "まだ"}[step.status]
+            box.setAccessibleName(f"{step.number}. {step.label}（{state}） {step.hint}")
+
+    def _toggle_details(self, shown: bool) -> None:
+        self.company_card.setVisible(shown)
+        self.details_toggle.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
+        self.details_toggle.setText(("詳しい状態を閉じる" if shown else "詳しい状態を見る")
+                                    + "（会社・JDL環境・会計期間・JDL税設定）")

@@ -304,7 +304,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # データ取込
         scroll, layout = scroll_page(
-            "データ取込", "会計ソフトから出力した仕訳データ（CSV / TXT）を選びます。形式は中身から判定し、元のファイルは変更しません。",
+            "① ファイルを入れる", "顧問先の会計ソフトから出力した仕訳データ（CSV / TXT）を選びます。形式は中身から判定し、元のファイルは変更しません。",
             name="importContent")
         file_card, file_layout = self._card("仕訳データを選ぶ（CSV / TXT）")
         self.drop_zone = CsvDropZone()
@@ -391,7 +391,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # 変換診断
         scroll, layout = scroll_page(
-            "変換診断", "実行前チェックの結果です。表示しても設定・承認は変わりません。", name="diagnosisContent")
+            "詳しい点検", "実行前チェックの結果です。表示しても設定・承認は変わりません。", name="diagnosisContent")
         overview = QGridLayout()
         overview.setHorizontalSpacing(12)
         overview.setVerticalSpacing(12)
@@ -467,10 +467,10 @@ class AccountingConverterMainWindow(QMainWindow):
         reasons_footer.addWidget(self.reasons_panel.action_button)
         reasons_footer.addStretch(1)
         self.reasons_to_output = ui.make_button(
-            "出力・照合へ（変換できる仕訳だけ出力）", "subtle", description="出力・照合ページを表示します（ページの切り替えのみ）")
+            "③ 取込ファイルを作るへ（変換できる仕訳だけ出力）", "subtle", description="③ 取込ファイルを作る ページを表示します（ページの切り替えのみ）")
         self.reasons_to_output.clicked.connect(lambda _checked=False: self.show_page(hv.NAV_OUTPUT))
         self.reasons_to_review = ui.make_button(
-            "要確認へ（税理士の判断・未移行）", "subtle", description="要確認ページを表示します（ページの切り替えのみ）")
+            "② 科目を合わせるへ（税理士の判断・未移行）", "subtle", description="② 科目を合わせる ページを表示します（ページの切り替えのみ）")
         self.reasons_to_review.clicked.connect(lambda _checked=False: self.show_page(hv.NAV_REVIEW))
         self.reasons_refresh_button = ui.make_button(
             "理由別の診断をやり直す", description="保存済みの設定で正式診断をやり直します（保存しません）")
@@ -487,7 +487,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # 要確認
         scroll, layout = scroll_page(
-            "① 要確認（顧問先の科目を、事務所の科目に合わせる）", "人の確認が必要な項目を開きます。保存を伴う確認は、各画面の確認ダイアログでだけ保存します。",
+            "② 科目を合わせる（顧問先の科目を、事務所の科目に合わせる）", "人の確認が必要な項目を開きます。保存を伴う確認は、各画面の確認ダイアログでだけ保存します。",
             name="reviewContent")
         self.review_counts_label = QLabel()
         self.review_counts_label.setObjectName("muted")
@@ -535,7 +535,7 @@ class AccountingConverterMainWindow(QMainWindow):
 
         # 出力・照合
         scroll, layout = scroll_page(
-            "② 出力・照合（JDLに取り込むファイルを作る）", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
+            "③ 取込ファイルを作る（JDLに取り込むファイルを作り、取り込み後に照合する）", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
         self.output_message = ui.MessageBar()    # 毎月の取込で、自動で決めた保存先を知らせる
         layout.addWidget(self.output_message)
         output_card, output_layout = self._card("保存先")
@@ -766,7 +766,7 @@ class AccountingConverterMainWindow(QMainWindow):
         if pending:
             QMessageBox.information(
                 self, "今月分のファイルを選ぶ",
-                f"今月新しく出た科目などの確認が {pending}件あります。「① 要確認」で確認してから、"
+                f"今月新しく出た科目などの確認が {pending}件あります。「② 科目を合わせる」で確認してから、"
                 "「② JDLに取り込むファイルを作る」を押してください（先月までに決めた対応はそのまま使います）。")
         else:
             self.output_message.show_message(

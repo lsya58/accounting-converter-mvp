@@ -45,7 +45,7 @@ class SettingsPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         scroll, layout = scroll_page(
-            "設定", "選択中の会社の設定を、会社・会計ソフト・科目・消費税・変換条件に分けて表示します。",
+            "顧問先の設定", "選択中の会社の設定を、会社・会計ソフト・科目・消費税・変換条件に分けて表示します。",
             name="settingsContent")
         outer.addWidget(scroll)
         self.scroll = scroll

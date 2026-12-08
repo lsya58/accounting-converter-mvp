@@ -710,7 +710,7 @@ class ResolutionCenterDialog(QDialog):
     READY_ONLY_LABEL = "変換できる仕訳だけを出力…（全件移行ではありません）"
     MIGRATION_LABEL = "税理士の判断・未移行の仕訳を開く…"
     UNSAVED_READY_ONLY = ("未保存の変更があるため、変換できる仕訳だけの出力はここでは行いません。"
-                          "保存してから「出力・照合」ページで行ってください。")
+                          "保存してから「③ 取込ファイルを作る」ページで行ってください。")
 
     def __init__(self, controller, company_id: str, source_path, callbacks: dict | None = None, parent=None,
                  *, unsaved_changes: bool = False) -> None:

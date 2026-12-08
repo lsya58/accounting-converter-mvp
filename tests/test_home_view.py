@@ -249,7 +249,7 @@ class HomePresentationTest(unittest.TestCase):
         home = hv.build_home(state(pending_tax_confirmations=2), yayoi=overview(accountant_journals=22))
         self.assertEqual((home.review_settings, home.review_journals), (2, 22))
         label, description = hv.review_nav_text(home.review_settings, home.review_journals)
-        self.assertEqual(label, "① 要確認\n設定2件・判断22仕訳")
+        self.assertEqual(label, "② 科目を合わせる\n設定2件・判断22仕訳")
         self.assertNotIn("24", label + description)
         self.assertIn("合計していません", description)
         self.assertIn("2件（科目・補助・税区分の設定の数）", description)
@@ -260,20 +260,20 @@ class HomePresentationTest(unittest.TestCase):
         before = hv.build_home(state(pending_tax_confirmations=2), yayoi_busy=True)    # diagnosis not finished
         self.assertIsNone(before.review_journals)
         self.assertIn("未診断", hv.review_nav_text(before.review_settings, before.review_journals)[1])
-        self.assertEqual(hv.review_nav_text(0, 0)[0], "① 要確認")
+        self.assertEqual(hv.review_nav_text(0, 0)[0], "② 科目を合わせる")
         mf = hv.build_home(state(RecognizedFormat.MONEYFORWARD, pending_account_confirmations=1))
         self.assertEqual((mf.review_settings, mf.review_journals), (1, 0))
 
     def test_unconfirmed_jdl_tax_setting_is_a_next_action(self):
         mf = state(RecognizedFormat.MONEYFORWARD, journals=5)
         asked = hv.build_home(mf, tax_context_text="JDL税設定: 確認が必要です")
-        self.assertEqual(asked.next_actions[0].button, "設定へ（JDL税設定）")
+        self.assertEqual(asked.next_actions[0].button, "顧問先の設定へ（JDL税設定）")
         self.assertEqual(asked.next_actions[0].target, "settings")
         done = hv.build_home(mf, tax_context_text="JDL税設定: 税抜 / 確認済み")
-        self.assertNotIn("設定へ（JDL税設定）", [a.button for a in done.next_actions])
+        self.assertNotIn("顧問先の設定へ（JDL税設定）", [a.button for a in done.next_actions])
         no_company = hv.build_home(state(RecognizedFormat.MONEYFORWARD, company=False),
                                    tax_context_text="JDL税設定: 確認が必要です")
-        self.assertNotIn("設定へ（JDL税設定）", [a.button for a in no_company.next_actions])
+        self.assertNotIn("顧問先の設定へ（JDL税設定）", [a.button for a in no_company.next_actions])
 
     def test_next_actions_are_ordered_by_priority_and_no_button_repeats(self):
         cases = (
@@ -292,10 +292,10 @@ class HomePresentationTest(unittest.TestCase):
                 self.assertEqual(len(buttons), len(set(buttons)))
                 for action in home.next_actions:
                     if action.target:
-                        self.assertTrue(action.button.startswith(("要確認", "変換診断", "出力・照合", "データ取込", "設定")))
+                        self.assertTrue(action.button.startswith(("① ", "② ", "③ ", "詳しい点検", "顧問先の設定")))
         company_a = cases[0]
         self.assertEqual([a.button for a in company_a.next_actions],
-                         ["要確認へ（① 顧問先の科目を合わせる）", "変換診断で理由を見る", "要確認で税理士の判断を見る", "出力・照合へ"])
+                         ["② 科目を合わせる", "詳しい点検で理由を見る", "② の画面で税理士の判断を見る", "③ 取込ファイルを作る"])
 
     def test_several_usable_outputs_ask_for_a_choice(self):
         home = hv.build_home(state(), yayoi=overview(runs=(_run("NO_TRACKER"), _run("NO_TRACKER", "b.csv")),
@@ -321,7 +321,7 @@ class HomePresentationTest(unittest.TestCase):
 
     def test_navigation_items(self):
         self.assertEqual([label for _, label in hv.NAV_ITEMS],
-                         ["ホーム", "データ取込", "変換診断", "① 要確認", "② 出力・照合", "設定"])
+                         ["今日の作業", "① ファイルを入れる", "② 科目を合わせる", "③ 取込ファイルを作る", "詳しい点検", "顧問先の設定"])
 
 
 class ControllerOverviewTest(unittest.TestCase):
@@ -453,3 +453,37 @@ class ControllerOverviewTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkStepsTest(unittest.TestCase):
+    """今日の作業の3ステップ: display only, from the existing state (UI/UX plan B, 2026-12-08)."""
+
+    def statuses(self, home):
+        return [step.status for step in home.steps]
+
+    def test_nothing_chosen_starts_at_step_1(self):
+        home = hv.build_home(state(RecognizedFormat.MONEYFORWARD, company=False, file=False))
+        self.assertEqual(self.statuses(home), ["now", "todo", "todo"])
+        self.assertIn("ファイル", home.headline)
+
+    def test_pending_settings_keep_step_2_open_with_the_count(self):
+        home = hv.build_home(state(RecognizedFormat.MONEYFORWARD, journals=5, pending_account_confirmations=1),
+                             tax_context_text="JDL税設定: 確認済み")
+        self.assertEqual(self.statuses(home), ["done", "now", "todo"])
+        self.assertEqual(home.steps[0].hint, "5仕訳を読み込みました")
+        self.assertEqual(home.steps[1].hint, "あと1件")
+        self.assertIn("あと1件", home.headline)
+
+    def test_open_tax_setting_keeps_step_2_open_even_with_no_pending_mapping(self):
+        home = hv.build_home(state(RecognizedFormat.MONEYFORWARD), tax_context_text="JDL税設定: 確認が必要です")
+        self.assertEqual(self.statuses(home), ["done", "now", "todo"])
+        self.assertIn("税の設定", home.headline)
+
+    def test_step_3_never_claims_the_file_can_be_made(self):
+        home = hv.build_home(state(RecognizedFormat.MONEYFORWARD), tax_context_text="JDL税設定: 確認済み")
+        self.assertEqual(self.statuses(home), ["done", "done", "now"])
+        self.assertNotIn("作れます", home.headline)
+
+    def test_unknown_format_is_not_loaded(self):
+        home = hv.build_home(state(RecognizedFormat.UNKNOWN))
+        self.assertEqual(self.statuses(home), ["now", "todo", "todo"])

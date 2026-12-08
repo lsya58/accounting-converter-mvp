@@ -1,4 +1,4 @@
-"""「出力・照合」ページの JDL往復照合カード. Read-only.
+"""「③ 取込ファイルを作る」ページの JDL往復照合カード. Read-only.
 
 Phase 1: 弥生インポート形式の会社B. Phase 2: Money Forward companies enabled by an explicit pilot entry (disabled
 by default); for those the fiscal year is chosen on the card (never taken from the CSV) and the re-export is optional

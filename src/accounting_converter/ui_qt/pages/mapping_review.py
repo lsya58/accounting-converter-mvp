@@ -271,7 +271,7 @@ class MappingReviewPanel(QWidget):
         if view.journals:
             notes.append(f"元データの仕訳 {view.journals:,}仕訳が対象です。")
         notes.append(mv.COUNT_NOTE)
-        notes.append("税理士の判断（仕訳ごとの判断・承認）は「変換診断」で扱い、この画面の件数には含みません。")
+        notes.append("税理士の判断（仕訳ごとの判断・承認）は「詳しい点検」で扱い、この画面の件数には含みません。")
         self.notes.setText("\n".join(notes))
         self.notes.setVisible(bool(notes))
         technical = []

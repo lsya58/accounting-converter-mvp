@@ -624,7 +624,7 @@ class QtTest(unittest.TestCase):
                                                    unsaved_changes=True))
         self.assertTrue(unsaved.ready_only_button.isHidden())     # a file from the SAVED settings: not over unsaved
         self.assertFalse(unsaved.unsaved_note.isHidden())
-        self.assertIn("保存してから「出力・照合」", unsaved.unsaved_note.text())
+        self.assertIn("保存してから「③ 取込ファイルを作る」", unsaved.unsaved_note.text())
         self.assertFalse(unsaved.notice.isHidden())               # the diagnosis says it excludes the unsaved choices
         self.assertIn("未保存の変更は含まれていません", unsaved.notice.text())
         self.assertFalse(unsaved.migration_button.isHidden())     # view / trial only: kept
