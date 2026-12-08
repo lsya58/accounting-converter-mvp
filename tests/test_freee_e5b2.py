@@ -284,7 +284,7 @@ class LayoutBindingTest(unittest.TestCase):
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, DEBIT_ONLY, DEBIT_ONLY)), (E5B2A_EVIDENCE_ID,))
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, BOTH, CREDIT_ONLY)), (E5B2A_EVIDENCE_ID,))
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH, CREDIT_ONLY)),
-                         (E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID, jc.E5C1_EVIDENCE_ID))
+                         (E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID, jc.E5C1_EVIDENCE_ID, jc.E6R_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_layout((BOTH,)), ())
         # Seen only WITH a tax row: not an observed layout for an ordinary journal.
         for layout in ((BOTH, DEBIT_ONLY, DEBIT_ONLY), (BOTH, BOTH, CREDIT_ONLY)):

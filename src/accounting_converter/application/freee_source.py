@@ -60,6 +60,10 @@ HANDLED_BY_MERGE = frozenset({
     "SYSTEM_EVIDENCE:FREEE_TAX_INCLUSION_MAPPING_UNVERIFIED",
 })
 
+# 本体の 内税・外税 のうち、消費税の行を戻せるもの。外税は E5C-06（取引・外税）と E6 R（請求書）で、本体 外税・
+# 消費税の行 内税 の組だけを観測（組の確認は freee_tax_lines が OBSERVED_TAX_LINE_INCLUSION_PAIRS で行う）。
+MERGEABLE_BASE_INCLUSIONS = frozenset({"内税", "外税"})
+
 REASON_TEXTS = {
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_AGGREGATED": "複数の行の消費税が1行にまとめられている（按分しないため止めます）",
     "SYSTEM_EVIDENCE:FREEE_TAX_LINE_UNIDENTIFIED": "消費税の行を特定できない（税区分ごとに複数ある、控除行がある など）",
@@ -102,12 +106,19 @@ def merge_tax_line(entry: JournalEntry) -> JournalEntry | None:
         return None
     base_index, tax_index = classification.base_lines[0], classification.tax_line
     base, tax_line = entry.lines[base_index], entry.lines[tax_index]
-    if base.tax_info is None or base.tax_info.metadata.get("freee_tax_inclusion_raw") != "内税":
+    inclusion = base.tax_info.metadata.get("freee_tax_inclusion_raw") if base.tax_info is not None else None
+    if inclusion not in MERGEABLE_BASE_INCLUSIONS:
         return None
+    # 外税の本体（請求書・外税で入力した取引）も、税抜経理の出力では本体＝税抜・消費税の行＝税額で内税の本体と同じ形。
+    # 戻した行は税込金額なので 内税 として持つ（freee 自身の JDL・弥生形式も E5C-06 を 11,000＋税額 1,000 で出した）。
     merged = replace(
         base,
         amount=base.amount + tax_line.amount,
-        tax_info=replace(base.tax_info, tax_amount=tax_line.amount),
+        tax_info=replace(
+            base.tax_info, tax_amount=tax_line.amount,
+            metadata={**base.tax_info.metadata, "freee_tax_inclusion_raw": "内税",
+                      "freee_tax_inclusion_before_merge": inclusion},
+        ),
         metadata={**base.metadata, "freee_tax_line_merged": True},
     )
     lines = [merged if i == base_index else line for i, line in enumerate(entry.lines) if i != tax_index]
