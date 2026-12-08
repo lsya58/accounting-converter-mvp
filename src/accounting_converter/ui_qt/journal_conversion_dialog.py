@@ -232,7 +232,7 @@ class JournalConversionDialog(QDialog):
         self.carry_description_box.setAccessibleName("freee の取引先名・明細の文言を摘要に入れる")
         self.carry_description_box.setToolTip(
             "取引先は「取引先:名前」を摘要の後ろにつなぎます。自動で経理の明細の文言は、備考が空の行だけ摘要にします。"
-            "摘要が長すぎる（全角32文字を超える）仕訳は止まります")
+            "変換先に取引先の列があっても摘要に入れます。摘要が長すぎる（全角32文字を超える）仕訳は止まります")
         self.carry_description_box.toggled.connect(lambda _checked: self._refresh())
         fixes_row.addWidget(self.carry_description_box)
         fixes_row.addStretch(1)
