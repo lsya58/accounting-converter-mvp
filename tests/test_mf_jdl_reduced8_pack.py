@@ -147,12 +147,12 @@ class Reduced8PackTest(unittest.TestCase):
         self.assertEqual(("仕　入", "10%", "内税", "100"), tuple(pack[6][8:11] + [pack[6][12]]))
         self.assertTrue(all(row[2].startswith("202703") for row in pack))
 
-    def test_current_route_still_stops_reduced8_in_this_company(self) -> None:
-        # 往復が一致して製品化の PR で開けるまでは、税抜・一括比例の軽減8%は止まる（このパックは経路を変えない）
+    def test_route_now_writes_exactly_the_round_tripped_pack(self) -> None:
+        # 往復 PASS（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）のあと、今の経路（画面と同じ道すじ）が
+        # 実機で一致したパックと1バイトも違わない取込ファイルを書く
         run = table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=ROWS, subaccounts=SUBACCOUNTS)
-        self.assertIsNone(run.output)
-        self.assertTrue(run.blocking_reasons)
-
+        self.assertEqual((), run.blocking_reasons)
+        self.assertEqual(IMPORT.read_bytes(), run.output)
 
 if __name__ == "__main__":
     unittest.main()

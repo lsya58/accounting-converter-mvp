@@ -24,6 +24,9 @@ class JdlTaxSemantic(str, Enum):
     EXPORT_SALES = "JDL_EXPORT_SALES"
     PURCHASE_REDUCED_8_INTERNAL = "JDL_PURCHASE_REDUCED_8_INTERNAL"
     PURCHASE_10_TRANSITIONAL_80_INTERNAL = "JDL_PURCHASE_10_TRANSITIONAL_80_INTERNAL"
+    # MF→JDL 税抜・一括比例（0002）の軽減8%往復（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）で確かめた売上。
+    # MF→JDL の税抜の経路（確認済みの MF の対応）でだけ使う
+    SALES_REDUCED_8_EXTERNAL = "JDL_SALES_REDUCED_8_EXTERNAL"
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,8 @@ JDL_TAX_LITERALS: dict[JdlTaxSemantic, JdlTaxLiteral] = {
     JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL: JdlTaxLiteral("仕　入", "軽減8%", "内税", False),
     # 課区「仕　入」・税区「10%免80」・内税。明示税額は 10%税額の80%（整数）だけ確認済み。
     JdlTaxSemantic.PURCHASE_10_TRANSITIONAL_80_INTERNAL: JdlTaxLiteral("仕　入", "10%免80", "内税", False),
+    # 課区「売　上」・税区「軽減8%」・外税。明示税額は 金額×8/108 の切捨てだけ確認済み（0002、切捨ての会社）。
+    JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL: JdlTaxLiteral("売　上", "軽減8%", "外税", False),
 }
 
 # A confirmed mapping stores the JDL 税区 as its target value and the 課区 as

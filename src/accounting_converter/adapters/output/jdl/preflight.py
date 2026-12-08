@@ -113,6 +113,12 @@ EVIDENCE_IDS = {
     JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111: (
         "EVID-MF-JDL-35-5-NONSALE-1311-SUB0002-9111-001"
     ),
+    JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111: (
+        "EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001"
+    ),
+    JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111: (
+        "EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001"
+    ),
     JdlEvidenceProfile.COMPOUND_1D3C: (
         "EVID-JDL-GENERATOR-COMPOUND-1110-1100-1101-001"
     ),
@@ -195,6 +201,8 @@ MF_TAX_EXCLUDED_PROPORTIONAL_FAMILY = frozenset({
     JdlEvidenceProfile.MF_SALES10_EXCLUDED_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_NONPUR_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111,
+    JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111,
+    JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_COMPOUND_2D2C_TAX_EXCLUDED_PROPORTIONAL,
     JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
     JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
@@ -945,6 +953,30 @@ class JdlOutputPreflight:
                 expected_input_method=TAX_INPUT_METHOD_EXTERNAL,
             )
             self._validate_optional_subaccount(debit, entry, errors)
+        elif evidence is JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111:
+            # EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001: 借方 仕　入/軽減8%/内税、税のある側に補助なし
+            self._validate_tax(
+                debit, credit, entry, included=False, errors=errors,
+                expected_category=TAX_CATEGORY_REDUCED_EIGHT_PERCENT,
+                expected_reduced_rate=True,
+                allow_opposite_subaccount=True,
+                expected_credit_method="PROPORTIONAL",
+            )
+            self._validate_optional_subaccount(credit, entry, errors)
+        elif evidence is JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111:
+            # 同じ往復: 貸方 売　上/軽減8%/外税（補助なしの 9251、補助つきの 6121-0001）
+            self._validate_tax(
+                debit, credit, entry, included=False, errors=errors,
+                allow_tax_side_subaccount=True,
+                tax_side=Side.CREDIT,
+                expected_scope=TAX_SCOPE_SALES_EXCLUDED,
+                expected_category=TAX_CATEGORY_REDUCED_EIGHT_PERCENT,
+                expected_reduced_rate=True,
+                allow_opposite_subaccount=True,
+                expected_credit_method="PROPORTIONAL",
+                expected_input_method=TAX_INPUT_METHOD_EXTERNAL,
+            )
+            self._validate_optional_subaccount(debit, entry, errors)
         elif evidence in {
             JdlEvidenceProfile.MF_NONPUR_PROPORTIONAL_1111,
             JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111,
@@ -1279,7 +1311,8 @@ class JdlOutputPreflight:
         elif info.tax_amount < 0 or info.tax_amount != info.tax_amount.to_integral_value():
             errors.append(self._error("JDL-OUT-TAX-AMOUNT", "消費税額は0以上の整数円で指定してください。", "tax", entry))
         else:
-            observed_tax_amount = (tax_line.amount * Decimal("10") / Decimal("110")).quantize(
+            rate = expected_rate
+            observed_tax_amount = (tax_line.amount * rate / (Decimal("100") + rate)).quantize(
                 Decimal("1"),
                 rounding=ROUND_DOWN,
             )
@@ -1287,7 +1320,7 @@ class JdlOutputPreflight:
                 errors.append(
                     self._error(
                         "JDL-OUT-TAX-AMOUNT-PATTERN",
-                        "明示消費税額が検証済み10%内税・端数切捨てpatternと一致しません。",
+                        "明示消費税額が検証済みの税率・端数切捨てpatternと一致しません。",
                         "tax",
                         entry,
                     )
@@ -1315,23 +1348,27 @@ class JdlOutputPreflight:
         if not self._nonempty_tax(info):
             return
         assert info is not None
+        # 軽減8%の仕入: EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001 の 2D1C（並びと形は組み立ての検査が見る）
+        reduced = (info.category or "") == TAX_CATEGORY_REDUCED_EIGHT_PERCENT
         expected = {
-            (Side.DEBIT, TAX_SCOPE_PURCHASE): (TAX_CATEGORY_TEN_PERCENT, TAX_INPUT_METHOD_INTERNAL, True),
-            (Side.CREDIT, TAX_SCOPE_SALES_EXCLUDED): (TAX_CATEGORY_TEN_PERCENT, TAX_INPUT_METHOD_EXTERNAL, True),
-            (Side.DEBIT, TAX_SCOPE_NON_TAXABLE_PURCHASE): ("", "", False),
-            (Side.CREDIT, TAX_SCOPE_NON_TAXABLE_SALES): ("", "", False),
-        }.get((line.side, info.metadata.get("jdl_tax_scope")))
+            (Side.DEBIT, TAX_SCOPE_PURCHASE, TAX_CATEGORY_TEN_PERCENT): (TAX_INPUT_METHOD_INTERNAL, True),
+            (Side.DEBIT, TAX_SCOPE_PURCHASE, TAX_CATEGORY_REDUCED_EIGHT_PERCENT): (TAX_INPUT_METHOD_INTERNAL, True),
+            (Side.CREDIT, TAX_SCOPE_SALES_EXCLUDED, TAX_CATEGORY_TEN_PERCENT): (TAX_INPUT_METHOD_EXTERNAL, True),
+            (Side.DEBIT, TAX_SCOPE_NON_TAXABLE_PURCHASE, ""): ("", False),
+            (Side.CREDIT, TAX_SCOPE_NON_TAXABLE_SALES, ""): ("", False),
+        }.get((line.side, info.metadata.get("jdl_tax_scope"), info.category or ""))
         if (
             expected is None
-            or (info.category or "") != expected[0]
-            or (info.metadata.get("jdl_tax_input_method") or "") != expected[1]
+            or (info.metadata.get("jdl_tax_input_method") or "") != expected[0]
             or info.metadata.get("jdl_transaction_account")
-            or info.reduced_rate is True
+            or (info.reduced_rate is True and not reduced)
+            or (reduced and info.reduced_rate is not True)
         ):
             errors.append(self._error("JDL-OUT-TAX-LITERAL", "検証済み課区・税区のexact literalが必要です。", "tax", entry))
             return
-        if expected[2]:
-            observed = (line.amount * Decimal("10") / Decimal("110")).quantize(
+        if expected[1]:
+            rate = Decimal("8") if reduced else Decimal("10")
+            observed = (line.amount * rate / (Decimal("100") + rate)).quantize(
                 Decimal("1"), rounding=ROUND_DOWN
             )
             if info.tax_amount != observed:

@@ -133,6 +133,16 @@ _INCLUDED_STANDARD_INDIVIDUAL_ROUTES = frozenset({
 })
 _INCLUDED_SIMPLIFIED_ROUTES = _INCLUDED_STANDARD_INDIVIDUAL_ROUTES | {(Side.CREDIT, "非課税売上")}
 
+# 軽減8%（0002 の往復、EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）で確かめていない形・端数処理の理由
+REDUCED8_SHAPE_REASON = (
+    "軽減8%を含む複合仕訳は、確かめた形（借方に軽減8%と10%の仕入の2行、貸方に1行、補助科目なし）だけ書けます。"
+    "この仕訳はその形ではないため止めています。1対1の仕訳に分けるか、お問い合わせ窓口にご連絡ください。"
+)
+REDUCED8_ROUNDING_REASON = (
+    "軽減8%の消費税に端数が出る仕訳は、JDL の会社の端数処理が「切捨て」のときだけ確かめています。"
+    "「JDLの税設定」で端数処理を確かめてください。切捨て以外の会社では止めます。"
+)
+
 # 税込の会社で、補助のある科目に売上を入れる形は確かめていない（0003・0008 の往復は補助なし。補助つきの売上の
 # 往復は売上の課区が「売一種」だった元の会社だけ）。理由を示して止める
 INCLUDED_SALES_SUBACCOUNT_REASON = (
@@ -821,6 +831,14 @@ class MoneyForwardConversionWorkflow:
                     + _TAX_SIDE_SUBACCOUNT_NEXT
                 )
             return TAX_SIDE_SUBACCOUNT_REASON
+        if "REDUCED8_SHAPE_UNVERIFIED" in fields:
+            return REDUCED8_SHAPE_REASON
+        reduced8 = any(
+            line.tax_info is not None and line.tax_info.category == "軽減8%"
+            for line in (mapped_entry.lines if mapped_entry is not None else ())
+        )
+        if reduced8 and {"JDL_TAX_ROUNDING_UNCONFIRMED", "EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED"} & set(fields):
+            return REDUCED8_ROUNDING_REASON
         return None
 
     @staticmethod

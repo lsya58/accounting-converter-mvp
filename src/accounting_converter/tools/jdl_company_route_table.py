@@ -118,6 +118,7 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: d
     )
     from accounting_converter.adapters.output.jdl.models import (
         JdlInputTaxCreditMethod, JdlSimplifiedBusinessCategory, JdlSubaccountIdentity, JdlTaxationMethod,
+        JdlTaxRounding,
     )
     from accounting_converter.profiles.jdl_official import JdlTaxProcessingMode
     from accounting_converter.profiles.known_formats import (
@@ -158,6 +159,10 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: d
             else JdlInputTaxCreditMethod.PROPORTIONAL
         ),
         simplified_business_category=JdlSimplifiedBusinessCategory.FIRST if setting.simplified else None,
+        # 端数処理は、実機で確かめたエビデンス用の会社（0002〜0008）と同じ切捨て。軽減8%の税額は、
+        # 切捨ての会社でだけ書ける（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）ので、表もその前提で判定する
+        sales_tax_rounding=JdlTaxRounding.FLOOR,
+        purchase_tax_rounding=JdlTaxRounding.FLOOR,
     )
     if not built.success or built.context is None:  # pragma: no cover - fixed data
         raise RuntimeError(f"試し仕訳の JDL 設定を作れませんでした: {setting.label}")
