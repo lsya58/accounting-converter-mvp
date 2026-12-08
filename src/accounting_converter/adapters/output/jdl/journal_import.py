@@ -70,6 +70,14 @@ INCLUSIVE_COMPANIES = (TAX_INCLUSIVE, SIMPLIFIED_INCLUSIVE)
 # 候補を出して人が確かめる。仕訳ごとの区分は自動では分けない）。
 SIMPLIFIED_CATEGORIES = ("第一種", "第二種", "第三種", "第四種", "第五種", "第六種")
 SIMPLIFIED_SALES_SCOPES = {category: f"売{category[1]}種" for category in SIMPLIFIED_CATEGORIES}
+# freee の簡易課税の事業区分つきの売上（課売上一10% など）: 元の会社が仕訳ごとに付けた事業区分なので、その区分の売N種で
+# 書く（主たる事業区分では書き換えない）。根拠: freee 自身の JDL 形式が 課区 61/65/64 で出した（freee E6 S）、JDL 簡易の
+# 会社が 売N種 を仕訳ごとに受け付けた（0004・0008）。簡易課税でない JDL の会社へは書かない（止める）。
+_FREEE_SIMPLIFIED_SALES = {
+    f"課売上{category[1]}{rate}": (base, category)
+    for category in SIMPLIFIED_CATEGORIES
+    for rate, base in (("10%", "課税売上10%"), ("8%（軽）", "課税売上8%（軽）"))
+}
 # 税込経理・原則課税の会社: 課区・税区はそのまま、税入力方法は空欄、消費税は 0 で書く。JDL は会社の端数（切捨て）で
 # 税額を計算し直す（tests/evidence/jdl_taxincl_recompute_t1: 0003 の消費税集計表で 4 行とも切捨て）。元の税額が
 # その計算と同じ行だけ通すので、税額は変わらない。0003 で取込・再Exportを確かめた区分だけ（jdl_taxincl_multigroup）。
@@ -202,7 +210,13 @@ def _side(
     if tax is None or not tax.category:
         blockers.append("SYSTEM_EVIDENCE:SOURCE_TAX_BLANK")
         return empty
-    source = ct.lookup(source_vendor, tax.category, tax.invoice_classification)
+    source_category, line_business_category = tax.category, None
+    if source_vendor == ct.FREEE and tax.category in _FREEE_SIMPLIFIED_SALES:
+        source_category, line_business_category = _FREEE_SIMPLIFIED_SALES[tax.category]
+        if company not in SIMPLIFIED_COMPANIES:
+            blockers.append(f"HUMAN:JDL_SIMPLIFIED_SALES_TO_GENERAL_COMPANY:{tax.category}")
+            return empty
+    source = ct.lookup(source_vendor, source_category, tax.invoice_classification)
     entry = ct.target_entry(ct.JDL, source.tax, ct.EvidenceLevel.OBSERVED_EXPORT) if source else None
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
@@ -222,7 +236,7 @@ def _side(
             blockers.append(f"SYSTEM_EVIDENCE:JDL_SIMPLIFIED_TAX_UNVERIFIED:{tax.category}")
             return empty
         if entry.tax.direction is ct.Direction.SALES and entry.tax.taxed:
-            scope = SIMPLIFIED_SALES_SCOPES[simplified_category or ""]
+            scope = SIMPLIFIED_SALES_SCOPES[line_business_category or simplified_category or ""]
     if inclusive:
         if company == TAX_INCLUSIVE and not split and entry.tax not in _TAX_INCLUSIVE_OBSERVED:
             blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_INCLUSIVE_TAX_UNVERIFIED:{tax.category}")
@@ -292,6 +306,10 @@ def plan_entries(
             plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_CLOSING_UNVERIFIED")
         if not entry.is_balanced():
             plan.blockers.append("SYSTEM_EVIDENCE:UNBALANCED")
+        # freee の 8%・10% が混ざった仕訳（税区分ごとの消費税の行を戻したもの）: 課税の行が複数ある複合仕訳を JDL に
+        # 取り込めるかは、この書き出しではまだ実機で確かめていない（MF→JDL の 2D1C は移行の画面の別の書き出し）
+        if entry.metadata.get("freee_tax_rows_merged_per_category"):
+            plan.blockers.append("SYSTEM_EVIDENCE:JDL_MIXED_TAX_COMPOUND_UNVERIFIED")
         rows = journal_physical_rows(entry)
         if rows is None:
             plan.blockers.append("SYSTEM_IMPLEMENTATION:PHYSICAL_ROWS_MISSING")

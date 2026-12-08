@@ -22,6 +22,7 @@ from accounting_converter.adapters.input.freee.journal_csv import (
     E5C1_EVIDENCE_ID,
     E5C2_EVIDENCE_ID,
     E6R_EVIDENCE_ID,
+    E6S_EVIDENCE_ID,
     NEW_CSV_97_HEADER,
     OLD_CSV_29_HEADER,
     UNOBSERVED_VALUES_KEY,
@@ -100,7 +101,7 @@ def e5b_like_rows():
 
 
 ALL_IDS = (E4_EVIDENCE_ID, E5B1_EVIDENCE_ID, E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID, E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID,
-           E6R_EVIDENCE_ID)
+           E6R_EVIDENCE_ID, E6S_EVIDENCE_ID)
 
 
 class EvidenceBindingTest(unittest.TestCase):
@@ -123,13 +124,13 @@ class EvidenceBindingTest(unittest.TestCase):
             ("税区分", "課対仕入8%（軽）", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID)),
             ("税区分", "課税売上8%（軽）", (*e5b, E6R_EVIDENCE_ID)),
             ("税区分", "課対仕入（控80）10%", e5b), ("税区分", "課対仕入（控70）10%", (*e5b, E6R_EVIDENCE_ID)),
-            ("税率", "8", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID)),
-            ("軽減税率有無", "1", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID)),
+            ("税率", "8", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID, E6S_EVIDENCE_ID)),
+            ("軽減税率有無", "1", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID, E6S_EVIDENCE_ID)),
             ("登録した方法", "手動", (*e5b, E5C1_EVIDENCE_ID, E6R_EVIDENCE_ID)),
         ):
             with self.subTest(value=value):
                 self.assertEqual(jc.evidence_for_value(key, value), ids)
-        self.assertEqual(jc.evidence_for_value("税区分", "課対仕入10%"), ALL_IDS)
+        self.assertEqual(jc.evidence_for_value("税区分", "課対仕入10%"), ALL_IDS[:-1])  # not E6S (sales only)
         self.assertEqual(jc.evidence_for_value("消費税経理処理方法", "税抜経理"),
                          (E5B2A_EVIDENCE_ID, E5B2B_EVIDENCE_ID, E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID, E6R_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_value("税区分", "非課売上"), (E4_EVIDENCE_ID,))

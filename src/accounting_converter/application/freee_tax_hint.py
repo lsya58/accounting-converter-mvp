@@ -17,6 +17,7 @@ class FreeeTaxHint:
     reduced: bool = False
     deduction_ratio: str | None = None  # 経過措置 "80" / "50" / "30" ...
     allocation: str | None = None  # 個別対応: 課税売上対応 / 共通対応 / 非課税売上対応
+    business_category: str | None = None  # 簡易課税の事業区分（課売上一10% → 第一種）
 
     @property
     def taxed(self) -> bool:
@@ -25,6 +26,8 @@ class FreeeTaxHint:
 
 _RATE = re.compile(r"(10|8)%")
 _DEDUCTION = re.compile(r"控(\d{2})")
+# 簡易課税の事業区分つきの売上（E6 S: 取込で入り、新CSV・弥生 簡売N・JDL 課区6N・ミロク 業種N に行ごとに残る）
+_SIMPLIFIED_SALES = re.compile(r"^課売上([一二三四五六])(10%|8%（軽）)$")
 
 
 def tax_hint(name: str | None) -> FreeeTaxHint:
@@ -42,6 +45,9 @@ def tax_hint(name: str | None) -> FreeeTaxHint:
         return FreeeTaxHint("NON_TAXABLE_SALES")
     if name.startswith("非課仕入"):
         return FreeeTaxHint("NON_TAXABLE_PURCHASE")
+    simplified = _SIMPLIFIED_SALES.match(name)
+    if simplified:
+        return FreeeTaxHint("SALES_TAXABLE", rate, reduced, business_category=f"第{simplified.group(1)}種")
     if name.startswith("課税売上"):
         return FreeeTaxHint("SALES_TAXABLE", rate, reduced)
     for prefix, allocation in (("課対仕入", "課税売上対応"), ("共対仕入", "共通対応"), ("非対仕入", "非課税売上対応")):
