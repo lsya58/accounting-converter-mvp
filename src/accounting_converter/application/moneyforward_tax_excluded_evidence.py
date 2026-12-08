@@ -49,10 +49,22 @@ SALES10_9251_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-9251-ROUNDTRIP-001"
 # 税のある側に補助がある 1対1 の仕訳（0002 往復 2026-12-07、Reo の例外決定で1回だけ）。一致した課区×側だけを許す。
 # どの科目に書けるかは LINE_CAPABILITIES のまま（補助コードは問わない）。軽減8%・非課税・ほかの側は広げない。
 TAX_SIDE_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001"
+# 軽減8%の往復で、税のある側に補助があって一致したのは 貸方 売　上/軽減8%/外税（6121-0001）だけ
+REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED = frozenset({
+    ("CREDIT", JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value),
+})
 TAX_SIDE_SUBACCOUNT_VERIFIED = frozenset({
     ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),   # 仕　入 / 10% / 内税
     ("CREDIT", JdlTaxSemantic.SALES_10_EXTERNAL.value),     # 売　上 / 10% / 外税
 })
+# 軽減8%（0002 往復 2026-12-08、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_reduced8_0002_t1）。一致した分だけ開ける:
+# 借方 仕　入/軽減8%/内税 は3科目（8661・8521・8681）で一致したので科目を問わない（補助なし）。
+# 貸方 売　上/軽減8%/外税 は一致した 9251（補助なし）と 6121（補助つき 6121-0001）だけ。
+# 複合は 2D1C の「借方 軽減8%仕入＋借方 10%仕入／貸方 対象外」の並びだけ（どの行も補助なし）。
+# 消費税は 金額×8/108 の切捨てだけ。会社の端数処理が切捨てでないときは、端数が出ない金額だけ。
+# 売上で切捨てと四捨五入が分かれる金額は 6121 だけ（9251 は分かれない金額 11,880 でしか確かめていない）。
+# MF の移行の画面でこの根拠つきで確認した対応（jdl_evidence_id）のときだけ使う（弥生などには広げない）。
+REDUCED8_EVIDENCE_ID = "EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001"
 SALES10_ROUNDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-ROUNDING-6121-ROUNDTRIP-001"
 # 0877: JDL kept an explicit floor tax (364458 -> 33132, half-up would be 33133)
 # on 6121. Only this account is verified for floor/half-up-divergent amounts.
@@ -70,6 +82,8 @@ MF_NON_TAXABLE_PURCHASE = "非課税仕入"
 MF_NON_TAXABLE_SALES = "非課税売上"
 MF_OUT_OF_SCOPE = "対象外"
 MF_OUT_OF_SCOPE_PURCHASE = "対象外仕入"
+MF_PURCHASE_REDUCED_8 = "課税仕入 (軽)8%"
+MF_SALES_REDUCED_8 = "課税売上 (軽)8%"
 
 # Human tax mapping in this Context: MF identity -> (JDL 税区, JDL 課区, Evidence
 # that verified this exact JDL literal by real Import and re-export).
@@ -80,6 +94,8 @@ TAX_MAPPING_SPECS: dict[str, tuple[str, str, str]] = {
     MF_NON_TAXABLE_PURCHASE: ("", "非仕入", NONPUR_3181_EVIDENCE_ID),
     MF_NON_TAXABLE_SALES: ("", "非売上", NONSALE_EVIDENCE_ID),
     MF_SALES_10: ("10%", "売　上", SALES10_EVIDENCE_ID),
+    MF_PURCHASE_REDUCED_8: ("軽減8%", "仕　入", REDUCED8_EVIDENCE_ID),
+    MF_SALES_REDUCED_8: ("軽減8%", "売　上", REDUCED8_EVIDENCE_ID),
 }
 
 
@@ -292,12 +308,17 @@ COMPOSABLE_TAX_IDENTITIES = frozenset(
 ACCOUNT_INDEPENDENCE_MIN_ACCOUNTS = 3
 # Never generalized by the account count: 課税売上10% is valid only on the exact
 # JDL accounts with their own real Evidence (6121, 9251; 6122 is PENDING).
-ACCOUNT_SPECIFIC_ONLY = frozenset({("CREDIT", "JDL_SALES_10_EXTERNAL")})
+ACCOUNT_SPECIFIC_ONLY = frozenset({
+    ("CREDIT", "JDL_SALES_10_EXTERNAL"),
+    ("CREDIT", "JDL_SALES_REDUCED_8_EXTERNAL"),
+})
 TAXED_IDENTITY_PROFILES_1D1C = {
     JdlTaxSemantic.PURCHASE_10_INTERNAL.value: JdlEvidenceProfile.MF_TAX_EXCLUDED_PROPORTIONAL_1111,
     JdlTaxSemantic.SALES_10_EXTERNAL.value: JdlEvidenceProfile.MF_SALES10_EXCLUDED_PROPORTIONAL_1111,
     JdlTaxSemantic.NON_TAXABLE_PURCHASE.value: JdlEvidenceProfile.MF_NONPUR_PROPORTIONAL_1111,
     JdlTaxSemantic.NON_TAXABLE_SALES.value: JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111,
+    JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value: JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111,
+    JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value: JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111,
 }
 # Shapes whose grouping/row order is verified in this Tax Context, with the
 # Evidence for that shape. 2D2C is P01 (one 課税仕入 10% debit row).
@@ -371,6 +392,71 @@ def _line_capabilities() -> dict[tuple[str, str], TaxLineCapability]:
 
 
 LINE_CAPABILITIES = _line_capabilities()
+
+REDUCED8_SEMANTICS = frozenset({
+    JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value,
+    JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value,
+})
+# 軽減8%の往復で一致した科目（REDUCED8_EVIDENCE_ID）。LINE_CAPABILITIES とは分ける（弥生などの経路を変えない）
+REDUCED8_CAPABILITIES = {
+    ("DEBIT", JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value): TaxLineCapability(
+        "DEBIT", JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value,
+        frozenset({"8661", "8521", "8681"}), (REDUCED8_EVIDENCE_ID,),
+    ),
+    ("CREDIT", JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value): TaxLineCapability(
+        "CREDIT", JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value,
+        frozenset({"9251", "6121"}), (REDUCED8_EVIDENCE_ID,),
+    ),
+}
+REDUCED8_ROUNDING_VERIFIED_ACCOUNTS = frozenset({"6121"})
+# 複合で軽減8%が入ってよいのは、往復した #6 の形と並びだけ
+REDUCED8_VERIFIED_COMPOUND = {
+    (2, 1): (
+        ("DEBIT", JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value),
+        ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),
+    ),
+}
+
+
+def is_mf_reduced8_line(line: JournalLine, profile) -> bool:
+    """MF の移行の画面で、軽減8%の往復の根拠つきで人が確認した対応の行か."""
+    category = line.tax_info.category if line.tax_info else ""
+    mapping = profile.tax_mappings.get(category) if profile is not None and category else None
+    return bool(
+        mapping is not None
+        and mapping.status is MappingStatus.USER_CONFIRMED
+        and mapping.metadata.get("jdl_evidence_id") == REDUCED8_EVIDENCE_ID
+    )
+
+
+def reduced8_tax_amount(amount: Decimal) -> Decimal:
+    return (amount * Decimal("8") / Decimal("108")).quantize(Decimal("1"), rounding=ROUND_DOWN)
+
+
+def reduced8_tax_gaps(line: JournalLine, side: str, tax: str, account: str, context: JdlTargetContext) -> tuple[str, ...]:
+    """軽減8%の行の消費税: 往復で確かめた 8/108 の切捨てと、会社の端数処理が同じになるときだけ."""
+    gaps: list[str] = []
+    explicit = line.tax_info.tax_amount if line.tax_info else None
+    floor = reduced8_tax_amount(line.amount)
+    if explicit is not None and explicit != floor:
+        gaps.append("EXPLICIT_TAX_AMOUNT_UNVERIFIED")
+    raw = line.amount * Decimal("8") / Decimal("108")
+    every_rounding = {raw.quantize(Decimal("1"), rounding=item) for item in _ROUNDING.values()}
+    if len(every_rounding) > 1:
+        rounding = (
+            context.purchase_tax_rounding if side == "DEBIT" else context.sales_tax_rounding
+        )
+        if rounding is JdlTaxRounding.UNCONFIRMED:
+            gaps.append("JDL_TAX_ROUNDING_UNCONFIRMED")
+        elif rounding is not JdlTaxRounding.FLOOR:
+            gaps.append("EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED")
+        if (
+            tax == JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value
+            and raw.quantize(Decimal("1"), rounding=ROUND_DOWN) != raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            and account not in REDUCED8_ROUNDING_VERIFIED_ACCOUNTS
+        ):
+            gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
+    return tuple(gaps)
 
 
 def context_is_verified(context: JdlTargetContext) -> bool:
@@ -504,7 +590,7 @@ def match_evidence_for_occurrence(
     composition_gaps: tuple[str, ...] = ()
     if not identity_mismatches:
         composed, composition_gaps = compose_capabilities(
-            source, signature, has_partner=has_partner, context=context
+            source, signature, has_partner=has_partner, context=context, profile=profile
         )
         if composed is not None:
             return MfTaxEvidenceMatchResult(
@@ -588,6 +674,7 @@ def compose_capabilities(
     *,
     has_partner: bool,
     context: JdlTargetContext,
+    profile=None,
 ) -> tuple[MfTaxExcludedPatternEvidence | None, tuple[str, ...]]:
     """Release a journal only when every independent capability has Evidence.
 
@@ -618,10 +705,11 @@ def compose_capabilities(
         if tax == UNMAPPED_TAX:
             gaps.append("TAX_MAPPING_UNCONFIRMED")
             continue
-        if tax not in COMPOSABLE_TAX_IDENTITIES:
+        reduced8 = tax in REDUCED8_SEMANTICS and is_mf_reduced8_line(line, profile)
+        if tax not in COMPOSABLE_TAX_IDENTITIES and not reduced8:
             gaps.append("TAX_IDENTITY_NOT_COMPOSABLE")
             continue
-        capability = LINE_CAPABILITIES.get((side, tax))
+        capability = (REDUCED8_CAPABILITIES if reduced8 else LINE_CAPABILITIES).get((side, tax))
         if capability is None:
             gaps.append("TAX_SIDE_UNVERIFIED")
             continue
@@ -631,6 +719,9 @@ def compose_capabilities(
         support.extend(capability.evidence_ids)
         if tax != JdlTaxSemantic.NO_TAX.value:
             taxed.append((line, tax, subaccount))
+        if reduced8:
+            gaps.extend(reduced8_tax_gaps(line, side, tax, account, context))
+            continue
         explicit = line.tax_info.tax_amount if line.tax_info else None
         if explicit is not None:
             gap = explicit_tax_gap(explicit, line.amount, tax, context)
@@ -649,12 +740,27 @@ def compose_capabilities(
         for line, tax, subaccount in taxed
         if subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
     ] if shape == (1, 1) else []
-    if any(item not in TAX_SIDE_SUBACCOUNT_VERIFIED for item in tax_side_subaccounts):
+    if any(
+        item not in TAX_SIDE_SUBACCOUNT_VERIFIED and item not in REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED
+        for item in tax_side_subaccounts
+    ):
         # 税のある側の補助は、往復が一致した課区×側（TAX_SIDE_SUBACCOUNT_VERIFIED）だけ。
         # ほかは出力前の検査でも止まるので、ここで同じ理由を返す。
         gaps.append("TAX_SIDE_SUBACCOUNT_UNVERIFIED")
     elif tax_side_subaccounts:
-        support.append(TAX_SIDE_SUBACCOUNT_EVIDENCE_ID)
+        support.append(
+            REDUCED8_EVIDENCE_ID
+            if all(item in REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED for item in tax_side_subaccounts)
+            else TAX_SIDE_SUBACCOUNT_EVIDENCE_ID
+        )
+    reduced8_taxed = tuple((line.side.value, tax) for line, tax, _ in taxed)
+    if any(tax in REDUCED8_SEMANTICS for _side, tax in reduced8_taxed) and shape != (1, 1):
+        # 複合は往復した #6 の形・並びだけ（どの行も補助なし）
+        if REDUCED8_VERIFIED_COMPOUND.get(shape) != reduced8_taxed or any(
+            subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
+            for _side, _account, subaccount, _tax in signature
+        ):
+            gaps.append("REDUCED8_SHAPE_UNVERIFIED")
     generic_compound = shape in VERIFIED_COMPOUND_SHAPES
     gaps.extend(
         gap for gap in shape_tax_combination_gaps(
@@ -956,6 +1062,24 @@ def apply_tax_literals(
                 metadata={
                     "jdl_tax_scope": "売　上",
                     "jdl_tax_input_method": "外税",
+                    "jdl_evidence_id": evidence_id,
+                },
+            )
+            lines.append(replace(mapped_line, tax_info=info))
+        elif semantic in REDUCED8_SEMANTICS and is_mf_reduced8_line(source_line, profile):
+            # EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001: 仕　入/軽減8%/内税・売　上/軽減8%/外税、消費税は 8/108 の切捨て
+            # （MF の CSV に税額はない。組み立ての検査が、切捨てと会社の端数処理が同じになるときだけ通す）
+            literal = JDL_TAX_LITERALS[JdlTaxSemantic(semantic)]
+            explicit = source_line.tax_info.tax_amount if source_line.tax_info else None
+            info = TaxInfo(
+                category=literal.category,
+                rate=Decimal("8"),
+                tax_inclusion="EXCLUDED" if literal.input_method == "外税" else "INCLUDED",
+                reduced_rate=True,
+                tax_amount=explicit if explicit is not None else reduced8_tax_amount(mapped_line.amount),
+                metadata={
+                    "jdl_tax_scope": literal.scope,
+                    "jdl_tax_input_method": literal.input_method,
                     "jdl_evidence_id": evidence_id,
                 },
             )

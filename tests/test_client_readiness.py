@@ -15,7 +15,7 @@ class ClientReadinessTest(unittest.TestCase):
             for source in cr.SOURCES:
                 with self.subTest(setting=setting.label, source=source):
                     route = table.mf_route if source == "mf" else table.conversion_route
-                    expected = route(setting)[0] == table.WRITABLE
+                    expected = route(setting)[0] in (table.WRITABLE, table.PARTIAL)
                     answer = cr.check(source, setting.inclusive, setting.simplified, credit)
                     self.assertIs(answer.usable, expected, answer.headline)
                     self.assertIn(setting.label, answer.headline)
@@ -27,6 +27,15 @@ class ClientReadinessTest(unittest.TestCase):
         self.assertFalse(no.usable)
         self.assertIn("いまはまだ使えません", no.headline)
         self.assertTrue(cr.check("freee", False, True, None).usable)
+
+    def test_partial_rows_say_which_tax_categories_stop(self):
+        # MF→JDL 税込・個別対応は非課税売上が止まる（2026-12-08、税区分ごとの試し仕訳）。使えるが、止まる区分を見せる
+        # （税抜・一括比例の軽減8%は 0002 の往復で開けたので、そちらは「使えます」）
+        answer = cr.check("mf", True, False, "個別対応")
+        self.assertTrue(answer.usable)
+        self.assertIn("一部の税区分は止まります", answer.headline)
+        self.assertTrue(any("非課税売上" in line for line in answer.details))
+        self.assertNotIn("一部", cr.check("mf", False, False, "一括比例配分").headline)
 
     def test_missing_or_unknown_choices_give_no_answer(self):
         self.assertIsNone(cr.check(None, False, False, "一括比例配分").usable)

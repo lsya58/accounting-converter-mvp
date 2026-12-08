@@ -12,7 +12,7 @@ from accounting_converter.tools import jdl_company_route_table as table
 class JdlCompanyMessagesTest(unittest.TestCase):
     def test_blocked_company_settings_use_one_wording(self) -> None:
         for setting in table.SETTINGS:
-            for route in (table.mf_route, table.conversion_route):
+            for route in (table.mf_company_route, table.conversion_route):
                 verdict, reason = route(setting)
                 if verdict == table.NOT_WRITABLE:
                     with self.subTest(setting=setting.label, route=route.__name__):
@@ -24,7 +24,8 @@ class JdlCompanyMessagesTest(unittest.TestCase):
     def test_mf_verified_list_matches_what_the_code_writes(self) -> None:
         from accounting_converter.application.moneyforward_profile_setup import MF_VERIFIED_COMPANIES
 
-        writable = [setting for setting in table.SETTINGS if table.mf_route(setting)[0] == table.WRITABLE]
+        # 会社の設定として通る数（税区分ごとの試し仕訳の結果は jdl_company_route_table のテストが見る）
+        writable = [setting for setting in table.SETTINGS if table.mf_company_route(setting)[0] == table.WRITABLE]
         self.assertEqual(len(writable), len(MF_VERIFIED_COMPANIES.split("、")))
 
     def test_simplified_category_wording_is_the_same_on_both_routes(self) -> None:
@@ -50,7 +51,7 @@ class JdlCompanyMessagesTest(unittest.TestCase):
 
 
 def _mf_context(setting):
-    """table.mf_route と同じ文脈（税込・簡易）を作る."""
+    """table.mf_company_route と同じ文脈（税込・簡易）を作る."""
     from accounting_converter.adapters.output.jdl.models import (
         JdlContextConfirmationState, JdlContextProvenance, JdlSimplifiedBusinessCategory,
         JdlTargetContext, JdlTaxationMethod,
