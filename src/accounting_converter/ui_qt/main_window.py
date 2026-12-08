@@ -3940,7 +3940,7 @@ class CompanyMappingUpdateDialog(QDialog):
     def _refresh_yayoi_information_status(self) -> None:
         pending = [field for field in self.information_fields if not field.confirmed]
         description_journals = dict(self.review.optional_field_counts).get("description_character", 0)
-        lines = ["JDLに保持されない情報（JDLへは出さず、監査記録に残す）"]
+        lines = ["JDLに保持されない情報（JDLへは出さず、変換の控えに残す）"]
         if not self.information_fields:
             lines.append("該当する項目はありません。")
         for field in self.information_fields:
@@ -5654,7 +5654,7 @@ class CompanyDeleteDialog(QDialog):
     KEPT = ("対応設定（科目・補助科目・税区分などの変換プロファイル）",
             "承認台帳の記録",
             "JDL側の会社・データと、取込に使った元のJDL設定ファイル",
-            "仕訳データ（CSV）と、作成済みのJDL用CSV・監査記録",
+            "仕訳データ（CSV）と、作成済みのJDL用CSV・変換の控え",
             "ほかの会社の設定")
 
     def __init__(self, company_id: str, display_name: str, parent=None) -> None:

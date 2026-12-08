@@ -39,12 +39,12 @@ REASON_TEXT = {
     "CHECK_RAISED": "照合の途中でファイルを読み取れませんでした（形式・文字コードを確認してください）。",
     "FILES_CHANGED_DURING_CHECK": "照合中にファイルが変更されました。結果は使えません。もう一度照合してください。",
     "REEXPORT_NOT_COMPARABLE": "再出力CSVをJDLの30列形式として読み取れません（文字コード・見出し行・列数を確認してください）。",
-    "READY_ONLY_FILES_DO_NOT_MATCH": "READYのみ出力の記録（manifest・除外一覧・監査記録）が、この会社・元データ・出力CSVと一致しません。",
+    "READY_ONLY_FILES_DO_NOT_MATCH": "READYのみ出力の記録（manifest・除外一覧・変換の控え）が、この会社・元データ・出力CSVと一致しません。",
     "ACCEPTANCE_NOT_VERIFIED": "許容記録を確認できないため、合格として扱いません。",
     "NORMALIZATION_ACCEPTANCE_PENDING": "Evidenceのある情報欠落の許容判断が未記録です（税理士の判断。この画面では記録しません）。",
     "REEXPORT_NOT_COMPARED": "再出力との照合をしていません。",
-    "INFORMATION_OUTSIDE_JDL_FAIL": "JDLに入らない情報の監査記録が、この元データ・出力CSVと一致しないか見つかりません。",
-    "AUDIT_RECORD_NOT_FOUND_NEXT_TO_CSV": "監査記録（.audit.json）が出力CSVと同じフォルダにありません。CSVと一緒に保管してください。",
+    "INFORMATION_OUTSIDE_JDL_FAIL": "JDLに入らない情報の変換の控えが、この元データ・出力CSVと一致しないか見つかりません。",
+    "AUDIT_RECORD_NOT_FOUND_NEXT_TO_CSV": "変換の控え（.audit.json）が出力CSVと同じフォルダにありません。CSVと一緒に保管してください。",
     "JDL_ROUNDTRIP_FAIL": "元データ・出力CSV・再出力のどこかに説明できない差分があります（下の件数を確認してください）。",
     "CLOSING_ROWS_FAIL": "決算整理（13月）の行が期待と一致しません。",
     "VERDICT_NOT_PASS": "照合が合格していません。",
@@ -76,7 +76,7 @@ CATEGORY_TEXT = {
 }
 
 GUIDANCE = (
-    "出力CSVと監査記録（同じ名前＋.audit.json）は同じフォルダに置いたまま選んでください。",
+    "出力CSVと変換の控え（同じ名前＋.audit.json）は同じフォルダに置いたまま選んでください。",
     "再出力CSVは、JDLで出力CSVを取り込んだ後、同じ期間をJDLから書き出したものを選んでください。",
     "照合はファイルを読むだけで、元データ・出力CSV・再出力・会社設定は変更しません。",
 )
@@ -149,7 +149,7 @@ def _mf_rows(review: rr.RoundTripReview) -> list[tuple[str, str]]:
                  f"{reference['evidence_id']}（元データ・決算期・出力CSV・再出力が記録と一致。会社設定は記録に含まれません）"
                  if reference else "記録と一致する結果はありません"))
     rows.append(("④ JDLを経由したことの独立した証明", JDL_ROUTE_NOTE))
-    rows.append(("JDLに入らない情報", "MFは監査記録の対象外（保持できない情報がある仕訳は変換時に止めます）"))
+    rows.append(("JDLに入らない情報", "MFは変換の控えの対象外（保持できない情報がある仕訳は変換時に止めます）"))
     return rows
 
 
@@ -194,7 +194,7 @@ def count_rows(review: rr.RoundTripReview) -> tuple[tuple[str, str], ...]:
     if review.closing_verdict:
         rows.append(("決算整理（13月）の行", "一致" if review.closing_verdict == "PASS" else "不一致"))
     if review.verdict_information_outside_jdl:
-        rows.append(("JDLに入らない情報（監査記録）", {"PASS": "一致", "NOT_NEEDED": "対象なし"}.get(
+        rows.append(("JDLに入らない情報（変換の控え）", {"PASS": "一致", "NOT_NEEDED": "対象なし"}.get(
             review.verdict_information_outside_jdl, "不一致・見つからない")))
     ts = review.trailing_space
     if ts.get("rows"):
