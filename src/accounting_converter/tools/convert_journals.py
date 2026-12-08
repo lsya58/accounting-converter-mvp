@@ -70,6 +70,7 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
             if getattr(args, flag, False)
         ),
         drop_freee_reference=getattr(args, "drop_freee_reference_number", False),
+        carry_freee_description=getattr(args, "carry_freee_description", False),
     )
 
 
@@ -132,6 +133,7 @@ def _quick_check(args: argparse.Namespace) -> int:
         jdl_simplified_category=args.jdl_simplified_category,
         jdl_individual_confirmed=args.jdl_individual_confirmed,
         drop_freee_reference=args.drop_freee_reference_number,
+        carry_freee_description=args.carry_freee_description,
     )
     print(cc.check(request).render(), end="")
     return 0
@@ -163,6 +165,8 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
     parser.add_argument("--drop-freee-reference-number", action="store_true",
                         help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
+    parser.add_argument("--carry-freee-description", action="store_true",
+                        help="freee の取引先名・明細の文言（取引内容）を摘要に入れて変換する（取引先は「取引先:名前」）")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -185,6 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--jdl-individual-confirmed", action="store_true")
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
     quick.add_argument("--drop-freee-reference-number", action="store_true")
+    quick.add_argument("--carry-freee-description", action="store_true")
     quick.set_defaults(func=_quick_check)
     convert = sub.add_parser("convert", help="確定済みのシートで変換する")
     _common(convert)

@@ -172,3 +172,82 @@ class OuterTaxMergeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CarryDescriptionTest(OuterTaxMergeTest):
+    """取引先名・明細の文言を摘要に入れる（Reo の判断 2026-12-08、MF→JDL の取引先の引き継ぎと同じ形）。"""
+
+    def load_carry(self, *journals, carried=None):
+        path = Path(self.tmp.name) / "freee.csv"
+        path.write_bytes(_csv(NEW_CSV_97_HEADER, [row for j in journals for row in j]))
+        return load_freee_entries(path, carry_to_description=True, carried=carried)
+
+    @staticmethod
+    def descriptions(entry):
+        return {line.metadata["journal_row_description"] for line in entry.lines}
+
+    def test_statement_text_becomes_the_description(self):
+        carried = []
+        (entry,) = self.load_carry(auto_purchase(取引内容="E6 合成 デンキダイ"), carried=carried)
+        self.assertEqual({"E6 合成 デンキダイ"}, self.descriptions(entry))
+        self.assertEqual("E6 合成 デンキダイ", entry.description)
+        self.assertEqual([entry.id], carried)
+
+    def test_counterparty_is_appended_like_mf(self):
+        (entry,) = self.load_carry(invoice_sale(貸方取引先名="合成商事"))
+        self.assertEqual({"取引先:合成商事"}, self.descriptions(entry))
+        rows = journal("7", "8800000607", [{**side("借方", "合成現金", "500", memo="合成 入金"),
+                                            **side("貸方", "合成売掛", "500", memo="合成 入金"), "貸方取引先名": "合成商事"}],
+                       **by_deal("請求書"))
+        (entry,) = self.load_carry(rows)
+        self.assertEqual({"合成 入金 / 取引先:合成商事"}, self.descriptions(entry))
+
+    def test_both_remark_and_statement_text_stop(self):
+        rows = journal("8", "8800000608", [{**side("借方", "合成費用", "500", memo="合成 備考"),
+                                            **side("貸方", "合成口座", "500", memo="合成 備考")}],
+                       **by_deal("自動で経理", 取引内容="E6 合成 明細"))
+        with self.assertRaises(FreeeSourceError) as caught:
+            self.load_carry(rows)
+        self.assertIn("摘要に入れられない形", str(caught.exception))
+
+    def test_reference_number_is_never_dropped_silently(self):
+        with self.assertRaises(FreeeSourceError) as caught:
+            self.load_carry(invoice_sale(管理番号="INV-1", 貸方取引先名="合成商事"))
+        self.assertIn("管理番号がある", str(caught.exception))
+
+    def test_without_the_choice_it_still_stops_with_the_option_named(self):
+        with self.assertRaises(FreeeSourceError) as caught:
+            self.load(invoice_sale(貸方取引先名="合成商事"))
+        self.assertIn("摘要に入れる", str(caught.exception))
+
+
+from tests.test_freee_to_jdl import FreeeToJdlCase  # noqa: E402
+
+
+class CarryDescriptionToJdlTest(FreeeToJdlCase):
+    def test_jdl_description_and_report(self):
+        import csv as _csv_module
+        import io
+
+        rows = journal("9", "8800000609", [
+            {**side("借方", "合成現金", "11000"),
+             **side("貸方", "合成売上", "10000", "課税売上10%", "10", "500"), f"貸方{INCL}": "外税", "貸方取引先名": "合成商事"},
+            tax_row("貸方", "1000", "課税売上10%"),
+        ], day="2026-11-21", **by_deal("請求書"))
+        from tests.test_freee_to_jdl import FREEE_TO_JDL, JDL_ACCOUNTS
+
+        common = ("--from", "freee", "--to", "jdl", str(self.source(rows)), "--target-accounts",
+                  str(self.accounts(*JDL_ACCOUNTS)), "--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て",
+                  "--jdl-company", "税抜経理・原則課税", "--carry-freee-description")
+        sheet = self.dir / "sheet.csv"
+        code, report, err = self.run_tool("sheet", *common, "--out", str(sheet))
+        self.assertEqual(0, code, report + err)
+        out = self.dir / "jdl.csv"
+        code, report, err = self.run_tool("convert", *common, "--sheet", str(self.fill(sheet, FREEE_TO_JDL)),
+                                          "--out", str(out))
+        self.assertEqual(0, code, report + err)
+        self.assertIn("摘要に入れた仕訳 1 件", report)
+        body = list(_csv_module.reader(io.StringIO(out.read_bytes().decode("cp932"))))[1:]
+        self.assertEqual(1, len(body))
+        self.assertEqual(["11000", "1000"], body[0][21:23])
+        self.assertEqual("取引先:合成商事", body[0][23])
