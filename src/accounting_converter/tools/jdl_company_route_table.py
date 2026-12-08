@@ -111,7 +111,7 @@ def _mf_context(setting: CompanySetting, accounts=()):
     )
 
 
-def _probe_context(setting: CompanySetting, subaccounts: tuple = ()):
+def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: dict | None = None):
     """試し仕訳用の、人が確かめた状態の JDL 設定（科目一覧つき）."""
     from accounting_converter.adapters.output.jdl import (
         JdlAccountIdentity, JdlContextConfirmationState, JdlContextProvenance, JdlTargetContextBuilder,
@@ -125,15 +125,19 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = ()):
     )
 
     individual = setting.credit_method == "個別対応方式"
-    codes = {name: code for code, name in PROBE_ACCOUNTS.items()}
+    # accounts: コード → (MF の科目名, JDL の略名称, JDL の正式名称)。省略すると PROBE_ACCOUNTS
+    master = accounts or {code: (name, name, name) for code, name in PROBE_ACCOUNTS.items()}
+    codes = {mf_name: code for code, (mf_name, _short, _formal) in master.items()}
     built = JdlTargetContextBuilder().build(
         target_format_identity=jdl_ibex_cashbook_official_journal_import_schema_definition().identity,
         product="JDL IBEX 出納帳",
         version="35.5",
-        account_master=tuple(JdlAccountIdentity(name, code, name, name) for code, name in PROBE_ACCOUNTS.items()),
+        account_master=tuple(
+            JdlAccountIdentity(mf_name, code, short, formal) for code, (mf_name, short, formal) in master.items()
+        ),
         subaccounts=tuple(
-            JdlSubaccountIdentity(parent, name, "0001", "0001", name, True, codes[parent], name)
-            for parent, name in subaccounts
+            JdlSubaccountIdentity(parent, name, sub_code, sub_code, name, True, codes[parent], name)
+            for parent, name, sub_code in (_sub(item) for item in subaccounts)
         ),
         departments=(),
         tax_processing_mode=(
@@ -160,6 +164,11 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = ()):
     return built.context
 
 
+def _sub(item: tuple) -> tuple[str, str, str]:
+    """(親科目, 補助) または (親科目, 補助, 補助コード)."""
+    return (item[0], item[1], item[2] if len(item) > 2 else "0001")
+
+
 @dataclass(frozen=True)
 class ProbeRun:
     blocking_reasons: tuple[str, ...]
@@ -170,13 +179,16 @@ def run_mf_journals(
     setting: CompanySetting,
     journals: tuple[tuple[str, str, str, str, str], ...],
     *,
-    subaccounts: tuple[tuple[str, str], ...] = (),
+    subaccounts: tuple[tuple[str, ...], ...] = (),
     amount: int = 1100,
+    accounts: dict | None = None,
+    mf_rows: tuple[tuple[str, ...], ...] | None = None,
 ) -> ProbeRun:
     """架空の MF 仕訳（1ファイル）を、画面と同じ道すじで通す.
 
     科目一覧の読込（analyze）→ 人が確かめた形で会社設定を保存（save_confirmed_profile。保存できない税区分は
-    確かめられない）→ prepare → execute。subaccounts は (親科目, 補助) で、その親科目の行には補助を付ける。
+    確かめられない）→ prepare → execute。subaccounts は (親科目, 補助[, 補助コード]) で、その親科目の行には補助を付ける。
+    mf_rows を渡すと journals の代わりに、その MF の仕訳帳の行（19列）をそのまま使う（複合仕訳など）。
     """
     import csv
     import io
@@ -188,8 +200,8 @@ def run_mf_journals(
     from accounting_converter.infrastructure.conversion_profile_store import ConversionProfileStore
     from accounting_converter.infrastructure.jdl_target_context_loader import JdlTargetContextLoader
 
-    context = _probe_context(setting, subaccounts)
-    sub_of = dict(subaccounts)
+    context = _probe_context(setting, subaccounts, accounts)
+    sub_of = {parent: name for parent, name, _code in (_sub(item) for item in subaccounts)}
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(directory)
         context_path = folder / "JDL設定.json"
@@ -197,7 +209,9 @@ def run_mf_journals(
         buffer = io.StringIO(newline="")
         writer = csv.writer(buffer, lineterminator="\n", quoting=csv.QUOTE_ALL)
         writer.writerow(MONEYFORWARD_OBSERVED_HEADER)
-        for number, (_label, debit, debit_tax, credit, credit_tax) in enumerate(journals, 1):
+        if mf_rows is not None:
+            writer.writerows(mf_rows)
+        for number, (_label, debit, debit_tax, credit, credit_tax) in enumerate(() if mf_rows is not None else journals, 1):
             writer.writerow((str(number), f"2026/11/{number:02d}", debit, sub_of.get(debit, ""), "", "", debit_tax, "",
                              str(amount), credit, sub_of.get(credit, ""), "", "", credit_tax, "", str(amount),
                              f"試し仕訳{number}（架空）", "", ""))
@@ -236,10 +250,10 @@ def _confirm_subaccounts(profile, subaccounts):
     from accounting_converter.domain.mapping import MappingKey, MappingStatus, MappingType, MappingValue
 
     mappings = dict(profile.subaccount_context_mappings)
-    for parent, name in subaccounts:
+    for parent, name, code in (_sub(item) for item in subaccounts):
         mappings[MappingKey(MappingType.SUBACCOUNT, name, parent)] = MappingValue(
             name, name, MappingStatus.USER_CONFIRMED, parent,
-            {"target_code": "0001", "output_code": "0001", "output_name": name},
+            {"target_code": code, "output_code": code, "output_name": name},
         )
     return replace(profile, subaccount_context_mappings=mappings)
 
