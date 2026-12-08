@@ -116,9 +116,17 @@ class LoadTest(unittest.TestCase):
 
 
 class MixedRatesToJdlTest(FreeeToJdlCase):
-    def test_jdl_rows(self):
+    def test_jdl_stops_until_checked_on_device(self):
+        """税率の混ざった複合仕訳は、JDL への書き出し（この書き出し）では実機未確認なので止める."""
         code, report, out = self.run_convert(self.source(mixed_sale()))
-        self.assertEqual(0, code, report)
-        body = list(csv.reader(io.StringIO(out.read_bytes().decode("cp932"))))[1:]
-        self.assertEqual([("10%", "2200", "200"), ("軽減8%", "1080", "80")],
-                         [(row[19], row[21], row[22]) for row in body if row[21]])
+        self.assertEqual(1, code, report)
+        self.assertFalse(out.exists())
+        self.assertIn("複合仕訳を、JDL に取り込めるかはまだ確認していません", report)
+
+
+class MergeMarkTest(unittest.TestCase):
+    def test_merge_marks_the_entry_and_the_reason_has_text(self):
+        from accounting_converter.application import freee_target as ft
+        self.assertIn("JDL_MIXED_TAX_COMPOUND_UNVERIFIED", ft.BLOCKER_TEXTS)
+        merged = merge_tax_rows_per_category(entry_of(mixed_sale()))
+        self.assertTrue(merged.metadata["freee_tax_rows_merged_per_category"])

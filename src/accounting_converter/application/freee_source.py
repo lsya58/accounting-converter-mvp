@@ -149,6 +149,10 @@ def merge_tax_line(entry: JournalEntry) -> JournalEntry | None:
     return replace(entry, lines=lines, metadata={**entry.metadata, ROW_ORDER_KEY: rows})
 
 
+# 税区分ごとに戻した仕訳の印。JDL への書き出しは、税率の混ざった複合仕訳を実機で確かめるまで止める（journal_import）
+PER_CATEGORY_MERGED_KEY = "freee_tax_rows_merged_per_category"
+
+
 def merge_tax_rows_per_category(entry: JournalEntry) -> JournalEntry | None:
     """税区分ごとに消費税の行がある仕訳（8% と 10% が混ざった仕訳など）を、組ごとに本体に戻す。
     組の決め方は freee_tax_lines.pair_tax_rows_per_category（本体1行＋消費税の行1行の組だけ。按分はしない）."""
@@ -175,7 +179,7 @@ def merge_tax_rows_per_category(entry: JournalEntry) -> JournalEntry | None:
     tax_rows = {entry.lines[i].metadata.get(LINE_ROW_KEY) for i in removed}
     rows = tuple(row for row in entry.metadata.get(ROW_ORDER_KEY, ()) if row not in tax_rows)
     kept = [line for i, line in enumerate(lines) if i not in removed]
-    return replace(entry, lines=kept, metadata={**entry.metadata, ROW_ORDER_KEY: rows})
+    return replace(entry, lines=kept, metadata={**entry.metadata, ROW_ORDER_KEY: rows, PER_CATEGORY_MERGED_KEY: True})
 
 
 # 税区分ごとに消費税の行を本体に戻せた仕訳だけ、ここでは止めない理由（形・消費税の行の特定は上の組の条件で確かめた）

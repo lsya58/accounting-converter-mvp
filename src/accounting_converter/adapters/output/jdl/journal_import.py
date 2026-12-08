@@ -306,6 +306,10 @@ def plan_entries(
             plan.blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_CLOSING_UNVERIFIED")
         if not entry.is_balanced():
             plan.blockers.append("SYSTEM_EVIDENCE:UNBALANCED")
+        # freee の 8%・10% が混ざった仕訳（税区分ごとの消費税の行を戻したもの）: 課税の行が複数ある複合仕訳を JDL に
+        # 取り込めるかは、この書き出しではまだ実機で確かめていない（MF→JDL の 2D1C は移行の画面の別の書き出し）
+        if entry.metadata.get("freee_tax_rows_merged_per_category"):
+            plan.blockers.append("SYSTEM_EVIDENCE:JDL_MIXED_TAX_COMPOUND_UNVERIFIED")
         rows = journal_physical_rows(entry)
         if rows is None:
             plan.blockers.append("SYSTEM_IMPLEMENTATION:PHYSICAL_ROWS_MISSING")
