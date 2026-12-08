@@ -129,6 +129,8 @@ MF・freee・JDL の論点ごとの取得状況（取れている／いま取れ
 
 同日夜: freee の2つ目のテスト事業所（税込経理・簡易課税）でも同じプローブを確認した。税込経理でも明示した税額はそのまま 1 行に入り、簡易課税の事業所でも本則の税区分名が黙って受け付けられる（事業区分は運べない）。結果は [evidence_collection_20261205_freee_taxincl_simplified.md](evidence_collection_20261205_freee_taxincl_simplified.md)。判定は変えていない。
 
+2026-12-08 夜: freee の残り（E6）を Chrome で取った（[tests/evidence/freee_e6_t1/README.md](../../tests/evidence/freee_e6_t1/README.md)）。振替伝票と手動以外の登録方法（自動で経理・請求書・口座振替・家事按分・減価償却）の新CSV、開始残高（仕訳帳には出ない）、勘定科目のファイル取込、簡易課税の行ごとの事業区分（課売上N → 弥生 簡売N・JDL 課区 6N・ミロク 業種 N）を観測した。判定・件数は変えていない。
+
 2026-12-06 未明: JDL のエビデンス用会社 0002 で共通Probe（26仕訳）と freee→JDL の検証用 3仕訳を取り込み、再出力した（[tests/evidence/coverage_jdl_pc3/README.md](../../tests/evidence/coverage_jdl_pc3/README.md)）。JDL は CP932 の IBM 拡張文字（髙・﨑・ⅲ）を黙って「・」にするので、JDL への書き出しは摘要にこれらの文字があれば止めるようにした（JDL-OUT-DESCRIPTION-CHARACTER）。実データ（MF 482件・弥生）にこれらの文字があると READY が減る可能性があり、Reo の PC の非公開テストで確認が必要。
 
 同日: JDL に設定の違うエビデンス用会社 0003（税込・個別対応）・0004（簡易課税）・0005（端数 四捨五入）を作り、同じデータを取り込んだ（[tests/evidence/coverage_jdl_pc3_settings/README.md](../../tests/evidence/coverage_jdl_pc3_settings/README.md)）。税込経理の会社は税額なしの形だけ、簡易課税の会社は売上の課区「売N種」だけを受け付ける。JDL への書き出しの対象は引き続き税抜・原則の会社だけで、判定は変えていない。Reo の PC の全テスト（2063 件）は実データ系を含めて通過（失敗 1 件は Windows の改行の不具合で PR 35 で修正済み）。弥生 会社A は 2026-12-06 に確認し、PR #34 の前後で READY 2,479・除外 35 のまま（IBM 拡張文字で止まった仕訳 0 件）。
