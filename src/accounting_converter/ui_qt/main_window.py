@@ -533,7 +533,7 @@ class AccountingConverterMainWindow(QMainWindow):
         decision_row = QHBoxLayout()
         self.migration_status_button = ui.make_button(
             "税理士の判断・未移行の仕訳を開く…",
-            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認はCLI）")
+            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は担当者の正式手順）")
         self.migration_status_button.clicked.connect(self._open_migration_status)
         decision_row.addWidget(self.migration_status_button)
         decision_row.addStretch(1)
@@ -607,7 +607,7 @@ class AccountingConverterMainWindow(QMainWindow):
             "部分集合照合はそのCSV自体をJDLへ取り込んだ確認（実機E2E）ではありません。")
         self.runs_note.setObjectName("muted")
         self.runs_note.setWordWrap(True)
-        runs_layout.addWidget(self.runs_note)
+        runs_layout.addWidget(CollapsibleSection("この一覧の見方（確かめ方の詳しい説明）", self.runs_note))
         self.runs_card.hide()
         layout.addWidget(self.runs_card)
         self.result_card, result_layout = self._card("変換結果")
@@ -1471,7 +1471,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self._render_run_cards(hv.run_cards(result) if rows else ())
         self.runs_card.setVisible(hv.is_yayoi(state))
         self.runs_message.setText(
-            "この元データと同じフォルダにある変換できる仕訳だけの出力です。出力の内容（SHA-256）で識別し、ファイル名では判断しません。"
+            "この元データと同じフォルダにある、変換できる仕訳だけの出力です。ファイル名ではなく中身で見分けます。"
             "古い出力やファイルは削除・上書きしません。" if rows else
             "診断中です…" if busy and result is None else
             "この元データと同じフォルダに変換できる仕訳だけの出力はありません。")
@@ -1497,8 +1497,19 @@ class AccountingConverterMainWindow(QMainWindow):
             heading.setObjectName("detailCardTitle")
             heading.setWordWrap(True)
             box.addWidget(heading)
+            # 本文は「いつ・何件・確かめ済みか・止まる理由」だけ。識別用の SHA-256 と記録の転記は「詳しく」にたたむ
+            technical = [line for line in lines if line.startswith(("出力のSHA-256", "記録（"))]
             for line in lines:
-                box.addWidget(ui.WrappingLabel("・" + line))
+                if line not in technical:
+                    box.addWidget(ui.WrappingLabel("・" + line))
+            if technical:
+                detail = QWidget()
+                detail_box = QVBoxLayout(detail)
+                detail_box.setContentsMargins(12, 0, 0, 0)
+                detail_box.setSpacing(2)
+                for line in technical:
+                    detail_box.addWidget(ui.WrappingLabel("・" + line))
+                box.addWidget(CollapsibleSection("詳しく（識別用の値・記録）", detail))
             self.runs_box.addWidget(card)
             self.run_cards.append(card)
 
