@@ -262,6 +262,40 @@ def _side(
     return [code, "", "", sub, "", scope, category, method, str(amount), tax_text]
 
 
+# 税率の混ざった課税の行がある複合仕訳で、実機で確かめた形（EVID-FREEE-JDL-35-5-MIXED-RATE-0002-ROUNDTRIP-001、
+# tests/evidence/freee_jdl_mixed_rate_0002_t1）。行ごとに（借方, 貸方）の種類。並びも含めてこのとおりの仕訳だけを通す。
+# 会社は 0002 と同じ 税抜・原則・一括比例配分・切捨て だけ（端数の出る金額は切捨てでしか確かめていない）。
+_MIXED_COMPOUND_SHAPES = frozenset({
+    (("OUT", "S10"), (None, "S8R")),   # M1 売上の税率混在 1D2C
+    (("P10", "OUT"), ("P8R", None)),   # M2 仕入の税率混在 2D1C
+    (("P8R", "OUT"), ("P10", None)),   # M3 同（並びが逆、端数）
+    (("P10", "S10"), ("OUT", None)),   # M4 売上と仕入が同じ仕訳
+})
+_MIXED_KINDS = {
+    ct.purchase("10"): "P10", ct.purchase("8", True): "P8R", ct.sales("10"): "S10", ct.sales("8", True): "S8R",
+    ct.OUT_OF_SCOPE: "OUT",
+}
+
+
+def _mixed_compound_verified(entry: JournalEntry, source_vendor: str, *, company: str, tax_method: str,
+                             rounding: str) -> bool:
+    if company != TAX_EXCLUSIVE or tax_method != "一括比例配分" or rounding != "切捨て":
+        return False
+    rows = journal_physical_rows(entry)
+    if rows is None:
+        return False
+
+    def kind(line):
+        if line is None:
+            return None
+        if line.tax_info is None or not line.tax_info.category:
+            return "?"
+        source = ct.lookup(source_vendor, line.tax_info.category, line.tax_info.invoice_classification)
+        return _MIXED_KINDS.get(source.tax, "?") if source else "?"
+
+    return tuple((kind(row.debit), kind(row.credit)) for row in rows) in _MIXED_COMPOUND_SHAPES
+
+
 def plan_entries(
     entries: Sequence[JournalEntry],
     source_vendor: str,
@@ -308,7 +342,8 @@ def plan_entries(
             plan.blockers.append("SYSTEM_EVIDENCE:UNBALANCED")
         # freee の 8%・10% が混ざった仕訳（税区分ごとの消費税の行を戻したもの）: 課税の行が複数ある複合仕訳を JDL に
         # 取り込めるかは、この書き出しではまだ実機で確かめていない（MF→JDL の 2D1C は移行の画面の別の書き出し）
-        if entry.metadata.get("freee_tax_rows_merged_per_category"):
+        if entry.metadata.get("freee_tax_rows_merged_per_category") and not _mixed_compound_verified(
+                entry, source_vendor, company=company, tax_method=tax_method, rounding=rounding):
             plan.blockers.append("SYSTEM_EVIDENCE:JDL_MIXED_TAX_COMPOUND_UNVERIFIED")
         rows = journal_physical_rows(entry)
         if rows is None:

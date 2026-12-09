@@ -104,16 +104,45 @@ class PackTest(unittest.TestCase):
         self.assertEqual(SOURCE.read_bytes(), source)
         self.assertEqual(IMPORT.read_bytes(), pack)
 
-    def test_every_journal_is_stopped_today(self):
+    def test_checked_shapes_now_write_the_pack_itself(self):
+        """PASS（2026-12-10）のあと: 止めの印があっても、確かめた4つの形は同じ行で書く."""
+        source, pack, _ = build()
+        plans = self.plans(source)
+        self.assertEqual([[], [], [], []], [p.blockers for p in plans])
+        self.assertEqual(pack, jdi.render(plans).encode("cp932"))
+
+    def test_other_company_settings_still_stop(self):
         source, _, _ = build()
+        # 四捨五入・個別対応は今の書き出しがそもそも受け付けない（plan_entries が止める）。税込の会社で確かめる
+        for kwargs in ({"company": "税込経理・原則課税"},):
+            with self.subTest(**kwargs):
+                try:
+                    plans = self.plans(source, **kwargs)
+                except jdi.JdlJournalImportError:
+                    continue
+                self.assertTrue(all(MIXED in p.blockers for p in plans if p.blockers), [p.blockers for p in plans])
+                self.assertTrue(any(MIXED in p.blockers for p in plans))
+
+    def test_unchecked_order_still_stops(self):
+        """M1 の売上 10%・8% の並びを入れ替えた形は確かめていない."""
+        rows = journal("1", "8800009811", [
+            {**side("借方", "架空現金", "3280", memo="架空"),
+             **side("貸方", "架空雑収入", "1000", "課税売上8%（軽）", "8", "", "架空"), **R8C},
+            side("貸方", "架空雑収入", "2000", "課税売上10%", "10"),
+            tax_row("貸方", "200", "課税売上10%"),
+            {**tax_row("貸方", "80", "課税売上8%（軽）", rate="8"), **R8C},
+        ], day=DAY.format(5))
+        plans = self.plans(_csv(NEW_CSV_97_HEADER, list(rows)))
+        self.assertIn(MIXED, plans[0].blockers)
+
+    @staticmethod
+    def plans(source, **kwargs):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "freee.csv"
             path.write_bytes(source)
             entries = load_freee_entries(path)
-        plans = jdi.plan_entries(entries, ct.FREEE, ACCOUNTS, tax_method="一括比例配分", rounding="切捨て",
-                                 company="税抜経理・原則課税")
-        self.assertTrue(all(MIXED in p.blockers for p in plans))
-
+        options = {"tax_method": "一括比例配分", "rounding": "切捨て", "company": "税抜経理・原則課税", **kwargs}
+        return jdi.plan_entries(entries, ct.FREEE, ACCOUNTS, **options)
 
 if __name__ == "__main__":
     unittest.main()
