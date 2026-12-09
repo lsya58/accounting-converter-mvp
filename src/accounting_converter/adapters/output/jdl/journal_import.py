@@ -277,13 +277,18 @@ _MIXED_KINDS = {
 }
 
 
-def _mixed_compound_verified(entry: JournalEntry, source_vendor: str, *, company: str, tax_method: str,
-                             rounding: str) -> bool:
+def _mixed_compound_verified(entry: JournalEntry, source_vendor: str, accounts: Mapping[AccountKey, TargetAccountChoice],
+                             *, company: str, tax_method: str, rounding: str) -> bool:
     if company != TAX_EXCLUSIVE or tax_method != "一括比例配分" or rounding != "切捨て":
         return False
     rows = journal_physical_rows(entry)
     if rows is None:
         return False
+    # 往復した仕訳はどの行も補助なし。元の補助、または書き出し先の補助が1行でもあれば通さない
+    for line in entry.lines:
+        target = accounts.get((line.account or "", line.sub_account or None))
+        if line.sub_account or target is None or account_and_sub(target)[1]:
+            return False
 
     def kind(line):
         if line is None:
@@ -343,7 +348,7 @@ def plan_entries(
         # freee の 8%・10% が混ざった仕訳（税区分ごとの消費税の行を戻したもの）: 課税の行が複数ある複合仕訳を JDL に
         # 取り込めるかは、この書き出しではまだ実機で確かめていない（MF→JDL の 2D1C は移行の画面の別の書き出し）
         if entry.metadata.get("freee_tax_rows_merged_per_category") and not _mixed_compound_verified(
-                entry, source_vendor, company=company, tax_method=tax_method, rounding=rounding):
+                entry, source_vendor, accounts, company=company, tax_method=tax_method, rounding=rounding):
             plan.blockers.append("SYSTEM_EVIDENCE:JDL_MIXED_TAX_COMPOUND_UNVERIFIED")
         rows = journal_physical_rows(entry)
         if rows is None:

@@ -135,14 +135,22 @@ class PackTest(unittest.TestCase):
         plans = self.plans(_csv(NEW_CSV_97_HEADER, list(rows)))
         self.assertIn(MIXED, plans[0].blockers)
 
+    def test_subaccount_on_any_line_stops(self):
+        """往復した仕訳はどれも補助なし。書き出し先の科目に補助を付けた行が1つでもあれば止める."""
+        source, _, _ = build()
+        with_sub = {**ACCOUNTS, ("架空現金", None): FreeeAccount("1111 現金", "0001")}
+        plans = self.plans(source, accounts=with_sub)
+        # M1・M2・M4 は現金の行がある。M3（預金）は補助なしのまま通る
+        self.assertEqual([True, True, False, True], [MIXED in p.blockers for p in plans])
+
     @staticmethod
-    def plans(source, **kwargs):
+    def plans(source, accounts=ACCOUNTS, **kwargs):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "freee.csv"
             path.write_bytes(source)
             entries = load_freee_entries(path)
         options = {"tax_method": "一括比例配分", "rounding": "切捨て", "company": "税抜経理・原則課税", **kwargs}
-        return jdi.plan_entries(entries, ct.FREEE, ACCOUNTS, **options)
+        return jdi.plan_entries(entries, ct.FREEE, accounts, **options)
 
 if __name__ == "__main__":
     unittest.main()
