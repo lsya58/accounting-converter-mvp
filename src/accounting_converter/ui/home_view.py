@@ -373,7 +373,7 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
             accountant = _n(review_journals)
             accountant_hint = f"仕訳（判断待ちの項目 {_n(yayoi['pending_items'])}件）"
             approvals = _n(yayoi["approvals_in_force"])
-            approvals_hint = "記録済みの承認（記録は担当者の正式手順のみ。この画面ではできません）"
+            approvals_hint = "記録済みの承認（記録は画面ではできません。開発側で記録します）"
             if yayoi.get("ledger_error"):
                 approvals, approvals_hint = "—", "承認台帳を読めません: " + yayoi["ledger_error"]
             if yayoi["ready"] + yayoi["blocked"] != yayoi["total"]:
@@ -384,7 +384,7 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
                     "diagnosis", "詳しい点検で理由を見る", 3))
             if review_journals:
                 actions.append(NextAction(
-                    f"税理士の判断が必要な仕訳が {_n(review_journals)}仕訳あります（試算はこの画面、承認の記録は担当者の正式手順）。",
+                    f"税理士の判断が必要な仕訳が {_n(review_journals)}仕訳あります（試算はこの画面。承認の記録は画面ではできず、開発側で記録します）。",
                     "review", "② の画面で税理士の判断を見る", 4))
             runs = tuple(yayoi.get("runs") or ())
             usable = [r for r in runs if r.get("usable")]

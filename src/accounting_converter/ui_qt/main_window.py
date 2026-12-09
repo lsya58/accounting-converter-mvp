@@ -533,7 +533,7 @@ class AccountingConverterMainWindow(QMainWindow):
         decision_row = QHBoxLayout()
         self.migration_status_button = ui.make_button(
             "税理士の判断・未移行の仕訳を開く…",
-            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は担当者の正式手順）")
+            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は画面ではできず、開発側で記録します）")
         self.migration_status_button.clicked.connect(self._open_migration_status)
         decision_row.addWidget(self.migration_status_button)
         decision_row.addStretch(1)
