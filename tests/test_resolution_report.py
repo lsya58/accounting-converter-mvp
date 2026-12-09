@@ -619,7 +619,7 @@ class QtTest(unittest.TestCase):
         self.assertTrue(saved.unsaved_note.isHidden())
         self.assertIn("変換できる仕訳だけを出力", saved.ready_only_button.text())
         self.assertEqual(saved.migration_button.text(), "税理士の判断・未移行の仕訳を開く…")
-        self.assertEqual(saved.windowTitle(), "変換診断（理由別）")
+        self.assertEqual(saved.windowTitle(), "詳しい点検（理由別）")
         unsaved = self._own(ResolutionCenterDialog(WithBoth(self._report()), "c", Path("s"), {}, None,
                                                    unsaved_changes=True))
         self.assertTrue(unsaved.ready_only_button.isHidden())     # a file from the SAVED settings: not over unsaved

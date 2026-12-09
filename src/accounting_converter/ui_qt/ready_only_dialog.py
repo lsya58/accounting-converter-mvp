@@ -30,7 +30,7 @@ COLUMNS = ("元の行", "日付", "伝票No.", "借方金額合計", "除外の�
 def counts_html(plan) -> str:
     return (f"<span style='font-size:16px; font-weight:700'>入力 {plan.total_journals:,}仕訳 ＝ "
             f"変換対象（変換できる仕訳） {plan.ready_count:,}仕訳 ＋ 除外（未移行のまま残る） {plan.excluded_count:,}仕訳</span><br>"
-            "除外する仕訳は、変換診断で止まった仕訳です。止まった仕訳は出力に含まれません。"
+            "除外する仕訳は、詳しい点検で止まった仕訳です。止まった仕訳は出力に含まれません。"
             "件数は仕訳の数です（CSVの行数・借貸の明細行数ではありません）。")
 
 

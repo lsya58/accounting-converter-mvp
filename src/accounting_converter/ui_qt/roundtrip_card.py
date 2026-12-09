@@ -265,7 +265,7 @@ class RoundTripCard(QFrame):
     def refresh(self) -> None:
         company_id, company_text, source = self._selection()
         self.company_label.setText(company_text or "会社が選択されていません")
-        self.source_label.setText(source.name if source else "元データが選択されていません（データ取込で選んでください）")
+        self.source_label.setText(source.name if source else "元データが選択されていません（「① ファイルを入れる」で選んでください）")
         self.candidate_label.setText(self.candidate.name if self.candidate else "まだ選択されていません")
         fiscal_year_end = self._period_fy() if company_id else None
         moneyforward = fiscal_year_end is not None

@@ -286,7 +286,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.context_file_label = QLabel("仕訳データ: 未選択")
         self.context_file_label.setObjectName("sectionTitle")
         self.context_file_label.setAccessibleName("作業中の仕訳データ")
-        self.subtitle = QLabel("Money Forward / 弥生の仕訳データをJDL用CSVへ安全に変換します")
+        self.subtitle = QLabel("顧問先の仕訳を、事務所の会計ソフトに取り込めるファイルにします（元のファイルは変えません）")
         self.subtitle.setObjectName("subtitle")
         self.subtitle.setWordWrap(True)
         texts.addWidget(self.context_file_label)
@@ -391,7 +391,7 @@ class AccountingConverterMainWindow(QMainWindow):
         next_row = QHBoxLayout()
         next_row.addStretch(1)
         self.import_next_button = ui.make_button(
-            "変換診断を開く", description="読み込んだ仕訳データの実行前チェックの結果を表示します")
+            "詳しい点検を開く", description="読み込んだ仕訳データの実行前チェックの結果を表示します")
         self.import_next_button.clicked.connect(lambda _checked=False: self.show_page(hv.NAV_DIAGNOSIS))
         next_row.addWidget(self.import_next_button)
         layout.addLayout(next_row)
@@ -514,7 +514,7 @@ class AccountingConverterMainWindow(QMainWindow):
         mapping_row.addWidget(self.settings_action)
         mapping_row.addStretch(1)
         self.review_to_diagnosis = ui.make_button(
-            "変換診断へ（理由別）", "subtle", description="変換診断ページを表示します（ページの切り替えのみ。保存しません）")
+            "詳しい点検へ（理由別）", "subtle", description="詳しい点検のページを表示します（ページの切り替えのみ。保存しません）")
         self.review_to_diagnosis.clicked.connect(lambda _checked=False: self.show_page(hv.NAV_DIAGNOSIS))
         mapping_row.addWidget(self.review_to_diagnosis)
         mapping_layout.addLayout(mapping_row)
@@ -1636,7 +1636,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.subtitle.setText(
             "JDLの仕訳データを別のJDL会社用CSVへ安全に移行します"
             if selected_company is not None and selected_company.source_label == "JDL"
-            else "Money Forward / 弥生の仕訳データをJDL用CSVへ安全に変換します"
+            else "顧問先の仕訳を、事務所の会計ソフトに取り込めるファイルにします（元のファイルは変えません）"
         )
         self.company_combo.blockSignals(True)
         self.company_combo.clear()
@@ -1747,7 +1747,7 @@ class AccountingConverterMainWindow(QMainWindow):
                 "保存したファイルをJDLで読み込んでください。"
                 if presentation.status is UserFacingStatus.SUCCESS
                 else "全件を変換できます。" if presentation.conversion_enabled
-                else "全件の変換はまだできません（変換診断を確認してください）。"))
+                else "全件の変換はまだできません（「詳しい点検」で理由を確認してください）。"))
         self._settings_stale = True
         if self.nav.current == hv.NAV_SETTINGS:
             self._render_settings()
@@ -2952,7 +2952,7 @@ class CompanyMappingUpdateDialog(QDialog):
         if self.is_yayoi:
             # Kept as a dialog on purpose: it opens ON this dialog, so unsaved choices stay here (the page would
             # require closing this dialog first). It diagnoses the SAVED settings only and says so.
-            self.readiness_button = QPushButton("変換診断（理由別）…")
+            self.readiness_button = QPushButton("詳しい点検（理由別）…")
             self.readiness_button.setToolTip(
                 "保存済みの設定で、変換できない仕訳の理由と対応方法を確認します（設定や承認は変更しません）。"
                 "この画面の未保存の変更は残り、診断には含まれません")

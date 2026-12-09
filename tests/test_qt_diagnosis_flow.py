@@ -147,7 +147,7 @@ class ReDiagnosisTest(PagesTestBase):
 
 
 class MappingDialogEntryTest(PagesTestBase):
-    """対応の確認 → 変換診断（理由別）: kept as a dialog ON the confirmation dialog, so its unsaved choices stay."""
+    """対応の確認 → 詳しい点検（理由別）: kept as a dialog ON the confirmation dialog, so its unsaved choices stay."""
 
     class Recorder:
         instances = []
@@ -170,7 +170,7 @@ class MappingDialogEntryTest(PagesTestBase):
     def test_the_entry_keeps_the_unsaved_choices_and_tells_the_diagnosis_about_them(self):
         type(self).Recorder.instances = []
         dialog = self._dialog()
-        self.assertEqual(dialog.readiness_button.text(), "変換診断（理由別）…")
+        self.assertEqual(dialog.readiness_button.text(), "詳しい点検（理由別）…")
         self.assertIn("未保存の変更は残り", dialog.readiness_button.toolTip())
         with mock.patch.object(resolution_center, "ResolutionCenterDialog", self.Recorder):
             dialog.readiness_button.click()
