@@ -978,9 +978,12 @@ class JdlOutputPreflight:
             )
             self._validate_optional_subaccount(debit, entry, errors)
         elif evidence is JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111:
-            # EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001: 借方 仕　入/軽減8%/内税、税のある側に補助なし
+            # EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001: 借方 仕　入/軽減8%/内税。
+            # 税のある側の補助は EVID-MF-JDL-35-5-REDUCED8-SUBACCOUNT-8621-0002-ROUNDTRIP-001（8621-0001）。
+            # どの科目で補助を許すかは変換の流れの側で絞る（8621 だけ）。ここでは master との一致を確かめる。
             self._validate_tax(
                 debit, credit, entry, included=False, errors=errors,
+                allow_tax_side_subaccount=True,
                 expected_category=TAX_CATEGORY_REDUCED_EIGHT_PERCENT,
                 expected_reduced_rate=True,
                 allow_opposite_subaccount=True,

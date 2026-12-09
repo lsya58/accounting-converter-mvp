@@ -134,10 +134,26 @@ class Batch20261209PacksTest(unittest.TestCase):
             self.assertEqual(("8621", "0001", "仕　入", "軽減8%", "内税", str(tax)), (a[3], a[6], a[8], a[9], a[10], a[12]))
         self.assertEqual(247, int((Decimal(3334) * 8 / 108).quantize(Decimal("1"))))  # 四捨五入なら 247
 
+    def test_a_opened_writes_the_round_tripped_bytes(self) -> None:
+        # a は 2026-12-09 に 0002 で PASS（2件一致）。今の経路は、往復したパックと同じバイトを書く
+        run = table.run_mf_journals(SETTINGS["税抜・原則・一括比例配分"], (), accounts=A_ACCOUNTS,
+                                    mf_rows=A_ROWS, subaccounts=A_SUBACCOUNTS)
+        self.assertEqual((), tuple(run.blocking_reasons))
+        self.assertEqual(pack_a()[1], run.output)
+
+    def test_a_opens_only_8621(self) -> None:
+        # 往復した科目は 8621 だけ。ほかの科目の補助に軽減8%仕入を入れる形は止まったまま
+        accounts = {**A_ACCOUNTS, "8661": ("事務用品費", "事務用品", "事務用品費")}
+        rows = tuple(
+            tuple("事務用品費" if cell == "消耗品費" else cell for cell in row) for row in A_ROWS
+        )
+        run = table.run_mf_journals(SETTINGS["税抜・原則・一括比例配分"], (), accounts=accounts, mf_rows=rows,
+                                    subaccounts=(("事務用品費", "テスト補助01", "0001"),))
+        self.assertIsNone(run.output)
+        self.assertIn("補助科目つきで消費税のある仕訳は、まだ確かめていない", run.blocking_reasons[0])
+
     def test_routes_still_stop_these_shapes_today(self) -> None:
-        # 往復が一致して開けるまでは、今の経路はこの3つを書かない
-        self.assertIsNone(table.run_mf_journals(SETTINGS["税抜・原則・一括比例配分"], (), accounts=A_ACCOUNTS,
-                                                mf_rows=A_ROWS, subaccounts=A_SUBACCOUNTS).output)
+        # 往復が一致して開けるまでは、今の経路は b・c を書かない
         self.assertIsNone(table.run_mf_journals(SETTINGS["税込・原則・個別対応"], (), accounts=B_ACCOUNTS,
                                                 mf_rows=B_ROWS).output)
         self.assertIsNone(table.run_mf_journals(SETTINGS["税抜・簡易"], (), accounts=C_ACCOUNTS, mf_rows=C_ROWS).output)

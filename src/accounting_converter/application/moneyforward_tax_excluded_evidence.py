@@ -53,6 +53,11 @@ TAX_SIDE_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROU
 REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED = frozenset({
     ("CREDIT", JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value),
 })
+# 借方 仕　入/軽減8%/内税 の税のある側の補助（0002 往復 2026-12-09、Reo の例外決定で1回だけ。
+# tests/evidence/mf_jdl_batch_20261209/a_0002_reduced8_subaccount、8621-0001 で2件一致）。
+# 往復した科目は 8621 だけなので、科目は広げない（補助コードは問わない）。
+REDUCED8_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-REDUCED8-SUBACCOUNT-8621-0002-ROUNDTRIP-001"
+REDUCED8_PURCHASE_SUBACCOUNT_VERIFIED_ACCOUNTS = frozenset({"8621"})
 TAX_SIDE_SUBACCOUNT_VERIFIED = frozenset({
     ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),   # 仕　入 / 10% / 内税
     ("CREDIT", JdlTaxSemantic.SALES_10_EXTERNAL.value),     # 売　上 / 10% / 外税
@@ -339,6 +344,21 @@ TRADE_PARTNER_DESCRIPTION_EVIDENCE = {
     (1, 1): "EVID-MF-JDL-TAX-EXCLUDED-PROPORTIONAL-P04-PARTNER-001",
     (2, 2): "EVID-MF-JDL-TRADE-PARTNER-2D2C-TAXABLE-NO-SUBACCOUNT-DESCRIPTION-ROUNDTRIP-001",
 }
+
+
+def tax_side_subaccount_evidence_id(side: str, tax: str, account_code: str) -> str | None:
+    """税のある側に補助がある 1対1 の行を書ける根拠。往復で一致していなければ None."""
+    if (side, tax) in TAX_SIDE_SUBACCOUNT_VERIFIED:
+        return TAX_SIDE_SUBACCOUNT_EVIDENCE_ID
+    if (side, tax) in REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED:
+        return REDUCED8_EVIDENCE_ID
+    if (
+        side == "DEBIT"
+        and tax == JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value
+        and account_code in REDUCED8_PURCHASE_SUBACCOUNT_VERIFIED_ACCOUNTS
+    ):
+        return REDUCED8_SUBACCOUNT_EVIDENCE_ID
+    return None
 
 
 @dataclass(frozen=True)
@@ -692,6 +712,7 @@ def compose_capabilities(
     else:
         support.append(shape_evidence)
     taxed: list[tuple[JournalLine, str, str]] = []
+    taxed_accounts: list[tuple[str, str, str, str]] = []
     for line, (side, account, subaccount, tax) in zip(
         source.lines, signature, strict=True
     ):
@@ -719,6 +740,7 @@ def compose_capabilities(
         support.extend(capability.evidence_ids)
         if tax != JdlTaxSemantic.NO_TAX.value:
             taxed.append((line, tax, subaccount))
+            taxed_accounts.append((side, account, subaccount, tax))
         if reduced8:
             gaps.extend(reduced8_tax_gaps(line, side, tax, account, context))
             continue
@@ -735,24 +757,17 @@ def compose_capabilities(
             gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
         elif tax == JdlTaxSemantic.SALES_10_EXTERNAL.value and not _tax_rounding_is_unambiguous(line.amount):
             support.append(SALES10_ROUNDING_EVIDENCE_ID)
-    tax_side_subaccounts = [
-        (line.side.value, tax)
-        for line, tax, subaccount in taxed
+    tax_side_subaccount_evidence = [
+        tax_side_subaccount_evidence_id(side, tax, account)
+        for side, account, subaccount, tax in taxed_accounts
         if subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
     ] if shape == (1, 1) else []
-    if any(
-        item not in TAX_SIDE_SUBACCOUNT_VERIFIED and item not in REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED
-        for item in tax_side_subaccounts
-    ):
-        # 税のある側の補助は、往復が一致した課区×側（TAX_SIDE_SUBACCOUNT_VERIFIED）だけ。
+    if any(item is None for item in tax_side_subaccount_evidence):
+        # 税のある側の補助は、往復が一致した課区×側（科目を絞ったものは科目も）だけ。
         # ほかは出力前の検査でも止まるので、ここで同じ理由を返す。
         gaps.append("TAX_SIDE_SUBACCOUNT_UNVERIFIED")
-    elif tax_side_subaccounts:
-        support.append(
-            REDUCED8_EVIDENCE_ID
-            if all(item in REDUCED8_TAX_SIDE_SUBACCOUNT_VERIFIED for item in tax_side_subaccounts)
-            else TAX_SIDE_SUBACCOUNT_EVIDENCE_ID
-        )
+    else:
+        support.extend(dict.fromkeys(tax_side_subaccount_evidence))
     reduced8_taxed = tuple((line.side.value, tax) for line, tax, _ in taxed)
     if any(tax in REDUCED8_SEMANTICS for _side, tax in reduced8_taxed) and shape != (1, 1):
         # 複合は往復した #6 の形・並びだけ（どの行も補助なし）
