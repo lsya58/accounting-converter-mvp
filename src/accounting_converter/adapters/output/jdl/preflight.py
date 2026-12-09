@@ -98,6 +98,9 @@ EVIDENCE_IDS = {
     JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111: (
         "EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001"
     ),
+    JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE: (
+        "EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001"
+    ),
     JdlEvidenceProfile.TAX_EXCLUDED_1111: (
         "EVID-JDL-GENERATOR-1111-TAX-EXCLUSIVE-001"
     ),
@@ -520,6 +523,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
             JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
             *MF_OUTPUR_COMPOUND_PROFILES,
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS,
@@ -718,6 +722,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
             JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
             *MF_OUTPUR_COMPOUND_PROFILES,
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS,
@@ -733,6 +738,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL: (1, 2, 2),
             **{profile: (*shape, sum(shape)) for profile, shape in MF_OUTPUR_COMPOUND_PROFILES.items()},
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS: (2, 1, 2),
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE: (2, 1, 2),
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS: (2, 3, 3),
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS: (4, 6, 6),
             JdlEvidenceProfile.COMPOUND_5D7C_LINE_DESCRIPTIONS: (5, 7, 7),
@@ -830,6 +836,8 @@ class JdlOutputPreflight:
                         continue
                     self._validate_excluded_line_literal(line, entry, errors)
                     self._validate_optional_subaccount(line, entry, errors)
+        elif evidence is JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE:
+            self._validate_excluded_simplified_purchase_2d1c(entry, errors)
         elif evidence is JdlEvidenceProfile.MF_COMPOUND_2D2C_TAX_EXCLUDED_PROPORTIONAL:
             assert physical_rows is not None
             taxed_rows = tuple(
@@ -1160,7 +1168,12 @@ class JdlOutputPreflight:
         if len(taxed) != 1:
             errors.append(self._error("JDL-OUT-OPPOSITE-TAX", "Evidence対象外sideの課税値は使用できません。", "tax", entry))
             return
-        line = taxed[0]
+        self._validate_excluded_simplified_literal(taxed[0], entry, errors)
+
+    def _validate_excluded_simplified_literal(
+        self, line: JournalLine, entry: JournalEntry, errors: list[ValidationResult]
+    ) -> None:
+        """税抜・簡易の税のある1行: (側, 課区, 税区, 税入力方法) が 0004 の往復と同じで、消費税が切捨てのときだけ通す."""
         info = line.tax_info
         assert info is not None
         key = (line.side, info.metadata.get("jdl_tax_scope") or "", info.category or "")
@@ -1185,6 +1198,45 @@ class JdlOutputPreflight:
             errors.append(self._error(
                 "JDL-OUT-TAX-AMOUNT-PATTERN", "明示消費税額が検証済みの税率・端数切捨てpatternと一致しません。", "tax", entry,
             ))
+
+    def _validate_excluded_simplified_purchase_2d1c(
+        self, entry: JournalEntry, errors: list[ValidationResult]
+    ) -> None:
+        """税抜・簡易の仕入だけの 2D1C（EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001）.
+
+        借方2行は 仕　入 の 10%＋10% か 軽減8%＋10% の並びだけ、貸方は税のない1行だけ。どの行も補助・部門なし。
+        科目・端数の条件は、経路を選ぶとき（変換の流れの側）に見る。"""
+        if not simplified_excluded_context(self.context):
+            errors.append(self._error(
+                "JDL-OUT-TAX-COMPANY-PROFILE", "JDL の会社の税設定が、実機で確かめた会社と違います。", "tax_processing", entry,
+            ))
+            return
+        for line in entry.lines:
+            if line.sub_account or line.department or self.context.parent_has_subaccounts(name=line.account):
+                errors.append(self._error(
+                    "JDL-OUT-TAX-COMBINATION", "検証済み税profileに補助・部門を併用できません。", "evidence_profile", entry,
+                ))
+                return
+        debit = [line for line in entry.lines if line.side is Side.DEBIT]
+        credit = [line for line in entry.lines if line.side is Side.CREDIT]
+        order = tuple(
+            ((line.tax_info.metadata.get("jdl_tax_scope") or ""), (line.tax_info.category or ""))
+            if line.tax_info is not None else ("", "")
+            for line in debit
+        )
+        if (
+            len(debit) != 2
+            or len(credit) != 1
+            or order not in {
+                (("仕　入", "10%"), ("仕　入", "10%")),
+                (("仕　入", TAX_CATEGORY_REDUCED_EIGHT_PERCENT), ("仕　入", "10%")),
+            }
+            or self._nonempty_tax(credit[0].tax_info)
+        ):
+            errors.append(self._error("JDL-OUT-COMPOUND-TAX-ROW", "課税対象行がEvidenceと一致しません。", "tax", entry))
+            return
+        for line in debit:
+            self._validate_excluded_simplified_literal(line, entry, errors)
 
     def _validate_included_no_subaccount(
         self,
@@ -1535,6 +1587,7 @@ class JdlOutputPreflight:
         if (
             set(profiles) <= {
                 JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111,
+                JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
                 JdlEvidenceProfile.MF_NO_TAX_PROPORTIONAL_1111,
             }
             and simplified_excluded_context(self.context)

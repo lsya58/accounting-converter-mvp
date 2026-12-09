@@ -77,7 +77,14 @@ class SimplifiedExcludedOpenTest(unittest.TestCase):
             _row("1", "2027/03/12", "消耗品費", P10, 3300, "現金", "対象外", 4400, "架空"),
             _row("1", "2027/03/12", "会議費", P10, 1100, "", "", "", "架空"),
         )
-        run = _run(*compound)
+        # 仕入だけの 2D1C（10%＋10%）は 2026-12-10 の 0004 の往復（パック c）で一致したので書く
+        self.assertEqual((), _run(*compound).blocking_reasons)
+        # 並びが違う・3行以上などほかの複合は止まる
+        reversed_order = (
+            _row("1", "2027/03/12", "消耗品費", P10, 3300, "現金", "対象外", 4380, "架空"),
+            _row("1", "2027/03/12", "会議費", "課税仕入 (軽)8%", 1080, "", "", "", "架空"),
+        )
+        run = _run(*reversed_order)
         self.assertIsNone(run.output)
         self.assertTrue(run.blocking_reasons)
 

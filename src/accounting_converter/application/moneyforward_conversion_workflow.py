@@ -159,6 +159,16 @@ EXCLUDED_SIMPLIFIED_ACCOUNT_REASON = (
     "税抜経理・簡易課税の JDL の会社で、この科目にこの税区分を入れる形は、まだ確かめていないため止めています"
     "（売上は売上高・雑収入など、実機で確かめた科目だけ）。近い科目に合わせるか、お問い合わせ窓口にご連絡ください。"
 )
+EXCLUDED_SIMPLIFIED_COMPOUND_REASON = (
+    "税抜経理・簡易課税の JDL の会社で、複数行の仕訳は「借方に仕入2行（10%と10%、または軽減8%と10%の順）・"
+    "貸方に支払1行」の形だけ確かめています。ほかの形は止めています。1行ずつの仕訳に分けるか、お問い合わせ窓口にご連絡ください。"
+)
+# 税抜・簡易の 2D1C（0004 の往復 EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001、Reo の例外決定で1回だけ）
+# で一致した借方の並び。売上を含む複合やほかの形には広げない
+_EXCLUDED_SIMPLIFIED_2D1C_ORDERS = frozenset({
+    ("課税仕入 10%", "課税仕入 10%"),
+    ("課税仕入 (軽)8%", "課税仕入 10%"),
+})
 EXCLUDED_SIMPLIFIED_ROUNDING_REASON = (
     "消費税に端数が出る仕訳は、JDL の会社の端数処理が「切捨て」のときだけ確かめています。"
     "「JDLの税設定」で端数処理を確かめてください。切捨て以外の会社では止めます。"
@@ -741,6 +751,15 @@ class MoneyForwardConversionWorkflow:
                     else:
                         assert selected_profile is not None
                         assignments[entry.id] = selected_profile
+                elif shape == (2, 1) and simplified_excluded_context(context):
+                    reason = self._excluded_simplified_2d1c_reason(
+                        entry, mapped_entry, profile, context, context_sha256, company_setting_validated,
+                    )
+                    if reason is not None:
+                        reasons.append(reason)
+                        unsupported.add(entry.id)
+                    else:
+                        assignments[entry.id] = JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE
                 elif context.tax_processing_mode is not JdlTaxProcessingMode.EXEMPT:
                     reasons.append("このJDL税設定では複合仕訳の実機確認が完了していません。")
                     unsupported.add(entry.id)
@@ -882,6 +901,57 @@ class MoneyForwardConversionWorkflow:
             tax_evidence_blocked,
             diagnostic_summary,
         )
+
+    @classmethod
+    def _excluded_simplified_2d1c_reason(
+        cls, entry, mapped_entry, profile, context, context_sha256, company_setting_validated,
+    ) -> str | None:
+        """税抜・簡易の 2D1C が、0004 の往復で一致した形（仕入だけ、補助なし）に入るか。入らなければ理由."""
+        from accounting_converter.adapters.output.jdl.preflight import TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+
+        if any(line.sub_account for line in mapped_entry.lines):
+            return EXCLUDED_SIMPLIFIED_SUBACCOUNT_REASON
+        pairs = tuple(zip(entry.lines, mapped_entry.lines, strict=True))
+        debit = [(s, m) for s, m in pairs if m.side is Side.DEBIT]
+        credit = [(s, m) for s, m in pairs if m.side is Side.CREDIT]
+        names = tuple(
+            _route_tax_name(s.tax_info.category) if s.tax_info is not None and s.tax_info.category else ""
+            for s, _m in debit
+        )
+        if (
+            len(debit) != 2
+            or len(credit) != 1
+            or names not in _EXCLUDED_SIMPLIFIED_2D1C_ORDERS
+            or cls._has_target_tax_semantics(credit[0][1])
+        ):
+            return EXCLUDED_SIMPLIFIED_COMPOUND_REASON
+        for source, _mapped in pairs:
+            category = source.tax_info.category if source.tax_info is not None else None
+            if not category:
+                continue
+            mapping = profile.tax_mappings.get(category)
+            if (
+                mapping is None
+                or mapping.status is not MappingStatus.USER_CONFIRMED
+                or (
+                    mapping.metadata.get("jdl_context_sha256") is not None
+                    and mapping.metadata.get("jdl_context_sha256") != context_sha256
+                )
+                or (mapping.metadata.get("jdl_context_sha256") is None and not company_setting_validated)
+                or mapping.metadata.get("jdl_tax_processing_mode") != context.tax_processing_mode.value
+                or not mapping.metadata.get("jdl_evidence_id")
+            ):
+                return "税区分確認が必要です。「税区分を確認」から設定してください。"
+        for (source, mapped), name in zip(debit, names, strict=True):
+            mapping = profile.tax_mappings[source.tax_info.category]
+            if mapping.metadata.get("jdl_evidence_id") not in {
+                TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID, _saved_evidence_id(source.tax_info.category, context),
+            } - {None}:
+                return "税区分確認が必要です。「税区分を確認」から設定してください。"
+            gap = _excluded_simplified_reason(source, mapped, Side.DEBIT, name, context, profile)
+            if gap is not None:
+                return gap
+        return None
 
     @staticmethod
     def _has_target_tax_semantics(line: JournalLine) -> bool:
