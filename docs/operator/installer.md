@@ -27,6 +27,8 @@
 
 ## 入れて確かめる表（配る前に1回。架空データだけ）
 
+**Reo さんの PC で試すときは、本物の設定に触れないように2つとも別の場所へ向けてください。** `LOCALAPPDATA` を変えても、利用条件の同意・画面の設定は `HKCU\Software\AccountingConverter`（レジストリ）に残ります。PowerShell で `$env:LOCALAPPDATA="C:\ShiwakeTest\appdata"` と `$env:ACCOUNTING_CONVERTER_SETTINGS_FILE="C:\ShiwakeTest\settings.ini"` を設定してから、そのウィンドウでアプリを起動します（後者があると、レジストリの代わりにその INI ファイルを使います）。お父様の事務所の PC では設定不要です。
+
 | # | 確かめること | 結果 |
 |---|---|---|
 | 1 | 管理者の確認（UAC）が出ずに入る | |
