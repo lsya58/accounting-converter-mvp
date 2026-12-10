@@ -126,6 +126,10 @@ def _side(
         if tax_amount < 0 or tax_amount >= amount:
             blockers.append("SYSTEM_EVIDENCE:FREEE_TAX_AMOUNT_OUT_OF_RANGE")
             return empty
+        if ct.transitional_full_tax(source_vendor, entry.tax):
+            # 元は 10% の全額、freee の（控80）（控70）は控除できる額。そのまま写すと税額の意味が変わる
+            blockers.append(f"SYSTEM_EVIDENCE:TRANSITIONAL_TAX_MEANING_DIFFERS:{tax.category}")
+            return empty
         tax_text = str(tax_amount)
     values = empty[:]
     values[0] = target.account

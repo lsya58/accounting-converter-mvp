@@ -315,6 +315,18 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
 }
 
 
+# 経過措置（80%・70%控除）の行の消費税額が何を表すかは、ソフトで違う。
+# - freee（課対仕入（控80）10%）・JDL（10%免80）: 控除できる額（1,100 → 80。freee 共通Probe U-T09、JDL coverage_jdl_pc3）。
+# - 弥生会計 Next（課対仕入内10%区分80%）: 10% の税額の全額（1,100 → 100。yayoi_next_target_t2 の B6）。
+# 全額を持つソフトから読んだ経過措置の行は、控除できる額のソフトへそのまま写すと税額の意味が変わるので、書き出し側で止める。
+TRANSITIONAL_FULL_TAX_VENDORS = frozenset({YAYOI_NEXT})
+
+
+def transitional_full_tax(source_vendor: str, tax: CanonicalTax) -> bool:
+    """元のソフトの経過措置の行が、税額に 10% の全額を持っている（控除できる額ではない）."""
+    return source_vendor in TRANSITIONAL_FULL_TAX_VENDORS and tax.invoice in (Invoice.DEDUCT_80, Invoice.DEDUCT_70)
+
+
 def lookup(vendor: str, name: str | None, invoice_column: str | None = None) -> TaxNameEntry | None:
     """Exact match only (no width / spacing normalization)."""
     if name is None:
