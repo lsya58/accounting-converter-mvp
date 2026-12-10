@@ -292,7 +292,7 @@ class HomePresentationTest(unittest.TestCase):
                 self.assertEqual(len(buttons), len(set(buttons)))
                 for action in home.next_actions:
                     if action.target:
-                        self.assertTrue(action.button.startswith(("① ", "② ", "③ ", "詳しい点検", "顧問先の設定", "新しい顧問先を登録する")))
+                        self.assertTrue(action.button.startswith(("① ", "② ", "③ ", "詳しい点検", "顧問先の設定", "新しい顧問先を登録する", "質問に答える")))
         company_a = cases[0]
         self.assertEqual([a.button for a in company_a.next_actions],
                          ["② 科目を合わせる", "詳しい点検で理由を見る", "② の画面で税理士の判断を見る", "③ 取込ファイルを作る"])

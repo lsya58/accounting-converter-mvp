@@ -1,0 +1,146 @@
+"""質問カード（ui/question_flow.py）: 止まりを1問ずつの問いに並べる。読むだけ（保存・判定はしない）."""
+
+from __future__ import annotations
+
+from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
+
+import unittest
+from types import SimpleNamespace as NS
+
+from accounting_converter.ui import question_flow as qf
+
+
+def account(key, source, *, exact=None, kind="", dup=False, confirmed=False, targets=("8411 広告宣伝費", "普通預金"),
+            candidates=(), journals=1, mapping_type="ACCOUNT"):
+    return NS(key=key, mapping_type=mapping_type, source_value=source, available_targets=targets, exact_candidate=exact,
+              recommendation_kind=kind, duplicate_name_in_jdl=dup, already_confirmed=confirmed,
+              candidates=candidates, affected_journal_count=journals, recommended_reason="名前が同じ",
+              blocker_reason=None)
+
+
+def tax(source, *, confirmable=True, evidence="EVID-1", rows=3):
+    return NS(source_value=source, target_display="仕入 / 10%（税抜）", human_confirmable=confirmable,
+              evidence_id=evidence, affected_row_count=rows)
+
+
+class QuestionFlowTest(unittest.TestCase):
+    def test_order_and_same_name_rule(self):
+        review = NS(items=(
+            account("A1", "普通預金", exact="普通預金", kind="NAME", journals=9),
+            account("A2", "ネット広告費", candidates=(NS(name="8411 広告宣伝費", label="名前が近い", warning=""),)),
+            account("A3", "消耗品費", exact="普通預金", kind="SAVED"),            # 前回の対応先: まとめない
+            account("A4", "事務用品費", exact="普通預金", kind="NAME", dup=True),   # JDL に同名が複数: まとめない
+            account("A5", "現金", exact="普通預金", kind="NAME", confirmed=True),   # 確認済み: 聞かない
+            account("S1", "普通預金/みずほ", mapping_type="SUBACCOUNT"),
+        ), descriptions=())
+        plan = qf.build_questions(review, NS(items=(tax("課税仕入 10%"), tax("輸出売上", confirmable=False))),
+                                  tax_context_pending=True)
+        kinds = [q.kind for q in plan.questions]
+        self.assertEqual(kinds, [qf.TAX_CONTEXT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.SAME_NAME,
+                                 qf.OTHER_SCREEN, qf.TAX])
+        same = next(q for q in plan.questions if q.kind == qf.SAME_NAME)
+        self.assertEqual(same.keys, ("A1",))
+        self.assertEqual(same.rows, (("A1", "普通預金", "普通預金", 9),))
+        saved = next(q for q in plan.questions if q.keys == ("A3",))
+        self.assertEqual(saved.choices[0].target, "普通預金")            # 前回の対応先は候補の先頭（選ばれてはいない）
+        self.assertIn("確かめて", saved.choices[0].note)
+        near = next(q for q in plan.questions if q.keys == ("A2",))
+        self.assertEqual([c.target for c in near.choices], ["8411 広告宣伝費"])
+        self.assertEqual(plan.blocked_tax, ("輸出売上",))
+
+    def test_tax_is_one_question_per_category_and_verified_only_with_evidence(self):
+        plan = qf.build_questions(NS(items=(), descriptions=()),
+                                  NS(items=(tax("課税仕入 10%"), tax("課税売上 10%", evidence=None))))
+        self.assertEqual([q.source_value for q in plan.questions], ["課税仕入 10%", "課税売上 10%"])
+        self.assertEqual([q.verified for q in plan.questions], [True, False])
+
+    def test_candidates_outside_the_jdl_list_are_not_offered(self):
+        review = NS(items=(account("A", "雑費", candidates=(NS(name="ない科目", label="似ている", warning=""),)),),
+                    descriptions=())
+        self.assertEqual(qf.build_questions(review).questions[0].choices, ())
+
+    def test_texts(self):
+        self.assertEqual(qf.progress_text(1, 3, 14), "質問 2 / 3（あと 2問）　・　このファイル: 14仕訳")
+        self.assertEqual(qf.make_title("顧問先B", "2027-02-01", "2027-02-28", 12),
+                         "顧問先B ・ 2027-02-01〜2027-02-28 ・ 12仕訳 の JDL 取込ファイルを作ります")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+try:
+    from PySide6.QtWidgets import QApplication
+
+    from accounting_converter.ui_qt import question_dialog as qd
+    PYSIDE6 = True
+except ModuleNotFoundError:
+    PYSIDE6 = False
+
+
+class FakeController:
+    """今の口だけを持つ: 答えた key だけが確認済みになる."""
+
+    def __init__(self):
+        from pathlib import Path
+
+        self.confirmed: dict[str, str] = {}
+        self.tax_confirmed: list[str] = []
+        self.state = NS(selected_company_setting_id="c1", selected_file=Path("/x/feb.csv"), month_stops=None,
+                        file_recognition=NS(journal_count=3, period_start="2027-02-01", period_end="2027-02-28"),
+                        conversion_summary=None, conversion_available=False, selected_output_file=None,
+                        opening_balance_acknowledged=False, user_message="", result_presentation=None)
+
+    def review_company_mapping_updates(self, company_id, path):
+        items = (account("A", "ネット広告費", confirmed="A" in self.confirmed),)
+        return NS(items=items, descriptions=(), observed_tax_categories=("課税仕入 10%",), tax_categories=(),
+                  tax_category_counts=())
+
+    def ensure_selected_tax_requirements(self, review):
+        return NS(developer_error=None)
+
+    def company_tax_mapping_review(self, company_id, **_kw):
+        return NS(items=() if self.tax_confirmed else (tax("課税仕入 10%"),))
+
+    def company_tax_context_pending(self, company_id):
+        return False
+
+    def apply_company_mapping_updates(self, review, selections, confirmed):
+        assert set(selections) == confirmed
+        self.confirmed.update(selections)
+        return len(selections)
+
+    def confirm_company_tax_mapping(self, company_id, source):
+        self.tax_confirmed.append(source)
+        return NS(developer_error=None, user_message="")
+
+
+@unittest.skipUnless(PYSIDE6, "PySide6 is not installed")
+class QuestionDialogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_answers_are_saved_one_at_a_time_and_nothing_is_pre_selected(self):
+        from unittest import mock
+
+        from PySide6.QtWidgets import QWidget
+
+        controller = FakeController()
+        window = QWidget()
+        window.controller = controller
+        window._refresh_current_csv_readiness = lambda: None
+        self.addCleanup(window.deleteLater)
+        with mock.patch.object(qd, "report_company_name", return_value="顧問先B"):
+            dialog = qd.QuestionFlowDialog(window)
+        self.assertIn("質問 1 / 2", dialog.progress.text())
+        self.assertFalse(dialog.answer_button.isEnabled())          # 何も選ばれていない（選ぶのは人）
+        dialog.other_combo.setCurrentIndex(dialog.other_combo.findData("8411 広告宣伝費"))
+        dialog.answer_button.click()
+        self.assertEqual(controller.confirmed, {"A": "8411 広告宣伝費"})
+        self.assertIn("質問 2 / 2", dialog.progress.text())        # 税区分は別の1問
+        self.assertEqual(controller.tax_confirmed, [])
+        dialog._answer_tax(dialog._remaining()[0])
+        self.assertEqual(controller.tax_confirmed, ["課税仕入 10%"])
+        self.assertEqual(dialog.progress.text(), "質問は終わりました")
+        self.assertFalse(dialog.made)                                # 作るのは「作る」を押したときだけ
