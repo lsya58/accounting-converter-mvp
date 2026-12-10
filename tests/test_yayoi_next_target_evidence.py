@@ -264,3 +264,29 @@ class YayoiNextT2NamesTest(unittest.TestCase):
         self.assertTrue({"非課売上", "非課仕入", "輸出売上"} <= names)
         # 弥生の区分80% は税額に10%全額を書く形（T2 B6）。JDL 免80 の税額（控除できる額）と意味が違うので登録しない
         self.assertNotIn("課対仕入内10%区分80%", names)
+
+
+class YayoiSimplifiedNoOverwriteTest(unittest.TestCase):
+    """元の行が事業区分を持つ売上は、主たる事業区分で上書きしない（止まる）."""
+
+    def test_source_names_with_business_category_are_not_mapped(self) -> None:
+        for vendor, name in (
+            (ct.FREEE, "課売上一10%"), (ct.FREEE, "課売上三10%"),
+            (ct.YAYOI_NEXT, "課税売上内一10%"), (ct.YAYOI_NEXT, "課税売上内五軽減8%"),
+            (ct.JDL, "売一種｜10%｜内税"), (ct.JDL, "売三種｜10%｜外税"),
+        ):
+            self.assertIsNone(ct.lookup(vendor, name), (vendor, name))
+
+    def test_categorized_sales_stop_instead_of_taking_the_main_category(self) -> None:
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        from accounting_converter.adapters.output.yayoi import import_format as yif
+
+        entries = YayoiImportFormatParser().diagnose(T4 / "next_online27_simplified.csv").entries
+        d1 = [entry for entry in entries if entry.description == "架空D1 簡易一種"]
+        self.assertEqual(len(d1), 1)
+        accounts = {(line.account, line.sub_account or None): FreeeAccount(line.account, None)
+                    for line in d1[0].lines}
+        plan = yif.plan_entries(d1, ct.YAYOI_NEXT, accounts, accounting="税抜経理", tax_system="簡易課税",
+                                simplified_category="第三種", probe=True)[0]
+        self.assertFalse(plan.ready)
+        self.assertIn("SYSTEM_EVIDENCE:YAYOI_TAX_NAME_UNVERIFIED:課税売上内一10%", plan.blockers)
