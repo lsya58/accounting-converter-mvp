@@ -63,3 +63,32 @@ class YayoiNextTargetEvidenceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+EVIDENCE_T2 = Path(__file__).resolve().parent / "evidence" / "yayoi_next_target_t2"
+
+
+class YayoiNextTargetEvidenceT2Test(unittest.TestCase):
+    def test_recorded_hashes(self) -> None:
+        self.assertEqual("9cfcb9fae94a4a4d11adbcfbb9df836c6ab3bdac1657bda3c54b7342b977bf73",
+                         sha256(EVIDENCE_T2 / "probe_b.txt"))
+        self.assertEqual("0e74862fb3764f96d7f6eec01f19e50cfa855933631bf544f4f18b6bf8fa93ff",
+                         sha256(EVIDENCE_T2 / "next_reexport_desktop.csv"))
+
+    def test_next_renumbers_vouchers_and_blanks_tags_only(self) -> None:
+        t1 = (EVIDENCE / "yayoi_import.txt").read_bytes()
+        rows = (EVIDENCE_T2 / "probe_b.txt").read_bytes().split(b"\r\n")[:-1]
+        renumbered = b"".join(
+            row.replace(b"2000,%d,," % (index + 1), b"2000,%d,," % (index + 7), 1) + b"\r\n"
+            for index, row in enumerate(rows)
+        )
+        expected = (t1 + renumbered).replace(b",0,0,no\r\n", b",,,no\r\n")
+        self.assertEqual(expected, (EVIDENCE_T2 / "next_reexport_desktop.csv").read_bytes())
+
+    def test_check_yayoi_matches_all_13(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sent = Path(tmp) / "sent.txt"
+            sent.write_bytes((EVIDENCE / "yayoi_import.txt").read_bytes() + (EVIDENCE_T2 / "probe_b.txt").read_bytes())
+            result = check(sent, EVIDENCE_T2 / "next_reexport_desktop.csv")
+        self.assertTrue(result.passed, result.text())
+        self.assertEqual((13, 13), (result.sent, result.found))
