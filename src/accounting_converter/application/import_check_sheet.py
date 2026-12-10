@@ -58,6 +58,7 @@ class CheckSheetInput:
     new_accounts: Sequence[str] | None = None   # None: この画面では数えていない
     stopped: Sequence[tuple[str, int]] = ()     # (止めた理由, 仕訳の数)
     notes: Sequence[str] = field(default_factory=tuple)
+    partial: str = ""                           # 全件ではないファイル（外して作った分）のときの、表の上の一文
 
 
 def _amount(text: str) -> Decimal:
@@ -151,6 +152,7 @@ def render_html(summary: JdlFileSummary, data: CheckSheetInput, *, created: date
         f"取込ファイル: {_e(data.output_path.name)}　／　仕訳の日付: {_e(period)}<br>",
         f'<span class="muted">作成: {created:%Y/%m/%d %H:%M}　確認者: ＿＿＿＿＿＿＿＿　確認日: ＿＿＿＿＿＿</span>',
         "</div>",
+        *([f'<p class="warn">{_e(data.partial)}</p>'] if data.partial else []),
         "<h2>1. 数の確認（JDL に取り込んだあと、JDL の集計と見比べてください）</h2>",
         "<table><tr><th>項目</th><th>このファイル</th><th>JDLの集計（記入）</th><th>一致</th></tr>",
     ]

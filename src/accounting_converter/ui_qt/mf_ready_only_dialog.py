@@ -99,6 +99,11 @@ class MfReadyOnlyDialog(QDialog):
         self.write_button.setAutoDefault(False)     # Enter never starts the output
         self.write_button.clicked.connect(self._write)
         footer.addWidget(self.write_button)
+        self.sheet_button = QPushButton("JDLと見比べる確認表を作る（印刷用）")
+        self.sheet_button.setAutoDefault(False)
+        self.sheet_button.setVisible(False)          # 作ったあとだけ
+        self.sheet_button.clicked.connect(self.make_check_sheet)
+        footer.addWidget(self.sheet_button)
         footer.addStretch(1)
         close = QPushButton("閉じる")
         close.setAutoDefault(False)
@@ -223,4 +228,39 @@ class MfReadyOnlyDialog(QDialog):
                                   result.note_path)]
         self.status.setText(result_text(result) + "\n作ったファイル: " + "、".join(files))
         self.status.setObjectName("warningCard")
+        self.sheet_button.setVisible(True)
         self._update()
+
+    def check_sheet_input(self):
+        """外して作ったファイルの確認表: 外した件数と「全件の取込ではない」ことを表の上と 4. に出す."""
+        from accounting_converter.application import import_check_sheet as ics
+
+        counts: dict[str, int] = {}
+        for item in self.plan.excluded:
+            counts[item.reason] = counts.get(item.reason, 0) + 1
+        stopped = tuple(sorted(((f"外して手で入力する仕訳: {reason}", count) for reason, count in counts.items()),
+                               key=lambda pair: -pair[1]))
+        partial = (f"全件の取込ではありません。この月 {self.result.total_journals:,}件のうち "
+                   f"{self.result.excluded_journals:,}件を外しています（「{self.result.manual_html_path.name}」の一覧で"
+                   f"JDLに手で入力）。{self.result.shortage_text}")
+        return ics.CheckSheetInput(Path(self.result.output_path), "Money Forward → JDL（一部を外して作成）",
+                                   client=self.company_name, stopped=stopped, partial=partial)
+
+    def make_check_sheet(self) -> Path | None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        from accounting_converter.application import import_check_sheet as ics
+
+        if self.result is None:
+            return None
+        try:
+            path = ics.write_sheet(self.check_sheet_input())
+        except (OSError, ValueError, UnicodeDecodeError) as error:
+            QMessageBox.warning(self, "確認表を作れませんでした", str(error))
+            return None
+        self.sheet_button.setToolTip(f"JDLと見比べる確認表: {path}")
+        if not getattr(self, "open_files", True):
+            return path
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        return path
