@@ -551,3 +551,28 @@ class MonthStopsTest(unittest.TestCase):
         html = msv.render_print_html(view, company="顧問先B（架空）", source_name="b.csv")
         self.assertIn("仕入の返品は", html)
         self.assertIn("□", html)
+
+
+class ReadyOnlyGuidanceTest(unittest.TestCase):
+    """疑似体験2回目: 外せば作れるときは「外して残りで作る」が次の1手。作ったあとは手入力の一覧へ."""
+
+    def _state(self, **kw):
+        from accounting_converter.ui import month_stops_view as msv
+        source = Path("/data/source.txt")
+        row = msv.StopRow("13", "2027/02/24", "普通預金", "売上高", "80,000", "輸出売上", "架空", "…", msv.KIND_TAX)
+        stops = msv.MonthStops((row,), 0, source=source, ready=13, can_exclude=True)
+        return state(RecognizedFormat.MONEYFORWARD, month_stops=stops, **kw)
+
+    def test_excluding_is_the_first_action_when_possible(self) -> None:
+        presentation = hv.build_home(self._state())
+        self.assertEqual(presentation.next_actions[0].target, "ready_only")
+        self.assertIn("残り13仕訳", presentation.next_actions[0].text)
+        self.assertIn("外せば", hv.convert_button_reason(self._state(selected_output_file=Path("/data/o.csv")), False))
+
+    def test_after_a_partial_file_the_manual_list_comes_next(self) -> None:
+        from types import SimpleNamespace as NS
+        result = NS(output_journals=13, excluded_journals=1, manual_html_path=Path("/data/m.html"))
+        presentation = hv.build_home(self._state(partial_output=(Path("/data/source.txt"), result)))
+        self.assertEqual(presentation.next_actions[0].target, "manual_list")
+        self.assertIn("手で入力", presentation.steps[2].hint)
+        self.assertFalse(any(a.target == "ready_only" for a in presentation.next_actions))

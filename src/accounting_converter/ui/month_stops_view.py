@@ -40,6 +40,8 @@ class MonthStops:
     answerable: int = 0
     notes: tuple[str, ...] = field(default=())
     source: object = None            # どの元ファイルの一覧か（ファイルを替えたら使わない）
+    ready: int = 0                   # 外せば作れる仕訳の数（製品化の判定のまま）
+    can_exclude: bool = False        # 「外して残りだけで作る」に進めるか（月全体を止める理由がなく、答える残りもない）
 
     @property
     def journal_count(self) -> int:
@@ -125,4 +127,12 @@ def from_product(stops, *, source=None) -> MonthStops:
         for row in (getattr(stops, "unmakeable", ()) or ())
     )
     notes = tuple(str(reason) for reason in (getattr(stops, "refusals", ()) or ()))
-    return MonthStops(rows, int(getattr(stops, "answerable", 0) or 0), notes, source=source)
+    others = [row for row in (getattr(stops, "rows", ()) or ()) if getattr(row, "kind", "") == KIND_OTHER]
+    if others:      # 外せない止まり（摘要の長さなど）: 直せば全件で作れる。外して作る道には進めない
+        notes += (f"先に直すものが {len({str(getattr(r, 'number', '')) for r in others}):,}件 あります"
+                  f"（{'、'.join(sorted({str(getattr(r, 'reason', '')) for r in others})[:3])}）。"
+                  "これは外せません。直すと全件で作れます。",)
+    answerable = int(getattr(stops, "answerable", 0) or 0)
+    ready = int(getattr(stops, "ready", 0) or 0)
+    return MonthStops(rows, answerable, notes, source=source, ready=ready,
+                      can_exclude=bool(rows) and not notes and not answerable and ready > 0)

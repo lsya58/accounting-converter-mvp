@@ -606,16 +606,17 @@ class AccountingConverterMainWindow(QMainWindow):
         self.convert_reason_label = QLabel()
         self.convert_reason_label.setObjectName("muted")
         self.convert_reason_label.setWordWrap(True)
-        self.convert_reason_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        # 押せない理由は、ボタンの並びの上に1行で（ボタンの間に挟むと細長く折り返して読めない。疑似体験2回目）
         self.stops_button = ui.make_button(
             "作れない仕訳の一覧を見る", "secondary",
             description="このアプリでは作れない仕訳を、日付・金額・理由つきで並べます（印刷できます。何も保存しません）")
         self.stops_button.clicked.connect(lambda _checked=False: self.open_month_stops())
         self.stops_button.hide()
-        convert_row.addWidget(self.ready_only_button)
-        convert_row.addWidget(self.convert_reason_label, 1)
         convert_row.addWidget(self.stops_button)
+        convert_row.addWidget(self.ready_only_button)
+        convert_row.addStretch(1)
         convert_row.addWidget(self.convert_button)
+        convert_layout.addWidget(self.convert_reason_label)
         convert_layout.addLayout(convert_row)
         self.mf_ready_only_button = ui.make_button(
             "止まった仕訳を外して、残りだけで作る…",
@@ -623,7 +624,7 @@ class AccountingConverterMainWindow(QMainWindow):
                         "外した仕訳は、JDL に手で入力する一覧（印刷用）にします")
         self.mf_ready_only_button.clicked.connect(self._open_mf_ready_only)
         self.mf_ready_only_button.setVisible(False)
-        convert_row.insertWidget(1, self.mf_ready_only_button)
+        convert_row.insertWidget(3, self.mf_ready_only_button)   # 全件を作れないときは、これが次に押すボタン（③の手前）
         self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生と Money Forward のデータで使えます。")
         self.ready_only_scope_label.setObjectName("muted")
         self.ready_only_scope_label.setWordWrap(True)
@@ -708,6 +709,14 @@ class AccountingConverterMainWindow(QMainWindow):
         """Switch the visible page (view only: nothing is read, diagnosed or saved by switching)."""
         if key == "stops":                  # 「作れない仕訳の一覧を見る」: ページではなく一覧の窓を開く
             self.open_month_stops()
+            return
+        if key == "ready_only":             # 「N件を外して、残りで作る」: 1件ずつ確かめる窓（製品化）
+            self._open_mf_ready_only()
+            return
+        if key == "manual_list":            # 「手で入力する仕訳の一覧を開く」: 作ったときの HTML を開く
+            partial = hv.partial_output(self.controller.state)
+            if partial is not None:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(partial.manual_html_path)))
             return
         self.nav.set_current(key)
 
@@ -1143,7 +1152,10 @@ class AccountingConverterMainWindow(QMainWindow):
         state = self.controller.state
         if not hv.is_moneyforward(state):
             return
-        MfReadyOnlyDialog(self.controller, state.selected_company_setting_id, state.selected_file, self).exec()
+        dialog = MfReadyOnlyDialog(self.controller, state.selected_company_setting_id, state.selected_file, self)
+        dialog.exec()
+        if getattr(dialog, "result", None) is not None:   # 作ったときだけ。全件の取込ではないので「一部」として覚える（表示だけ）
+            self.controller.state = replace(self.controller.state, partial_output=(state.selected_file, dialog.result))
         self._after_dialog()
 
     def _after_dialog(self) -> None:
@@ -1827,6 +1839,12 @@ class AccountingConverterMainWindow(QMainWindow):
         # 全件で作れないときだけ出す（作れるなら全件で作る）
         self.mf_ready_only_button.setVisible(mf and not presentation.conversion_enabled
                                              and presentation.status is not UserFacingStatus.SUCCESS)
+        # 外せば作れるときは、これが次に押すボタン（青）。それ以外はふつうのボタン
+        primary = bool(getattr(state.month_stops, "can_exclude", False) and hv.blocked_journals(state)[0])
+        if (self.mf_ready_only_button.objectName() == "primaryButton") != primary:
+            self.mf_ready_only_button.setObjectName("primaryButton" if primary else "")
+            self.mf_ready_only_button.style().unpolish(self.mf_ready_only_button)
+            self.mf_ready_only_button.style().polish(self.mf_ready_only_button)
         self.ready_only_scope_label.setVisible(not yayoi and not mf and state.selected_file is not None)
         self.output_status_label.setText(
             f"{presentation.status_text}。" + (

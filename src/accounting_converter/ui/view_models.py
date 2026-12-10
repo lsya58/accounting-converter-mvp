@@ -130,6 +130,8 @@ class AppState:
     opening_balance_acknowledged: bool = False
     # この月の止まり一覧（ui/month_stops_view.MonthStops）。このアプリでは作れない仕訳。表示だけに使う（判定はしない）
     month_stops: object | None = None
+    # 「外して残りだけで作る」で作った結果 (元ファイル, MfReadyOnlyResult)。全件の取込ではないので result_presentation とは別
+    partial_output: tuple | None = None
 
 
 @dataclass(frozen=True)
