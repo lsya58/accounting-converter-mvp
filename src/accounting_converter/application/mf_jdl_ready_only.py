@@ -276,7 +276,7 @@ def plan_ready_only(
             stopped.append(StoppedJournal(
                 journal_id=entry.id,
                 transaction_number=number,
-                date=entry.date.isoformat(),
+                date=entry.date.strftime("%Y/%m/%d"),   # MF の表記のまま（紙と見比べやすく）
                 source_rows=rows,
                 debit_accounts=_accounts(entry, Side.DEBIT),
                 credit_accounts=_accounts(entry, Side.CREDIT),

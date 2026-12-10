@@ -99,7 +99,7 @@ class ReadyOnlyTest(unittest.TestCase):
         self.assertEqual(12, len(data))
         self.assertFalse(any("輸出" in r[23] or "返品" in r[23] for r in data))
         manual = list(csv.reader(io.StringIO(result.manual_csv_path.read_text(encoding="utf-8-sig"), newline="")))
-        self.assertEqual(["14", "13", "2027-02-24", "普通預金", "売上高", "80,000", "輸出売上", "架空 輸出"], manual[1][:8])
+        self.assertEqual(["14", "13", "2027/02/24", "普通預金", "売上高", "80,000", "輸出売上", "架空 輸出"], manual[1][:8])
         self.assertEqual("15", manual[2][0])
         note = result.note_path.read_text(encoding="utf-8-sig")
         self.assertIn("元の仕訳 14 件 ＝ JDL の取込用CSV 12 件 ＋ 外した 2 件", note)

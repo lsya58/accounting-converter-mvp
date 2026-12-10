@@ -13,7 +13,7 @@ try:
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
-    from accounting_converter.ui_qt.mf_ready_only_dialog import MfReadyOnlyDialog
+    from accounting_converter.ui_qt.mf_ready_only_dialog import COLUMNS, MfReadyOnlyDialog
 
     PYSIDE6_AVAILABLE = True
 except ModuleNotFoundError:
@@ -67,6 +67,10 @@ class MfReadyOnlyDialogTest(unittest.TestCase):
         # the MF original row and 摘要 are on screen
         texts = [dialog.table.item(r, c).text() for r in range(2) for c in range(dialog.table.columnCount())]
         self.assertIn("架空 返品", texts)
+        self.assertIn("2027/02/26", texts)                    # MF の表記のまま
+        header = dialog.table.horizontalHeader()
+        self.assertEqual(header.sectionResizeMode(2), header.ResizeMode.ResizeToContents)
+        self.assertEqual(header.sectionResizeMode(len(COLUMNS) - 1), header.ResizeMode.Stretch)
         dialog.write(fx.out / "B社.csv")
         self.assertEqual(controller.writes, 1)
         self.assertIn("2 件分足りません", dialog.status.text())
