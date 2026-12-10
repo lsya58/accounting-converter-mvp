@@ -488,9 +488,9 @@ class MainWindowTest(unittest.TestCase):
             self.assertIn("実機での確認: 実機での確認記録なし", card)
             self.assertIn("管理表: 未作成", card)
             self.assertIn(hv.run_rows(window._home_result[1])[0][4].rstrip("…"), card)   # the full SHA-256
-            self.assertIn("SHA-256", window.runs_message.text())
+            self.assertIn("中身で見分け", window.runs_message.text())   # identified by content (SHA-256 is in 詳しく)
             QTest.qWait(200)
-            for label in window.run_cards[0].findChildren(ui_components.WrappingLabel):   # no line is clipped
+            for label in window.run_cards[0].findChildren(ui_components.WrappingLabel):   # no shown line is clipped
                 self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()), label.text())
 
     def test_the_d2_list_still_works_when_opened_from_the_review_page(self):

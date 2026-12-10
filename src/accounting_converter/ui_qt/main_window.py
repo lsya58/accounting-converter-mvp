@@ -138,7 +138,26 @@ PDF_BUTTON_LABEL = "科目一覧PDFを選ぶ…"
 PDF_HOW_TO = ("科目一覧PDFの作り方: JDLの「科目設定・残高入力」で「科目印刷」を押し、"
               "プリンターに「Microsoft Print to PDF」を選んで保存します。")
 SAME_NAME_STATUS = "名前が同じ（確認してください）"
-UNDECIDED_STATUS = "決めてください"     # 対応先がまだない行（案B: 「決めてください」と「名前が同じ」を分けて見せる）
+UNDECIDED_STATUS = "決めてください"
+DUPLICATE_UNDECIDED_STATUS = "決めてください（同じ名前の科目が2つ以上あります）"
+MANUFACTURING_STATUS = "製造原価の科目です（確認してください）"
+
+
+def keyed_target_code(value) -> str:
+    """名前が重なる JDL 科目は「7651 消耗品費」の形で来る（PR 155）。そのときだけコードを返す（ほかは空）."""
+    import re
+
+    match = re.match(r"^(\d+) \S", value) if isinstance(value, str) else None
+    return match.group(1) if match else ""
+
+
+def target_label(value: str) -> str:
+    """一覧の表示: キーの科目は名前をそのまま使い（コードを二重にしない）、製造原価なら〔製造原価〕を付ける.
+    区分の判定は製品化の is_manufacturing_cost_account をそのまま使う（画面では判定しない）."""
+    from accounting_converter.application.moneyforward_tax_excluded_evidence import is_manufacturing_cost_account
+
+    code = keyed_target_code(value)
+    return f"{value}〔製造原価〕" if code and is_manufacturing_cost_account(code) else value
 
 
 def has_same_name_candidate(item) -> bool:
@@ -533,7 +552,7 @@ class AccountingConverterMainWindow(QMainWindow):
         decision_row = QHBoxLayout()
         self.migration_status_button = ui.make_button(
             "税理士の判断・未移行の仕訳を開く…",
-            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認はCLI）")
+            description="承認待ちの項目の試算と、未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は画面ではできず、開発側で記録します）")
         self.migration_status_button.clicked.connect(self._open_migration_status)
         decision_row.addWidget(self.migration_status_button)
         decision_row.addStretch(1)
@@ -607,7 +626,7 @@ class AccountingConverterMainWindow(QMainWindow):
             "部分集合照合はそのCSV自体をJDLへ取り込んだ確認（実機E2E）ではありません。")
         self.runs_note.setObjectName("muted")
         self.runs_note.setWordWrap(True)
-        runs_layout.addWidget(self.runs_note)
+        runs_layout.addWidget(CollapsibleSection("この一覧の見方（確かめ方の詳しい説明）", self.runs_note))
         self.runs_card.hide()
         layout.addWidget(self.runs_card)
         self.result_card, result_layout = self._card("変換結果")
@@ -1471,7 +1490,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self._render_run_cards(hv.run_cards(result) if rows else ())
         self.runs_card.setVisible(hv.is_yayoi(state))
         self.runs_message.setText(
-            "この元データと同じフォルダにある変換できる仕訳だけの出力です。出力の内容（SHA-256）で識別し、ファイル名では判断しません。"
+            "この元データと同じフォルダにある、変換できる仕訳だけの出力です。ファイル名ではなく中身で見分けます。"
             "古い出力やファイルは削除・上書きしません。" if rows else
             "診断中です…" if busy and result is None else
             "この元データと同じフォルダに変換できる仕訳だけの出力はありません。")
@@ -1497,8 +1516,19 @@ class AccountingConverterMainWindow(QMainWindow):
             heading.setObjectName("detailCardTitle")
             heading.setWordWrap(True)
             box.addWidget(heading)
+            # 本文は「いつ・何件・確かめ済みか・止まる理由」だけ。識別用の SHA-256 と記録の転記は「詳しく」にたたむ
+            technical = [line for line in lines if line.startswith(("出力のSHA-256", "記録（"))]
             for line in lines:
-                box.addWidget(ui.WrappingLabel("・" + line))
+                if line not in technical:
+                    box.addWidget(ui.WrappingLabel("・" + line))
+            if technical:
+                detail = QWidget()
+                detail_box = QVBoxLayout(detail)
+                detail_box.setContentsMargins(12, 0, 0, 0)
+                detail_box.setSpacing(2)
+                for line in technical:
+                    detail_box.addWidget(ui.WrappingLabel("・" + line))
+                box.addWidget(CollapsibleSection("詳しく（識別用の値・記録）", detail))
             self.runs_box.addWidget(card)
             self.run_cards.append(card)
 
@@ -3190,9 +3220,9 @@ class CompanyMappingUpdateDialog(QDialog):
                     continue
                 if any(candidate.name == value for candidate in ranked):
                     continue
-                target.addItem(value, value)
+                target.addItem(target_label(value), value)
                 target.setItemData(
-                    target.count() - 1, value, Qt.ItemDataRole.ToolTipRole
+                    target.count() - 1, target_label(value), Qt.ItemDataRole.ToolTipRole
                 )
             if item.mapping_type == "SUBACCOUNT" and item.parent_only_available:
                 target.addItem("親科目のみで変換する", PARENT_ONLY_SELECTION)
@@ -3225,6 +3255,7 @@ class CompanyMappingUpdateDialog(QDialog):
             )
             if item.mapping_type == "ACCOUNT":
                 target.setProperty("source_name", item.source_value)
+                target.setProperty("duplicate_name", bool(getattr(item, "duplicate_name_in_jdl", False)))
             status_cell = QTableWidgetItem("未確認")
             status_cell.setToolTip("対応先を選択し、内容を確認してください。")
             table.setCellWidget(row, 0, checkbox_cell(confirmed))
@@ -3422,7 +3453,7 @@ class CompanyMappingUpdateDialog(QDialog):
     @staticmethod
     def _update_mapping_status(combo, checkbox, status_cell) -> None:
         if combo.currentData() is None:
-            text = UNDECIDED_STATUS
+            text = DUPLICATE_UNDECIDED_STATUS if combo.property("duplicate_name") else UNDECIDED_STATUS
         elif combo.currentData() == REGISTER_SELECTION:
             text = "JDLに登録が必要（手順書へ）"
         elif combo.currentData() == PARENT_ONLY_SELECTION:
@@ -3430,6 +3461,8 @@ class CompanyMappingUpdateDialog(QDialog):
             text = "親科目のみ（補助を引き継がない）・" + ("確認済み" if checkbox.isChecked() else "要確認")
         elif checkbox.isChecked():
             text = "確認済み"
+        elif target_label(combo.currentData()) != combo.currentData():
+            text = MANUFACTURING_STATUS
         elif _same_account_name(combo.property("source_name"), combo.currentData()):
             text = SAME_NAME_STATUS
         else:
@@ -3437,7 +3470,7 @@ class CompanyMappingUpdateDialog(QDialog):
         status_cell.setText(text)
         status_cell.setToolTip(text)
         # 決めることが残る行だけ黄（要確認の色）。色は補助で、意味は文字で伝える
-        status_cell.setForeground(QBrush(QColor(COLORS["confirm"])) if text == UNDECIDED_STATUS else QBrush())
+        status_cell.setForeground(QBrush(QColor(COLORS["confirm"])) if text in (UNDECIDED_STATUS, DUPLICATE_UNDECIDED_STATUS) else QBrush())
         grow_column_to_fit(status_cell)
 
     def _mapping_confirmation_changed(self, combo, checkbox, status_cell) -> None:
