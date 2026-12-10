@@ -410,6 +410,12 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
             f"このアプリでは作れない仕訳が {_n(blocked)}{unit} あります。この{_n(blocked)}件を外して、"
             f"残り{_n(stops.ready)}仕訳でファイルを作れます（外した分はJDLに手で入力します）。",
             "ready_only", f"{_n(blocked)}件を外して、残りで作る", 3))
+    answerable = int(getattr(stops, "answerable", 0) or 0) if getattr(stops, "source", None) == state.selected_file else 0
+    if answerable and not pending:
+        # 一覧の判定では人が答えれば消える止まりがあるのに、設定の数には出ていないもの（JDLの端数処理など）
+        actions.append(NextAction(
+            f"人が答えれば消える止まりが {_n(answerable)}仕訳 あります（科目・税区分の確認、JDLの税設定の端数処理など）。",
+            "settings", "顧問先の設定へ（JDL税設定）", 2))
     if blocked and state.selected_file is not None and partial is None:
         actions.append(NextAction(
             f"このアプリでは作れないものが {_n(blocked)}{unit} あります（JDLへの書き方をまだ確かめていない税区分・形）。"
