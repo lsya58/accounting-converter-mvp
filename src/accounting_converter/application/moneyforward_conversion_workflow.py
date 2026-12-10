@@ -378,6 +378,98 @@ def _route_tax_name(name: str) -> str:
     return name
 
 
+
+# 要確認0件なのに「確かめた範囲の外」で止まる仕訳の、言い換え（A・B の事務所向け、2026-12-10）。
+# 判定は今までどおり（止める）で、理由の文だけを形から作る。どれにも当たらなければ一般の文。
+UNVERIFIED_GENERIC_REASON = (
+    "この仕訳の形（科目・税区分・行の組み合わせ）は、まだ JDL への取込を確かめていないため止めています。"
+    "お問い合わせ窓口にご連絡ください。"
+)
+_PURCHASE_TAX_NAMES = ("課税仕入",)
+# JDL への書き方を確かめた MF の税区分（側や科目の決まりは別）
+_KNOWN_MF_TAX_PREFIXES = ("課税仕入 10%", "課税仕入 (軽)8%", "課税売上 10%", "課税売上 (軽)8%", "非課税仕入", "非課税売上", "対象外")
+_SALES_TAX_NAMES = ("課税売上",)
+_SEMANTIC_LABELS = {
+    "JDL_PURCHASE_10_INTERNAL": "10%の課税仕入",
+    "JDL_PURCHASE_REDUCED_8_INTERNAL": "軽減8%の課税仕入",
+    "JDL_SALES_10_EXTERNAL": "10%の課税売上",
+    "JDL_SALES_REDUCED_8_EXTERNAL": "軽減8%の課税売上",
+    "JDL_NON_TAXABLE_PURCHASE": "非課税仕入",
+    "JDL_NON_TAXABLE_SALES": "非課税売上",
+    "JDL_NO_TAX": "対象外",
+}
+
+
+def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
+    """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）.
+
+    理由を作る途中で例外が出ても画面を落とさず、一般の文に戻す（止まる判定はそのまま）。"""
+    try:
+        return _unverified_shape_reason(entry, mapped_entry, profile, context)
+    except Exception:  # noqa: BLE001 - 理由の文を作れないだけで、止める判定は呼び出し側に残る
+        return UNVERIFIED_GENERIC_REASON
+
+
+def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
+    from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
+
+    names = [
+        (source, mapped, _route_tax_name(source.tax_info.category or "") if source.tax_info else "")
+        for source, mapped in zip(entry.lines, mapped_entry.lines, strict=True)
+    ]
+    # 1. 返品・値引き（貸方の課税仕入、借方の課税売上）
+    for source, _mapped, name in names:
+        if source.side is Side.CREDIT and name.startswith(_PURCHASE_TAX_NAMES):
+            return (
+                "貸方に課税仕入がある仕訳（仕入の返品・値引きなど）は、まだ JDL への取込を確かめていないため止めています。"
+                "お問い合わせ窓口にご連絡ください。"
+            )
+        if source.side is Side.DEBIT and name.startswith(_SALES_TAX_NAMES):
+            return (
+                "借方に課税売上がある仕訳（売上の返品・値引きなど）は、まだ JDL への取込を確かめていないため止めています。"
+                "お問い合わせ窓口にご連絡ください。"
+            )
+    # 2. 確かめていない行の形（給与の 1対3、源泉のある報酬の 1対2 など）
+    debit = sum(line.side is Side.DEBIT for line in entry.lines)
+    credit = len(entry.lines) - debit
+    composable = {*ev.COMPOSABLE_SHAPES, *ev.VERIFIED_COMPOUND_SHAPES}
+    if (debit, credit) not in composable:
+        return (
+            f"借方{debit}行・貸方{credit}行の複合仕訳は、まだ JDL への取込を確かめていない形のため止めています"
+            "（確かめた形: 1対1、借方2行・貸方1行、借方2行・貸方2行、借方2行・貸方3行など）。"
+            "お問い合わせ窓口にご連絡ください。"
+        )
+    # 3. 科目と税区分の組み合わせ・端数
+    semantics = [ev.target_tax_semantic(source, profile, context) for source, _mapped, _name in names]
+    if ev.UNMAPPED_TAX in semantics:
+        # 税区分の確認の理由（どの税区分か）は別に出ている
+        return "税区分を確かめるまで、この仕訳は止めています。"
+    for (source, mapped, _name), semantic in zip(names, semantics, strict=True):
+        if semantic == "JDL_NO_TAX":
+            continue
+        identity = ev.canonical_target_identity(
+            source_account=source.account, source_subaccount=source.sub_account, side=mapped.side.value,
+            mapped_account=mapped.account, mapped_subaccount=mapped.sub_account,
+            context=context, profile=profile,
+        )
+        code = identity.account_code or ""
+        label = _SEMANTIC_LABELS.get(semantic, "この税区分")
+        capability = ev.LINE_CAPABILITIES.get((mapped.side.value, semantic)) or ev.REDUCED8_CAPABILITIES.get(
+            (mapped.side.value, semantic)
+        )
+        if capability is not None and code and not capability.covers(code):
+            return (
+                f"JDL の「{mapped.account}」（{code}）に{label}を入れる形は、まだ JDL への取込を確かめていないため止めています。"
+                "お問い合わせ窓口にご連絡ください。"
+            )
+        if ev.implicit_ten_percent_rounding_gap(source.amount, mapped.side.value, semantic, context, code):
+            return (
+                f"消費税に端数が出る{label}を「{mapped.account}」（{code}）に入れる形は、この会社の端数処理では"
+                "まだ確かめていないため止めています。お問い合わせ窓口にご連絡ください。"
+            )
+    return UNVERIFIED_GENERIC_REASON
+
+
 _NAME_LIMIT = 10
 
 # 要確認0件でも出力が止まる理由（画面にそのまま出す）
@@ -677,12 +769,25 @@ class MoneyForwardConversionWorkflow:
             (requirements.tax_categories, "税区分の確認が必要です。"),
         )
         for items, message in groups:
-            if any(
-                item.requires_confirmation
+            open_items = [
+                item for item in items
+                if item.requires_confirmation
                 or item.current_mapping_status is not MappingStatus.USER_CONFIRMED
-                for item in items
-            ):
-                reasons.append(message)
+            ]
+            if not open_items:
+                continue
+            if items is requirements.tax_categories:
+                # どの税区分か名前を出す。JDL への書き方を確かめていない税区分（輸出売上・返還等など）は、
+                # 「税区分を確認」でも確かめられないので、そう書く（2026-12-10）
+                names = sorted({item.source_value for item in open_items})
+                unknown = [name for name in names if not _route_tax_name(name).startswith(_KNOWN_MF_TAX_PREFIXES)]
+                message = f"税区分の確認が必要です（{'、'.join(names)}）。"
+                if unknown:
+                    message += (
+                        f"このうち「{'」「'.join(unknown)}」は、まだ JDL への書き方を確かめていない税区分のため、"
+                        "この税区分の仕訳は変換できません。お問い合わせ窓口にご連絡ください。"
+                    )
+            reasons.append(message)
         return tuple(reasons)
 
     def _route_assignments(
@@ -784,7 +889,7 @@ class MoneyForwardConversionWorkflow:
                         reasons.append(
                             "税区分の確認内容が更新されています。再確認してください。"
                             if proportional_evidence is not None and stale_mapping
-                            else "この税抜仕訳は実機確認済み範囲外です。"
+                            else unverified_shape_reason(entry, mapped_entry, profile, context)
                         )
                     tax_evidence_blocked.add(entry.id)
                 else:
