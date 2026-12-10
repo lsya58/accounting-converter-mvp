@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 from accounting_converter.application import client_readiness as cr
 from accounting_converter.tools import jdl_company_route_table as table
@@ -30,13 +31,15 @@ class ClientReadinessTest(unittest.TestCase):
         self.assertTrue(cr.check("freee", False, True, None).usable)
 
     def test_partial_rows_say_which_tax_categories_stop(self):
-        # MF→JDL 税込・個別対応は非課税売上が止まる（2026-12-08、税区分ごとの試し仕訳）。使えるが、止まる区分を見せる
-        # （税抜・一括比例の軽減8%は 0002 の往復で開けたので、そちらは「使えます」）
-        answer = cr.check("mf", True, False, "個別対応")
+        # 2026-12-10 の 0003 の往復で非課税売上を開けたので、いま「一部」の行はない。表が「一部」を返したときの
+        # 見せ方は、表の答えを差し替えて確かめる
+        self.assertNotIn("一部", cr.check("mf", True, False, "個別対応").headline)
+        self.assertNotIn("一部", cr.check("mf", False, False, "一括比例配分").headline)
+        with mock.patch.object(table, "mf_route", return_value=(table.PARTIAL, "非課税売上は止まります")):
+            answer = cr.check("mf", True, False, "個別対応")
         self.assertTrue(answer.usable)
         self.assertIn("一部の税区分は止まります", answer.headline)
         self.assertTrue(any("非課税売上" in line for line in answer.details))
-        self.assertNotIn("一部", cr.check("mf", False, False, "一括比例配分").headline)
 
     def test_missing_or_unknown_choices_give_no_answer(self):
         self.assertIsNone(cr.check(None, False, False, "一括比例配分").usable)

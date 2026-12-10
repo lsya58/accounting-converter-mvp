@@ -162,8 +162,9 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: d
         # 端数処理は、実機で確かめたエビデンス用の会社（0002〜0008）と同じ切捨て。軽減8%の税額は、
         # 切捨ての会社でだけ書ける（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）ので、表もその前提で判定する
         # rounding: テストで、ほかの端数処理の会社を試すときだけ渡す
-        sales_tax_rounding=rounding or JdlTaxRounding.FLOOR,
-        purchase_tax_rounding=rounding or JdlTaxRounding.FLOOR,
+        # (売上, 仕入) の組でも渡せる
+        sales_tax_rounding=(rounding[0] if isinstance(rounding, tuple) else rounding) or JdlTaxRounding.FLOOR,
+        purchase_tax_rounding=(rounding[1] if isinstance(rounding, tuple) else rounding) or JdlTaxRounding.FLOOR,
     )
     if not built.success or built.context is None:  # pragma: no cover - fixed data
         raise RuntimeError(f"試し仕訳の JDL 設定を作れませんでした: {setting.label}")

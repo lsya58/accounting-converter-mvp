@@ -74,6 +74,16 @@ SALES10_ROUNDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-ROUNDING-6121-ROUNDTRIP
 # 0877: JDL kept an explicit floor tax (364458 -> 33132, half-up would be 33133)
 # on 6121. Only this account is verified for floor/half-up-divergent amounts.
 SALES10_ROUNDING_VERIFIED_ACCOUNTS = frozenset({"6121"})
+# 0009（売上 切上げ・仕入 四捨五入、製造原価 使用）: 会社の端数で計算した税額を送ると JDL はそのまま保つ。
+# 製造原価 7241・7481・7651 の 10% 仕入、7241 の軽減8% 仕入も一致（2026-12-10、Reo の例外決定で1回だけ）
+MANUFACTURING_ROUNDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-MANUFACTURING-ROUNDING-0009-ROUNDTRIP-001"
+# JDL の製造原価の区分の科目コード（0009 の科目一覧）。軽減8% 仕入で往復したのは 7241 だけ
+MANUFACTURING_COST_CODES = range(7231, 7932)
+MANUFACTURING_REDUCED8_PURCHASE_VERIFIED_ACCOUNTS = frozenset({"7241"})
+
+
+def is_manufacturing_cost_account(code: str) -> bool:
+    return code.isdigit() and int(code) in MANUFACTURING_COST_CODES
 # Yayoi → JDL real round trip 2026-11-03 (ACT test company, one probe file):
 # A: 1D1C 1111/no-sub -> 6122/no-sub, 売　上/10%/外税, amount without fraction.
 # B: 2D2C, every line untaxed, two physical rows of one debit + one credit.
@@ -449,12 +459,12 @@ def is_mf_reduced8_line(line: JournalLine, profile) -> bool:
     )
 
 
-def reduced8_tax_amount(amount: Decimal) -> Decimal:
-    return (amount * Decimal("8") / Decimal("108")).quantize(Decimal("1"), rounding=ROUND_DOWN)
+def reduced8_tax_amount(amount: Decimal, rounding: JdlTaxRounding = JdlTaxRounding.FLOOR) -> Decimal:
+    return (amount * Decimal("8") / Decimal("108")).quantize(Decimal("1"), rounding=_ROUNDING[rounding])
 
 
 def reduced8_tax_gaps(line: JournalLine, side: str, tax: str, account: str, context: JdlTargetContext) -> tuple[str, ...]:
-    """軽減8%の行の消費税: 往復で確かめた 8/108 の切捨てと、会社の端数処理が同じになるときだけ."""
+    """軽減8%の行の消費税: 往復で確かめた 8/108（切捨て、0009 の仕入 四捨五入・売上 切上げ）が会社の端数処理と同じになるときだけ."""
     gaps: list[str] = []
     explicit = line.tax_info.tax_amount if line.tax_info else None
     floor = reduced8_tax_amount(line.amount)
@@ -466,17 +476,80 @@ def reduced8_tax_gaps(line: JournalLine, side: str, tax: str, account: str, cont
         rounding = (
             context.purchase_tax_rounding if side == "DEBIT" else context.sales_tax_rounding
         )
+        write = verified_write_rounding(tax, context)
         if rounding is JdlTaxRounding.UNCONFIRMED:
             gaps.append("JDL_TAX_ROUNDING_UNCONFIRMED")
-        elif rounding is not JdlTaxRounding.FLOOR:
+        elif rounding is not write:
             gaps.append("EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED")
+        written = reduced8_tax_amount(line.amount, write)
         if (
             tax == JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value
-            and raw.quantize(Decimal("1"), rounding=ROUND_DOWN) != raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             and account not in REDUCED8_ROUNDING_VERIFIED_ACCOUNTS
+            and (
+                raw.quantize(Decimal("1"), rounding=ROUND_DOWN) != raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+                or written != floor
+            )
         ):
             gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
     return tuple(gaps)
+
+
+def verified_write_rounding(tax: str, context: JdlTargetContext) -> JdlTaxRounding:
+    """元の CSV に税額がない行に書く税額の端数処理.
+
+    切捨て（0002 ほか）に加えて、0009 で往復した「仕入 四捨五入」「売上 切上げ」だけ会社の端数で書く。
+    それ以外（仕入 切上げ、売上 四捨五入、未確認）は切捨てで計算し、違いが出る仕訳は組み立ての検査が止める。"""
+    purchase = tax in _PURCHASE_TAX_SEMANTICS
+    rounding = context.purchase_tax_rounding if purchase else context.sales_tax_rounding
+    if (purchase and rounding is JdlTaxRounding.HALF_UP) or (not purchase and rounding is JdlTaxRounding.CEILING):
+        if context_is_verified(context):
+            return rounding
+    return JdlTaxRounding.FLOOR
+
+
+def _uses_0009_evidence(line: JournalLine, tax: str, account: str, context: JdlTargetContext) -> bool:
+    """製造原価の科目への課税仕入か、会社の端数で書く税額が切捨てと違う行（根拠は 0009 の往復）."""
+    if tax in _PURCHASE_TAX_SEMANTICS and is_manufacturing_cost_account(account):
+        return True
+    if line.tax_info is not None and line.tax_info.tax_amount is not None:
+        return False
+    write = verified_write_rounding(tax, context)
+    if write is JdlTaxRounding.FLOOR:
+        return False
+    if tax in _TEN_PERCENT_SEMANTICS:
+        return company_rounded_tax(line.amount, write) != ten_percent_tax_amount(line.amount)
+    if tax in REDUCED8_SEMANTICS:
+        return reduced8_tax_amount(line.amount, write) != reduced8_tax_amount(line.amount)
+    return False
+
+
+def implicit_ten_percent_rounding_gap(
+    amount: Decimal, side: str, tax: str, context: JdlTargetContext, account: str | None = None,
+) -> str | None:
+    """元の CSV に税額がない 10% の行（MF の仕訳帳）の税額.
+
+    JDL は送った税額をそのまま保つ（0877、0009）。書く税額（verified_write_rounding）が会社の端数処理と違うと、
+    黙って違う税額が入るので止める（端数が出ない金額と、切捨ての会社はそのまま）。
+    会社の端数で書く売上は、0009 で往復した 6121 だけ。"""
+    if tax not in _TEN_PERCENT_SEMANTICS:
+        return None
+    floor = ten_percent_tax_amount(amount)
+    if {company_rounded_tax(amount, item) for item in _ROUNDING} == {floor}:
+        return None
+    rounding = context.purchase_tax_rounding if tax in _PURCHASE_TAX_SEMANTICS else context.sales_tax_rounding
+    if rounding is JdlTaxRounding.UNCONFIRMED:
+        # 端数処理を記録していない会社（482件の実データの会社など）は今までどおり。画面の税設定では必ず選ぶ
+        return None
+    written = company_rounded_tax(amount, verified_write_rounding(tax, context))
+    if company_rounded_tax(amount, rounding) != written:
+        return "TAX10_COMPANY_ROUNDING_UNVERIFIED"
+    if (
+        written != floor
+        and tax == JdlTaxSemantic.SALES_10_EXTERNAL.value
+        and account not in SALES10_ROUNDING_VERIFIED_ACCOUNTS
+    ):
+        return "TAX_AMOUNT_ROUNDING_UNVERIFIED"
+    return None
 
 
 def context_is_verified(context: JdlTargetContext) -> bool:
@@ -741,12 +814,18 @@ def compose_capabilities(
         if tax != JdlTaxSemantic.NO_TAX.value:
             taxed.append((line, tax, subaccount))
             taxed_accounts.append((side, account, subaccount, tax))
+        if _uses_0009_evidence(line, tax, account, context):
+            support.append(MANUFACTURING_ROUNDING_EVIDENCE_ID)
         if reduced8:
             gaps.extend(reduced8_tax_gaps(line, side, tax, account, context))
             continue
         explicit = line.tax_info.tax_amount if line.tax_info else None
         if explicit is not None:
             gap = explicit_tax_gap(explicit, line.amount, tax, context)
+            if gap is not None:
+                gaps.append(gap)
+        else:
+            gap = implicit_ten_percent_rounding_gap(line.amount, side, tax, context, account)
             if gap is not None:
                 gaps.append(gap)
         if (
@@ -835,10 +914,14 @@ def tax_amount_gaps(source: JournalEntry, signature, context: JdlTargetContext) 
     and half-up differ are verified only on SALES10_ROUNDING_VERIFIED_ACCOUNTS.
     """
     gaps = []
-    for line, (_, account, _, tax) in zip(source.lines, signature, strict=True):
+    for line, (side, account, _, tax) in zip(source.lines, signature, strict=True):
         explicit = line.tax_info.tax_amount if line.tax_info else None
         if explicit is not None:
             gap = explicit_tax_gap(explicit, line.amount, tax, context)
+            if gap is not None:
+                gaps.append(gap)
+        else:
+            gap = implicit_ten_percent_rounding_gap(line.amount, side, tax, context, account)
             if gap is not None:
                 gaps.append(gap)
         if (
@@ -947,9 +1030,15 @@ _TEN_PERCENT_SEMANTICS = frozenset({
     JdlTaxSemantic.PURCHASE_10_INTERNAL.value,
     JdlTaxSemantic.SALES_10_EXTERNAL.value,
 })
+_PURCHASE_TAX_SEMANTICS = frozenset({
+    JdlTaxSemantic.PURCHASE_10_INTERNAL.value,
+    JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value,
+})
 
 
-def target_tax_amount(semantic: str, source_line: JournalLine, amount: Decimal) -> Decimal | None:
+def target_tax_amount(
+    semantic: str, source_line: JournalLine, amount: Decimal, context: JdlTargetContext | None = None,
+) -> Decimal | None:
     """The 消費税 apply_tax_literals writes for this JDL semantic (None = left blank).
 
     10% purchase / sales: the explicit source tax, else the verified floor rule (composition blocks
@@ -959,7 +1048,10 @@ def target_tax_amount(semantic: str, source_line: JournalLine, amount: Decimal) 
     """
     explicit = source_line.tax_info.tax_amount if source_line.tax_info else None
     if semantic in _TEN_PERCENT_SEMANTICS:
-        return explicit if explicit is not None else ten_percent_tax_amount(amount)
+        if explicit is not None:
+            return explicit
+        rounding = verified_write_rounding(semantic, context) if context is not None else JdlTaxRounding.FLOOR
+        return company_rounded_tax(amount, rounding)
     if semantic in _EXPLICIT_SOURCE_TAX_SEMANTICS:
         return explicit
     return None
@@ -1058,7 +1150,7 @@ def apply_tax_literals(
                 category="10%",
                 rate=Decimal("10"),
                 tax_inclusion="INCLUDED",
-                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount),
+                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount, context),
                 metadata={
                     **base.metadata,
                     "jdl_tax_scope": "仕　入",
@@ -1073,7 +1165,7 @@ def apply_tax_literals(
                 category="10%",
                 rate=Decimal("10"),
                 tax_inclusion="EXCLUDED",
-                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount),
+                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount, context),
                 metadata={
                     "jdl_tax_scope": "売　上",
                     "jdl_tax_input_method": "外税",
@@ -1091,7 +1183,11 @@ def apply_tax_literals(
                 rate=Decimal("8"),
                 tax_inclusion="EXCLUDED" if literal.input_method == "外税" else "INCLUDED",
                 reduced_rate=True,
-                tax_amount=explicit if explicit is not None else reduced8_tax_amount(mapped_line.amount),
+                tax_amount=(
+                    explicit if explicit is not None
+                    else reduced8_tax_amount(mapped_line.amount, verified_write_rounding(semantic, context))
+                    if context is not None else reduced8_tax_amount(mapped_line.amount)
+                ),
                 metadata={
                     "jdl_tax_scope": literal.scope,
                     "jdl_tax_input_method": literal.input_method,
@@ -1113,7 +1209,7 @@ def apply_tax_literals(
                 rate=Decimal("8") if reduced else Decimal("10"),
                 tax_inclusion="INCLUDED",
                 reduced_rate=True if reduced else None,
-                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount),
+                tax_amount=target_tax_amount(semantic, source_line, mapped_line.amount, context),
                 metadata={
                     "jdl_tax_scope": literal.scope,
                     "jdl_tax_input_method": literal.input_method,
