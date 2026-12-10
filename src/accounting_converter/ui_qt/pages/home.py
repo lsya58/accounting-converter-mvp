@@ -11,6 +11,9 @@ from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation
 
 from .. import components as ui
 from . import scroll_page
+from ..review_layout import CollapsibleSection
+
+YAYOI_ONLY_METRICS = ("税理士の判断", "承認済み", "移行全体")
 
 
 class HomePage(QWidget):
@@ -134,19 +137,33 @@ class HomePage(QWidget):
 
         self.company_card = ui.DetailCard("会社・入力データ・JDL設定")
 
+        # D6: いつも見る数字は3枚だけ。弥生の詳しい数字（税理士の判断・承認済み・移行全体・式）は折りたたむ
         self.metric_grid = QGridLayout()
         self.metric_grid.setHorizontalSpacing(12)
         self.metric_grid.setVerticalSpacing(12)
         self.metric_cards: dict[str, ui.MetricCard] = {}
-        for index, label in enumerate(("元仕訳", "変換可能", "止まっている", "税理士の判断", "承認済み", "移行全体")):
+        for index, label in enumerate(("元仕訳", "変換可能", "止まっている")):
             card = ui.MetricCard(label)
             self.metric_cards[label] = card
-            self.metric_grid.addWidget(card, index // 3, index % 3)
+            self.metric_grid.addWidget(card, 0, index)
         layout.addLayout(self.metric_grid)
+        yayoi_body = QWidget()
+        yayoi_layout = QVBoxLayout(yayoi_body)
+        yayoi_layout.setContentsMargins(0, 0, 0, 0)
+        yayoi_layout.setSpacing(8)
+        yayoi_grid = QGridLayout()
+        yayoi_grid.setHorizontalSpacing(12)
+        for index, label in enumerate(YAYOI_ONLY_METRICS):
+            card = ui.MetricCard(label)
+            self.metric_cards[label] = card
+            yayoi_grid.addWidget(card, 0, index)
+        yayoi_layout.addLayout(yayoi_grid)
         self.counts_label = QLabel()
         self.counts_label.setObjectName("muted")
         self.counts_label.setWordWrap(True)
-        layout.addWidget(self.counts_label)
+        yayoi_layout.addWidget(self.counts_label)
+        self.yayoi_details = CollapsibleSection("弥生の詳しい数字（税理士の判断・承認済み・移行全体）", yayoi_body)
+        layout.addWidget(self.yayoi_details)
         self.notes = QLabel()
         self.notes.setObjectName("muted")
         self.notes.setWordWrap(True)
@@ -201,9 +218,10 @@ class HomePage(QWidget):
             self.metric_cards[metric.label].set_value(metric.value, metric.hint, metric.tone)
             # 弥生専用の数字（税理士の判断・承認済み・移行全体）は、弥生のデータのときだけ。
             # ファイルを入れる前は「—」だけのカードを並べない
-            yayoi_only = metric.label in ("税理士の判断", "承認済み", "移行全体")
+            yayoi_only = metric.label in YAYOI_ONLY_METRICS
             self.metric_cards[metric.label].setVisible(
                 not first_run and metric.value != "対象外" and not (yayoi_only and not presentation.yayoi))
+        self.yayoi_details.setVisible(presentation.yayoi and not first_run)
         by_label = {m.label: m.value for m in presentation.metrics}
         if all(by_label.get(k, "—") not in ("—", "対象外") for k in ("元仕訳", "変換可能", "止まっている")):
             self.counts_label.setText(

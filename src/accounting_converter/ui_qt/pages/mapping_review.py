@@ -203,6 +203,7 @@ class MappingReviewPanel(QWidget):
         footer.addWidget(self.reload_button)
         layout.addLayout(footer)
         self.technical_section.hide()
+        self.mode_banner.hide()      # D5: 帯は1本だけ。読み込み中・エラーは知らせの帯だけを出す
         self.metrics.hide()
         self.notes.hide()
         self.evidence_card.hide()
@@ -224,6 +225,7 @@ class MappingReviewPanel(QWidget):
         self.evidence_card.hide()
         self.accountant_card.hide()
         self.technical_section.hide()
+        self.mode_banner.hide()
 
     def show_idle(self, text: str) -> None:
         self._reset()
@@ -243,6 +245,9 @@ class MappingReviewPanel(QWidget):
         self.view = view
         if view.message:
             self.message.show_message(*view.message)
+        else:                        # D5: 知らせがないときだけ「閲覧のみ」の帯を出す（帯は1本）
+            self.message.clear_message()
+            self.mode_banner.show()
         counts = {state: sum(g.count(state) for g in view.groups) for state in mv.STATE_WORDS}
         person = counts[mv.UNCONFIRMED] + counts[mv.WAITING_PARENT]
         for label, value, hint, tone in (
