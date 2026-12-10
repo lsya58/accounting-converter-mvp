@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import with_selectable_duplicates
 
 import hashlib
 import uuid
@@ -231,11 +232,12 @@ class MoneyForwardProfileSetupService:
         observed_targets: tuple[JdlPrintedAccount, ...] = ()
         if context_is_draft:
             pdf_draft = self.account_pdf_drafts.load(context_path)
+            observation = with_selectable_duplicates(pdf_draft.observation)
             context = JdlMasterObservationService().build_unconfirmed_context_draft(
-                pdf_draft.observation
+                observation
             ).context
             observed_targets = tuple(
-                item for item in pdf_draft.observation.printed_accounts if item.enabled
+                item for item in observation.printed_accounts if item.enabled
             )
         else:
             context = self.context_loader.load(context_path)

@@ -550,6 +550,13 @@ class JdlMigrationHumanReviewService:
         description_replacements = description_replacements or {}
         description_confirmed = description_confirmed or set()
 
+        save_accounts, _save_subs, _save_disabled = self.company_store.target_master_inventory(
+            review.company_setting_id
+        )
+        mapping_value_by_identity = {
+            (target.target_master_code, target.target_formal_name): getattr(target, "mapping_value", target.target_formal_name)
+            for target in save_accounts
+        }
         for item in review.accounts:
             if item.key not in account_confirmed:
                 continue
@@ -562,7 +569,8 @@ class JdlMigrationHumanReviewService:
             target_code, target_name = selected
             accounts[jdl_source_account_key(item.source_code, item.source_name)] = MappingValue(
                 jdl_source_account_key(item.source_code, item.source_name),
-                target_name,
+                # 名前が重なる JDL 科目は、対応のキーが「コード 名前」（with_selectable_duplicates）
+                mapping_value_by_identity.get((target_code, target_name), target_name),
                 MappingStatus.USER_CONFIRMED,
                 metadata={
                     "target_code": target_code,

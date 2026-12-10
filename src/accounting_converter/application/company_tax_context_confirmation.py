@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import duplicate_name_key, selectable_duplicate_originals
 
 import hashlib
 from dataclasses import dataclass, replace
@@ -73,6 +74,10 @@ def printed_master_identities(draft):
     accounts = tuple(
         JdlAccountIdentity(item.name, item.code, item.abbreviation, item.name)
         for item in draft.observation.printed_accounts if item.enabled
+    ) + tuple(
+        # 名前が重なる科目: 対応のキーは「コード 名前」、正式名は元の名前（同一性の計算と合わせる）
+        JdlAccountIdentity(duplicate_name_key(item.code, item.name), item.code, item.abbreviation, item.name)
+        for item in selectable_duplicate_originals(draft.observation) if item.enabled
     )
     printed_subaccounts = tuple(
         item for item in draft.observation.subaccounts

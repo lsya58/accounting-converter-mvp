@@ -191,6 +191,7 @@ def run_mf_journals(
     accounts: dict | None = None,
     mf_rows: tuple[tuple[str, ...], ...] | None = None,
     rounding=None,
+    selections: dict[str, str] | None = None,
 ) -> ProbeRun:
     """架空の MF 仕訳（1ファイル）を、画面と同じ道すじで通す.
 
@@ -227,7 +228,8 @@ def run_mf_journals(
         source.write_bytes(buffer.getvalue().encode("cp932"))
         service = MoneyForwardProfileSetupService(ConversionProfileStore(folder / "会社設定"))
         analysis = service.analyze(source, context_path)
-        selections = {item.source_value: item.exact_candidate for item in analysis.account_items}
+        # selections: 人が画面で選んだ対応先（元の科目 → JDL の対応のキー）。渡さないと名前の一致だけ
+        selections = {item.source_value: item.exact_candidate for item in analysis.account_items} | dict(selections or {})
         profile = service.save_confirmed_profile(
             company_display_name="試し仕訳",
             analysis=analysis,

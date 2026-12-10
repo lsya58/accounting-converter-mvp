@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import duplicate_name_key, selectable_duplicate_originals
 
 import hashlib
 import json
@@ -213,6 +214,13 @@ class CompanySettingStore:
                     item.name, item.code, item.abbreviation, item.name
                 )
                 for item in observation.printed_accounts
+                if item.enabled
+            ) + tuple(
+                # 名前が重なる科目: 対応のキーは「コード 名前」、正式名は元の名前（確認済み設定と同じ形）
+                JdlAccountIdentity(
+                    duplicate_name_key(item.code, item.name), item.code, item.abbreviation, item.name
+                )
+                for item in selectable_duplicate_originals(observation)
                 if item.enabled
             )
             subaccounts = tuple(
