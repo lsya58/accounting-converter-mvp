@@ -134,6 +134,10 @@ class JdlGeneratorAuthored1000DepartmentTests(unittest.TestCase):
                 + result.manifest_path.read_text(encoding="utf-8")
             )
 
+        # The run time (generated_at, with microseconds) is not row data and may contain the digits 1300 by chance.
+        import re
+
+        serialized = re.sub(r'"generated_at": "[^"]*"', '"generated_at": ""', serialized)
         for value in ("架空部門", "架空", "架空現", "架空預", "架空摘要", "1300"):
             self.assertNotIn(value, serialized)
 

@@ -219,6 +219,10 @@ class JdlGeneratorAuthored1000SubaccountTests(unittest.TestCase):
                 + result.manifest_path.read_text(encoding="utf-8")
             )
 
+        # The run time (generated_at, with microseconds) is not row data and may contain these digits by chance.
+        import re
+
+        serialized = re.sub(r'"generated_at": "[^"]*"', '"generated_at": ""', serialized)
         for value in (
             "架空預金",
             "架空補助",
