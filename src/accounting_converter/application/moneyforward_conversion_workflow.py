@@ -400,6 +400,12 @@ _SEMANTIC_LABELS = {
 }
 
 
+_NARROW_TAXED_TEXT = {
+    (1, 3): "すべての行が対象外（給与など）",
+    (1, 2): "借方1行だけが10%の課税仕入で、貸方2行が対象外（源泉のある報酬など）",
+}
+
+
 def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）.
 
@@ -432,18 +438,38 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     # 2. 確かめていない行の形（給与の 1対3、源泉のある報酬の 1対2 など）
     debit = sum(line.side is Side.DEBIT for line in entry.lines)
     credit = len(entry.lines) - debit
-    composable = {*ev.COMPOSABLE_SHAPES, *ev.VERIFIED_COMPOUND_SHAPES}
+    composable = {*ev.COMPOSABLE_SHAPES, *ev.VERIFIED_COMPOUND_SHAPES, *ev.NARROW_COMPOUND_SHAPES}
     if (debit, credit) not in composable:
         return (
             f"借方{debit}行・貸方{credit}行の複合仕訳は、まだ JDL への取込を確かめていない形のため止めています"
-            "（確かめた形: 1対1、借方2行・貸方1行、借方2行・貸方2行、借方2行・貸方3行など）。"
+            "（確かめた形: 1対1、借方1行・貸方2行（源泉のある報酬）、借方1行・貸方3行（給与）、"
+            "借方2行・貸方1行、借方2行・貸方2行、借方2行・貸方3行など）。"
             "お問い合わせ窓口にご連絡ください。"
         )
+    if (debit, credit) in ev.NARROW_COMPOUND_SHAPES and any(
+        line.sub_account not in {None, "", ev.PARENT_ONLY_CANONICAL_SUBACCOUNT} for line in mapped_entry.lines
+    ):
+        return (
+            f"借方{debit}行・貸方{credit}行の仕訳に補助科目がある形は、まだ JDL への取込を確かめていないため止めています。"
+            "お問い合わせ窓口にご連絡ください。"
+        )
+    narrow_taxed = _NARROW_TAXED_TEXT.get((debit, credit))
     # 3. 科目と税区分の組み合わせ・端数
     semantics = [ev.target_tax_semantic(source, profile, context) for source, _mapped, _name in names]
     if ev.UNMAPPED_TAX in semantics:
         # 税区分の確認の理由（どの税区分か）は別に出ている
         return "税区分を確かめるまで、この仕訳は止めています。"
+    if narrow_taxed is not None:
+        taxed = tuple(
+            (mapped.side.value, semantic)
+            for (_source, mapped, _name), semantic in zip(names, semantics, strict=True)
+            if semantic != "JDL_NO_TAX"
+        )
+        if taxed not in ev.NARROW_COMPOUND_SHAPES[(debit, credit)][1]:
+            return (
+                f"借方{debit}行・貸方{credit}行の仕訳は、{narrow_taxed}の形だけ JDL への取込を確かめています。"
+                "この仕訳は税区分の組み合わせが違うため止めています。お問い合わせ窓口にご連絡ください。"
+            )
     for (source, mapped, _name), semantic in zip(names, semantics, strict=True):
         if semantic == "JDL_NO_TAX":
             continue

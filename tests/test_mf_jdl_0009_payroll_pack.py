@@ -1,4 +1,4 @@
-"""0009（顧問先 B と同じ設定）で、給与 1対3・源泉 1対2・支払利息の非課税仕入を確かめるパック（2026-12-10、PC の前）.
+"""0009（顧問先 B と同じ設定）で、給与 1対3・源泉 1対2・支払利息の非課税仕入を確かめるパック（2026-12-10、PASS）.
 
 A・B の月次で出そうな形のうち、今は止めているもの（PR 160 の調べ）。すべて架空の仕訳。
 パックは「この形を開けたら今の経路が書く出力」そのもの: 形と科目の止まりだけをテストの中で外して作る
@@ -113,11 +113,70 @@ class Pack0009PayrollTest(unittest.TestCase):
             with self.subTest(no):
                 self.assertEqual(debit, credit)
 
-    def test_still_stopped_until_pass(self) -> None:
-        # PC で PASS するまでは、パックの4仕訳はどれも今の経路で止まる
-        for no in ("1", "2", "3", "4"):
-            with self.subTest(no):
-                self.assertIsNone(_run(tuple(r for r in ROWS if r[0] == no)).output)
+    def test_reexport_matches_sent_pack(self) -> None:
+        # 0009 の書き出し（2026-12-10）: 空欄→0（伝番・税のない側の消費税・部門）以外は送ったとおり
+        sent = _data((ROOT / "jdl_import_pack_cp932.csv").read_bytes())
+        back = _data((ROOT / "reexport_cp932.csv").read_bytes())
+        self.assertEqual(len(sent), len(back))
+        for s_row, b_row in zip(sent, back, strict=True):
+            for index, (s_cell, b_cell) in enumerate(zip(s_row, b_row, strict=False)):
+                if s_cell != b_cell:
+                    self.assertEqual(("", "0"), (s_cell, b_cell), (index, s_row))
+        self.assertEqual("5001", back[5][12])
+
+
+class After0009PayrollPassTest(unittest.TestCase):
+    """PASS（2026-12-10）のあと: 往復した形・課税行の組み合わせ・科目だけを書く."""
+
+    def test_pack_writes_without_patch(self) -> None:
+        run = _run()
+        self.assertEqual((), tuple(run.blocking_reasons))
+        self.assertEqual((ROOT / "jdl_import_pack_cp932.csv").read_bytes(), run.output)
+
+    def test_floor_company_writes_floor_tax(self) -> None:
+        run = _run(tuple(r for r in ROWS if r[0] == "3"), JdlTaxRounding.FLOOR)
+        self.assertEqual("5000", _data(run.output)[0][12])
+
+    def _stops(self, rows) -> str:
+        run = _run(rows)
+        self.assertIsNone(run.output)
+        return " ".join(run.blocking_reasons)
+
+    def test_1d3c_with_a_taxed_line_stops(self) -> None:
+        rows = (
+            _row("1", "2027/03/29", "支払手数料", P10, 300000, "預り金", N, 30000, "架空"),
+            _row("1", "2027/03/29", "", "", "", "預り金", N, 20000, "架空"),
+            _row("1", "2027/03/29", "", "", "", "普通預金", N, 250000, "架空"),
+        )
+        self.assertIn("すべての行が対象外", self._stops(rows))
+
+    def test_1d2c_other_combinations_stop(self) -> None:
+        cases = {
+            "untaxed": ("給与手当", N),
+            "reduced8": ("支払手数料", "課税仕入 (軽)8%"),
+            "nontaxable": ("支払利息", NTP),
+        }
+        for name, (account, tax) in cases.items():
+            rows = (
+                _row("2", "2027/03/30", account, tax, 110000, "預り金", N, 10210, "架空"),
+                _row("2", "2027/03/30", "", "", "", "普通預金", N, 99790, "架空"),
+            )
+            with self.subTest(name):
+                self._stops(rows)
+        rows = (
+            _row("2", "2027/03/30", "普通預金", N, 110000, "預り金", N, 10210, "架空"),
+            _row("2", "2027/03/30", "", "", "", "支払手数料", P10, 99790, "架空"),
+        )
+        with self.subTest("credit_taxed"):
+            self._stops(rows)
+
+    def test_nontaxable_purchase_opens_only_9261(self) -> None:
+        accounts = dict(ACCOUNTS, **{"9271": ("手形売却損", "手形売却", "手形売却損")})
+        row = _row("4", "2027/03/31", "手形売却損", NTP, 5000, "普通預金", N, 5000, "架空")
+        run = table.run_mf_journals(SETTING, (), accounts=accounts, mf_rows=(row,), rounding=B_ROUNDING)
+        self.assertIsNone(run.output)
+        self.assertFalse(ev.LINE_CAPABILITIES[_NTP_KEY].account_independent)
+        self.assertEqual(frozenset({"8571", "9261"}), ev.LINE_CAPABILITIES[_NTP_KEY].verified_accounts)
 
 
 if __name__ == "__main__":

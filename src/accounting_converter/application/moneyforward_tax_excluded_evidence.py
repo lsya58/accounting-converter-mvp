@@ -46,6 +46,9 @@ NONPUR_1311_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONPUR-8571-1311-SUB0002-001"
 NONSALE_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONSALE-1311-SUB0002-9111-001"
 SALES10_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-1111-6121-ROUNDTRIP-001"
 SALES10_9251_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-9251-ROUNDTRIP-001"
+# 0009 往復（2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_0009_payroll_withholding）:
+# 給与 1対3（すべて対象外）・源泉 1対2（借方だけ 課税仕入10%）・9261 支払利息の非課税仕入 1対1
+PAYROLL_WITHHOLDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-PAYROLL-WITHHOLDING-0009-ROUNDTRIP-001"
 # 税のある側に補助がある 1対1 の仕訳（0002 往復 2026-12-07、Reo の例外決定で1回だけ）。一致した課区×側だけを許す。
 # どの科目に書けるかは LINE_CAPABILITIES のまま（補助コードは問わない）。軽減8%・非課税・ほかの側は広げない。
 TAX_SIDE_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001"
@@ -220,6 +223,12 @@ _RECORDED_EVIDENCE = (
         JdlEvidenceProfile.MF_NONPUR_PROPORTIONAL_1111,
     ),
     MfTaxExcludedPatternEvidence(
+        PAYROLL_WITHHOLDING_EVIDENCE_ID,
+        (("DEBIT", "9261", "", MF_NON_TAXABLE_PURCHASE),
+         ("CREDIT", "1311", "", MF_OUT_OF_SCOPE)),
+        JdlEvidenceProfile.MF_NONPUR_PROPORTIONAL_1111,
+    ),
+    MfTaxExcludedPatternEvidence(
         NONSALE_EVIDENCE_ID,
         (("DEBIT", "1311", "0002", MF_OUT_OF_SCOPE),
          ("CREDIT", "9111", "", MF_NON_TAXABLE_SALES)),
@@ -348,6 +357,15 @@ VERIFIED_COMPOUND_SHAPES: dict[tuple[int, int], str] = {
     (2, 1): "EVID-MF-JDL-35-5-2D1C-PURCHASE10-ROUNDTRIP-001",
     (2, 3): "EVID-MF-JDL-35-5-2D3C-PURCHASE10-ROUNDTRIP-001",
     (10, 9): "EVID-MF-JDL-35-5-10D9C-ROUNDTRIP-001",
+}
+# 形と課税行の組み合わせを絞って開けた複合仕訳（どの行も補助なし・取引先なし）。
+# 1対3 はすべて対象外、1対2 は借方1行だけが課税仕入10%（貸方2行は対象外）。ほかの組み合わせは止める。
+NARROW_COMPOUND_SHAPES: dict[tuple[int, int], tuple[str, frozenset]] = {
+    (1, 3): (PAYROLL_WITHHOLDING_EVIDENCE_ID, frozenset({()})),
+    (1, 2): (
+        PAYROLL_WITHHOLDING_EVIDENCE_ID,
+        frozenset({(("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),)}),
+    ),
 }
 PENDING_COMPOUND_SHAPE_EVIDENCE: dict[tuple[int, int], str] = {}
 TRADE_PARTNER_DESCRIPTION_EVIDENCE = {
@@ -779,7 +797,11 @@ def compose_capabilities(
     support: list[str] = []
     debit_count = sum(row[0] == "DEBIT" for row in signature)
     shape = (debit_count, len(signature) - debit_count)
-    shape_evidence = COMPOSABLE_SHAPES.get(shape) or VERIFIED_COMPOUND_SHAPES.get(shape)
+    shape_evidence = (
+        COMPOSABLE_SHAPES.get(shape)
+        or VERIFIED_COMPOUND_SHAPES.get(shape)
+        or (NARROW_COMPOUND_SHAPES[shape][0] if shape in NARROW_COMPOUND_SHAPES else None)
+    )
     if shape_evidence is None:
         gaps.append("SHAPE_UNVERIFIED_IN_TAX_CONTEXT")
     else:
@@ -855,7 +877,9 @@ def compose_capabilities(
             for _side, _account, subaccount, _tax in signature
         ):
             gaps.append("REDUCED8_SHAPE_UNVERIFIED")
-    generic_compound = shape in VERIFIED_COMPOUND_SHAPES
+    if shape in NARROW_COMPOUND_SHAPES and not narrow_compound_allowed(shape, signature):
+        gaps.append("SHAPE_TAX_COMBINATION_UNVERIFIED")
+    generic_compound = shape in VERIFIED_COMPOUND_SHAPES or shape in NARROW_COMPOUND_SHAPES
     gaps.extend(
         gap for gap in shape_tax_combination_gaps(
             shape, tuple((line.side.value, tax) for line, tax, _ in taxed)
@@ -931,6 +955,21 @@ def tax_amount_gaps(source: JournalEntry, signature, context: JdlTargetContext) 
         ):
             gaps.append("TAX_AMOUNT_ROUNDING_UNVERIFIED")
     return tuple(gaps)
+
+
+def narrow_compound_allowed(shape: tuple[int, int], signature) -> bool:
+    """NARROW_COMPOUND_SHAPES の形で、往復した課税行の組み合わせと同じで、どの行も補助なしか."""
+    allowed = NARROW_COMPOUND_SHAPES.get(shape)
+    if allowed is None:
+        return False
+    taxed = tuple(
+        (side, tax) for side, _account, _subaccount, tax in signature
+        if tax != JdlTaxSemantic.NO_TAX.value
+    )
+    return taxed in allowed[1] and all(
+        subaccount in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
+        for _side, _account, subaccount, _tax in signature
+    )
 
 
 def shape_tax_combination_gaps(

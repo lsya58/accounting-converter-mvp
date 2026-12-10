@@ -39,15 +39,24 @@ class StopReasonsTest(unittest.TestCase):
         self.assertNotIn("実機確認済み範囲外", text)
         return text
 
-    def test_payroll_one_to_three_names_the_shape(self) -> None:
+    def test_unverified_shape_names_the_shape(self) -> None:
         text = self._reasons(_many([
-            ("給料手当", N, 300000, "預り金", N, 30000), ("", "", "", "預り金", N, 20000), ("", "", "", "普通預金", N, 250000),
+            ("給料手当", N, 300000, "預り金", N, 30000), ("", "", "", "預り金", N, 20000),
+            ("", "", "", "預り金", N, 10000), ("", "", "", "普通預金", N, 240000),
         ]))
-        self.assertIn("借方1行・貸方3行の複合仕訳", text)
+        self.assertIn("借方1行・貸方4行の複合仕訳", text)
 
-    def test_fee_with_withholding_one_to_two_names_the_shape(self) -> None:
-        text = self._reasons(_many([("支払報酬", P10, 110000, "預り金", N, 10210), ("", "", "", "普通預金", N, 99790)]))
-        self.assertIn("借方1行・貸方2行の複合仕訳", text)
+    def test_payroll_one_to_three_with_a_taxed_line_names_the_combination(self) -> None:
+        # 1対3 はすべて対象外のときだけ書く（0009 往復 2026-12-10）
+        text = self._reasons(_many([
+            ("支払報酬", P10, 300000, "預り金", N, 30000), ("", "", "", "預り金", N, 20000), ("", "", "", "普通預金", N, 250000),
+        ]))
+        self.assertIn("借方1行・貸方3行の仕訳は、すべての行が対象外", text)
+
+    def test_fee_with_withholding_other_combination_names_it(self) -> None:
+        # 1対2 は借方1行だけが課税仕入10%のときだけ書く
+        text = self._reasons(_many([("保険料", "非課税仕入", 110000, "預り金", N, 10210), ("", "", "", "普通預金", N, 99790)]))
+        self.assertIn("借方1行・貸方2行の仕訳は、借方1行だけが10%の課税仕入", text)
 
     def test_returns_name_the_side(self) -> None:
         self.assertIn("貸方に課税仕入がある仕訳", self._reasons(_one("買掛金", N, 1100, "仕入高", P10)))
