@@ -248,6 +248,10 @@ def _side(
         if tax_amount is None:
             blockers.append("SYSTEM_EVIDENCE:JDL_TARGET_TAX_AMOUNT_MISSING")
             return empty
+        if ct.transitional_full_tax(source_vendor, entry.tax):
+            # 元は 10% の全額、JDL の免80・免70 は控除できる額。そのまま写すと税額の意味が変わる
+            blockers.append(f"SYSTEM_EVIDENCE:TRANSITIONAL_TAX_MEANING_DIFFERS:{tax.category}")
+            return empty
         expected = expected_tax(amount, entry.tax)
         if expected is None:
             blockers.append("SYSTEM_EVIDENCE:JDL_TRANSITIONAL_TAX_ROUNDING_UNVERIFIED")

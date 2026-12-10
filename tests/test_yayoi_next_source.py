@@ -95,5 +95,50 @@ class YayoiNextSourceTest(unittest.TestCase):
             self.assertIn("1,2026/11/10,消耗品費,,,,課仕 10%,,1099,", out)
 
 
+    def test_transitional_80_full_tax_is_not_copied_to_freee_or_jdl(self) -> None:
+        # Next の「課対仕入内10%区分80%」は 1,100／税額 100（10% の全額、T2 の B6）。freee の（控80）・JDL の免80 は
+        # 控除できる額（80）を持つので、そのまま写さずに止める
+        t2 = (EVIDENCE / "yayoi_next_target_t2" / "next_reexport_desktop.csv").read_bytes().decode("cp932")
+        lines = [line for line in t2.splitlines() if "区分80" in line]
+        self.assertEqual(1, len(lines))
+        self.assertIn(",課対仕入内10%区分80%,1100,100,", lines[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "next80.csv"
+            source.write_bytes((lines[0] + "\r\n").encode("cp932"))
+            (base / "acc.txt").write_text("現金\n消耗品費\n", encoding="utf-8")
+            for target, extra in (("freee", ()), ("jdl", ("--jdl-tax-method", "一括比例配分", "--jdl-rounding", "切捨て",
+                                                           "--jdl-company", "税抜経理・原則課税"))):
+                with self.subTest(target=target):
+                    accounts = base / "acc.txt"
+                    if target == "jdl":
+                        accounts = base / "acc_jdl.txt"
+                        accounts.write_text("1111 現金\n8661 消耗品費\n", encoding="utf-8")
+                    sheet = base / f"sheet_{target}.csv"
+                    code, text = _run("sheet", "--from", "yayoi_next", "--to", target, str(source),
+                                      "--target-accounts", str(accounts), *extra, "--out", str(sheet))
+                    self.assertEqual(code, 0, text)
+                    rows = list(csv.reader(io.StringIO(sheet.read_text(encoding="utf-8-sig"))))
+                    column = rows[0].index("確定する科目")
+                    names = {"現金": "1111 現金", "消耗品費": "8661 消耗品費"} if target == "jdl" else {}
+                    for row in rows[1:]:
+                        row[column] = names.get(row[0], row[0])
+                    with sheet.open("w", encoding="utf-8-sig", newline="") as handle:
+                        csv.writer(handle).writerows(rows)
+                    code, text = _run("convert", "--from", "yayoi_next", "--to", target, str(source),
+                                      "--target-accounts", str(accounts), *extra, "--sheet", str(sheet),
+                                      "--out", str(base / f"out_{target}.csv"))
+                    self.assertNotEqual(code, 0, text)
+                    self.assertIn("税額の意味が違います", text)
+                    self.assertFalse((base / f"out_{target}.csv").exists())
+
+    def test_only_full_tax_vendors_are_marked(self) -> None:
+        deduct = ct.purchase("10", invoice=ct.Invoice.DEDUCT_80)
+        self.assertTrue(ct.transitional_full_tax(ct.YAYOI_NEXT, deduct))
+        for vendor in (ct.FREEE, ct.JDL):
+            self.assertFalse(ct.transitional_full_tax(vendor, deduct))
+        self.assertFalse(ct.transitional_full_tax(ct.YAYOI_NEXT, ct.purchase("10")))
+
+
 if __name__ == "__main__":
     unittest.main()
