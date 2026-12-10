@@ -115,6 +115,9 @@ YAYOI = "yayoi"
 JDL = "jdl"
 # 弥生インポート形式（25列）as a TARGET, for a company set to 税抜経理 (内税 names).
 YAYOI_IMPORT = "yayoi_import_zeinuki"
+# 弥生会計 Next の「エクスポート」（弥生インポート形式 25/27列）を変換元にするとき。税抜（内税）の事業所だけ
+# （税込の事業所は税区分名が「…込…」・税額がすべて 0 になり、この表に当たらない。T4）。
+YAYOI_NEXT = "yayoi_next_export_zeinuki"
 
 _MF_IMPORT_T1 = "tests/evidence/mf_target_import_t1 (2026-12-05)"
 _FREEE_IMPORT_T1 = "tests/evidence/freee_target_import_t1 (2026-12-05)"
@@ -154,6 +157,11 @@ _JDL_0002_EXPORT = "tests/evidence/jdl_export_sales_t1 (real JDL import + re-exp
 # Only the public page so far (PUBLIC_DOC): a writer using these is a probe until a
 # real import into 弥生 is read back.
 _YAYOI_IMPORT_DOC = "support.yayoi-kk.co.jp page_id=18111, 18545 (2026-12-05, not imported yet)"
+# 弥生会計 Next（一般課税・税抜（内税））に取り込み、Next の書き出しに同じ名前・税額で戻った名前（source only）。
+# 金額は税込（内税）、税額は書き出しの税額列。簡易の「…内一～六…」・返還「…売返…」・税込「…込…」は入れていない（止まる）。
+_YAYOI_NEXT_T1 = "tests/evidence/yayoi_next_target_t1 (弥生会計 Next import + export, 2026-12-10)"
+_YAYOI_NEXT_T2 = "tests/evidence/yayoi_next_target_t2 (弥生会計 Next import + export, 2026-12-10)"
+_YAYOI_NEXT_T4 = "tests/evidence/yayoi_next_target_t4 next_online27_restored.csv (2026-12-10)"
 
 TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
     MF: (
@@ -223,6 +231,43 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(YAYOI_IMPORT, "課対仕入内10%適格", purchase("10"), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC),
         TaxNameEntry(
             YAYOI_IMPORT, "課対仕入内軽減8%適格", purchase("8", True), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC,
+        ),
+    ),
+    YAYOI_NEXT: (
+        TaxNameEntry(YAYOI_NEXT, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T1),
+        TaxNameEntry(YAYOI_NEXT, "課税売上内10%", sales("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T1),
+        TaxNameEntry(YAYOI_NEXT, "課税売上内軽減8%", sales("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T4),
+        TaxNameEntry(YAYOI_NEXT, "課対仕入内10%適格", purchase("10"), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T1),
+        TaxNameEntry(
+            YAYOI_NEXT, "課対仕入内軽減8%適格", purchase("8", True), EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T1,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "課対仕入内10%区分80%", purchase("10", invoice=Invoice.DEDUCT_80),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T2,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "共対仕入内10%適格", purchase("10", allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T4,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "共対仕入内軽減8%適格", purchase("8", True, allocation=Allocation.COMMON),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T4,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "非対仕入内10%適格", purchase("10", allocation=Allocation.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T4,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "非課売上", CanonicalTax(Direction.SALES, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T2,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "非課仕入", CanonicalTax(Direction.PURCHASE, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T2,
+        ),
+        TaxNameEntry(
+            YAYOI_NEXT, "輸出売上", CanonicalTax(Direction.SALES, Taxability.EXPORT_EXEMPT),
+            EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T2,
         ),
     ),
     JDL: (

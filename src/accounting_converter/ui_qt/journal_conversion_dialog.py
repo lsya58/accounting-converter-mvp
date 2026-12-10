@@ -127,8 +127,8 @@ class JournalConversionDialog(QDialog):
         form.addRow("顧問先名（任意）", self.client_combo)
         self.source_combo = WheelSafeComboBox()
         self.source_combo.setAccessibleName("入力元")
-        for key, (_, label) in jc.SOURCES.items():
-            self.source_combo.addItem(label, key)
+        for key in jc.SCREEN_SOURCES:
+            self.source_combo.addItem(jc.SOURCES[key][1], key)
         self.target_combo = WheelSafeComboBox()
         self.target_combo.setAccessibleName("変換先")
         for key in jc.VERIFIED_TARGETS:  # 実機で確かめた変換先だけ（弥生は検証用のコマンドのみ）

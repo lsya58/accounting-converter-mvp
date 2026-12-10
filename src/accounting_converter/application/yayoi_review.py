@@ -152,7 +152,7 @@ class YayoiSourceReview:
     subaccounts: tuple[YayoiIdentityCount, ...]
     taxes: tuple[YayoiTaxIdentityItem, ...]
     descriptions: tuple[MoneyForwardDescriptionReviewItem, ...]
-    sticky_note_journals: int
+    optional_field_journals: int
     closing_journals: int
 
     @property
@@ -162,7 +162,7 @@ class YayoiSourceReview:
             "subaccounts": sum(item.mapping_state != "CONFIRMED" for item in self.subaccounts),
             "tax_identities": sum(item.mapping_state != "CONFIRMED" for item in self.taxes),
             "description_groups": len(self.descriptions),
-            "optional_policies": int(self.sticky_note_journals > 0) + int(self.closing_journals > 0),
+            "optional_policies": int(self.optional_field_journals > 0) + int(self.closing_journals > 0),
         }
 
 
@@ -269,7 +269,7 @@ def review_source(
         ),
         taxes=tuple(tax_items),
         descriptions=tuple(description_items),
-        sticky_note_journals=sum(1 for e in entries if e.metadata.get("yayoi_optional_fields")),
+        optional_field_journals=sum(1 for e in entries if e.metadata.get("yayoi_optional_fields")),
         closing_journals=sum(1 for e in entries if e.metadata.get("yayoi_closing")),
     )
 
