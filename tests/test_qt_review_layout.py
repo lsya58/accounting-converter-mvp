@@ -346,3 +346,37 @@ class DecideFirstTest(unittest.TestCase):
         self.assertEqual(table.item(0, 5).text(), "決めてください")
         self.assertEqual(table.item(1, 5).text(), "名前が同じ（確認してください）")
         self.assertFalse(any(check.isChecked() for _combo, check in dialog.account_controls.values()))
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class ManufacturingCostLabelTest(unittest.TestCase):
+    """名前が重なる科目（「7651 消耗品費」）: 製造原価なら〔製造原価〕、コードは二重にしない、最初から選ばない."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_labels_and_statuses(self):
+        from accounting_converter.ui_qt.main_window import target_label
+
+        self.assertEqual(target_label("7651 消耗品費"), "7651 消耗品費〔製造原価〕")
+        self.assertEqual(target_label("8621 消耗品費"), "8621 消耗品費")
+        self.assertEqual(target_label("消耗品費"), "消耗品費")
+        item = CompanyMappingUpdateItem(
+            key="ACCOUNT|消耗品費", mapping_type="ACCOUNT", source_value="消耗品費", parent_account=None,
+            available_targets=("7651 消耗品費", "8621 消耗品費", "会議費"), exact_candidate=None,
+            duplicate_name_in_jdl=True, affected_journal_count=2)
+        review = CompanyMappingUpdateReview(company_setting_id="company-test", source_path=None, context_path=None,
+                                           items=(item,), logical_journal_count=2)
+        dialog = CompanyMappingUpdateDialog(object(), review)
+        self.addCleanup(dispose_widget, dialog)
+        combo, check = dialog.account_controls["消耗品費"]
+        table = dialog.tabs.widget(dialog.category_tabs["accounts"]).findChild(QTableWidget)
+        self.assertIsNone(combo.currentData())                                   # never pre-selected
+        self.assertEqual(table.item(0, 5).text(), "決めてください（同じ名前の科目が2つ以上あります）")
+        texts = [combo.itemText(i) for i in range(combo.count())]
+        self.assertIn("7651 消耗品費〔製造原価〕", texts)
+        self.assertNotIn("7651 7651 消耗品費", " ".join(texts))
+        combo.setCurrentIndex(combo.findData("7651 消耗品費"))
+        self.assertEqual(table.item(0, 5).text(), "製造原価の科目です（確認してください）")
+        self.assertFalse(check.isChecked())
