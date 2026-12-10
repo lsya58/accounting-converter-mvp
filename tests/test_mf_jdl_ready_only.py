@@ -35,10 +35,10 @@ BASE = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 13)) + (EXPOR
 
 
 class _Fixture:
-    def __init__(self, rows, *, unconfirmed_tax=()):
+    def __init__(self, rows, *, unconfirmed_tax=(), rounding=B_ROUNDING):
         self.directory = tempfile.TemporaryDirectory()
         self.folder = Path(self.directory.name)
-        self.context = table._probe_context(SETTING, (), ACCOUNTS, B_ROUNDING)
+        self.context = table._probe_context(SETTING, (), ACCOUNTS, rounding)
         context_path = self.folder / "JDL設定.json"
         context_path.write_text(JdlTargetContextLoader().to_json_text(self.context), encoding="utf-8")
         buffer = io.StringIO(newline="")
@@ -132,9 +132,9 @@ class ReadyOnlyTest(unittest.TestCase):
 
 class RefusalTest(unittest.TestCase):
     def _plan(self, rows, **kwargs):
-        fx = _Fixture(rows, **{k: v for k, v in kwargs.items() if k == "unconfirmed_tax"})
+        fx = _Fixture(rows, **{k: v for k, v in kwargs.items() if k in {"unconfirmed_tax", "rounding"}})
         self.addCleanup(fx.close)
-        return fx, fx.plan(**{k: v for k, v in kwargs.items() if k != "unconfirmed_tax"})
+        return fx, fx.plan(**{k: v for k, v in kwargs.items() if k not in {"unconfirmed_tax", "rounding"}})
 
     def test_over_the_limit_stops_the_whole_month(self):
         extra = _row("15", "2027/02/27", "買掛金", N, 3300, "主要材料費", P10, 3300, "架空 返品2")
@@ -188,12 +188,25 @@ class RefusalTest(unittest.TestCase):
         self.assertEqual(ro.OTHER, item.kind)
         self.assertFalse(plan.allowed)
 
+    def test_rounding_not_chosen_is_answerable(self):
+        # 「JDLの税設定」で端数処理をまだ選んでいない → 選べば済むので外さない
+        from accounting_converter.adapters.output.jdl.models import JdlTaxRounding
+
+        fraction = _row("15", "2027/02/27", "事務用品費", P10, 1105, "現金", N, 1105, "架空 端数")
+        rows = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 12)) + (fraction,)
+        unset = (JdlTaxRounding.UNCONFIRMED, JdlTaxRounding.UNCONFIRMED)
+        _fx, plan = self._plan(rows, rounding=unset)
+        item = next(item for item in plan.stopped if item.transaction_number == "15")
+        self.assertEqual(ro.ANSWERABLE, item.kind)
+        self.assertFalse(plan.allowed)
+
 
 class StopCodeKindTest(unittest.TestCase):
     """止まりの種類はコードで決める。workflow の STOP_* を全部並べて種類を固定し、知らないコードは外さない."""
 
     FIXED = {
         "STOP_MAPPING_UNCONFIRMED": ro.ANSWERABLE,
+        "STOP_TAX_ROUNDING_UNSET": ro.ANSWERABLE,       # 端数処理を選べば済む
         "STOP_TAX_CATEGORY_UNVERIFIED": ro.UNVERIFIED_TAX,
         "STOP_TAX_FOLLOWS_CATEGORY": ro.OTHER,          # 単独では外さない
         "STOP_RETURN_UNVERIFIED": ro.UNVERIFIED_SHAPE,
@@ -233,6 +246,12 @@ class StopCodeKindTest(unittest.TestCase):
                          ro._kind(self._summary(wf.STOP_TAX_CATEGORY_UNVERIFIED, wf.STOP_MAPPING_UNCONFIRMED)))
         self.assertEqual(ro.UNVERIFIED_TAX,
                          ro._kind(self._summary(wf.STOP_TAX_CATEGORY_UNVERIFIED, wf.STOP_TAX_FOLLOWS_CATEGORY)))
+        self.assertEqual(ro.ANSWERABLE,
+                         ro._kind(self._summary(wf.STOP_ROUNDING_UNVERIFIED, wf.STOP_TAX_ROUNDING_UNSET)))
+        self.assertEqual(wf.STOP_TAX_ROUNDING_UNSET,
+                         wf.MoneyForwardConversionWorkflow._tax_excluded_gap_code(("JDL_TAX_ROUNDING_UNCONFIRMED",)))
+        self.assertEqual(wf.STOP_ROUNDING_UNVERIFIED,
+                         wf.MoneyForwardConversionWorkflow._tax_excluded_gap_code(("TAX10_COMPANY_ROUNDING_UNVERIFIED",)))
         self.assertEqual(ro.OTHER,
                          ro._kind(self._summary(wf.STOP_SHAPE_UNVERIFIED, wf.STOP_TAX_FOLLOWS_CATEGORY)))
 

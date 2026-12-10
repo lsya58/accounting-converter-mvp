@@ -409,6 +409,7 @@ _NARROW_TAXED_TEXT = {
 
 # 止まりの種類のコード（summary.stop_codes）。文言ではなくこのコードで「外して手入力できる止まりか」を分ける
 STOP_MAPPING_UNCONFIRMED = "MAPPING_UNCONFIRMED"              # ② で答えられる（科目・補助・税区分の確認待ち）
+STOP_TAX_ROUNDING_UNSET = "TAX_ROUNDING_UNSET"                # 「JDLの税設定」で端数処理を選べば答えられる
 STOP_TAX_CATEGORY_UNVERIFIED = "TAX_CATEGORY_UNVERIFIED"      # JDL への書き方を確かめていない税区分（輸出売上など）
 STOP_TAX_FOLLOWS_CATEGORY = "TAX_FOLLOWS_CATEGORY"            # 上の税区分の確認待ちに付いてくる止まり（単独では外さない）
 STOP_RETURN_UNVERIFIED = "RETURN_UNVERIFIED"                  # 返品・値引き（貸方の課税仕入・借方の課税売上）
@@ -887,6 +888,7 @@ class MoneyForwardConversionWorkflow:
                 continue
             if tax_excluded_proportional_context_verified(context) and _ten_percent_rounding_unconfirmed(entry, context):
                 reasons.append(TAX_ROUNDING_UNCONFIRMED_REASON)
+                codes.append((STOP_TAX_ROUNDING_UNSET, TAX_ROUNDING_UNCONFIRMED_REASON))
                 unsupported.add(entry.id)
                 continue
             proportional_match = match_tax_excluded_proportional_evidence(
@@ -1275,12 +1277,13 @@ class MoneyForwardConversionWorkflow:
         """_tax_excluded_gap_reason と同じ順で、止まりの種類のコードを返す."""
         if "SUBACCOUNT_REQUIRED_BY_MASTER" in fields:
             return STOP_MAPPING_UNCONFIRMED          # ② で補助科目を選べば答えられる
+        if "JDL_TAX_ROUNDING_UNCONFIRMED" in fields:
+            return STOP_TAX_ROUNDING_UNSET           # 端数処理を選べば答えられる（外さない）
         if "TAX_SIDE_SUBACCOUNT_UNVERIFIED" in fields:
             return STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED
         if "REDUCED8_SHAPE_UNVERIFIED" in fields:
             return STOP_REDUCED8_SHAPE_UNVERIFIED
-        if {"JDL_TAX_ROUNDING_UNCONFIRMED", "EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED",
-                "TAX10_COMPANY_ROUNDING_UNVERIFIED"} & set(fields):
+        if {"EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED", "TAX10_COMPANY_ROUNDING_UNVERIFIED"} & set(fields):
             return STOP_ROUNDING_UNVERIFIED
         return STOP_OTHER
 

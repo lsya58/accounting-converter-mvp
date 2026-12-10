@@ -181,6 +181,8 @@ EXCLUDABLE_SHAPE_CODES = frozenset({
     wf.STOP_SHAPE_TAX_COMBINATION_UNVERIFIED, wf.STOP_ACCOUNT_TAX_UNVERIFIED, wf.STOP_ROUNDING_UNVERIFIED,
     wf.STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED, wf.STOP_REDUCED8_SHAPE_UNVERIFIED,
 })
+# ② や「JDLの税設定」で答えられる止まり（1つでもあれば外さない）
+ANSWERABLE_CODES = frozenset({wf.STOP_MAPPING_UNCONFIRMED, wf.STOP_TAX_ROUNDING_UNSET})
 # 単独では外さないが、上の止まりに付いてくるときは邪魔しないもの
 FOLLOWING_CODES = frozenset({wf.STOP_TAX_FOLLOWS_CATEGORY})
 
@@ -188,7 +190,7 @@ FOLLOWING_CODES = frozenset({wf.STOP_TAX_FOLLOWS_CATEGORY})
 def _kind(summary) -> str:
     """止まりの種類。② で答えられる止まりが1つでもあれば先に ANSWERABLE、知らないコードがあれば OTHER."""
     codes = frozenset(summary.stop_codes)
-    if wf.STOP_MAPPING_UNCONFIRMED in codes:
+    if codes & ANSWERABLE_CODES:
         return ANSWERABLE
     main = codes - FOLLOWING_CODES
     if not main or not main <= (EXCLUDABLE_TAX_CODES | EXCLUDABLE_SHAPE_CODES):
