@@ -116,12 +116,13 @@ class LoadTest(unittest.TestCase):
 
 
 class MixedRatesToJdlTest(FreeeToJdlCase):
-    def test_jdl_stops_until_checked_on_device(self):
-        """税率の混ざった複合仕訳は、JDL への書き出し（この書き出し）では実機未確認なので止める."""
+    def test_checked_shape_writes_to_jdl(self):
+        """売上の税率混在 1D2C は 0002 の実機往復で確かめた形（tests/evidence/freee_jdl_mixed_rate_0002_t1）."""
         code, report, out = self.run_convert(self.source(mixed_sale()))
-        self.assertEqual(1, code, report)
-        self.assertFalse(out.exists())
-        self.assertIn("複合仕訳を、JDL に取り込めるかはまだ確認していません", report)
+        self.assertEqual(0, code, report)
+        body = list(csv.reader(io.StringIO(out.read_bytes().decode("cp932"))))[1:]
+        self.assertEqual([("10%", "2200", "200"), ("軽減8%", "1080", "80")],
+                         [(row[19], row[21], row[22]) for row in body if row[21] != "0"])
 
 
 class MergeMarkTest(unittest.TestCase):
