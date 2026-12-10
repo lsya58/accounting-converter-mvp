@@ -169,6 +169,73 @@ class RefusalTest(unittest.TestCase):
     def test_limit(self):
         self.assertEqual([1, 1, 2, 10, 10], [ro.exclusion_limit(n) for n in (1, 10, 14, 100, 500)])
 
+    def test_answerable_wins_over_unverified_tax_in_the_same_journal(self):
+        # 科目・税区分の確認待ち（②で答えられる）と、確かめていない税区分が同じ仕訳にある → 外せない
+        both = _row("15", "2027/02/27", "事務用品費", P10, 1100, "売上高", "輸出売上", 1100, "架空 両方")
+        rows = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 12)) + (both,)
+        _fx, plan = self._plan(rows, unconfirmed_tax={P10})
+        item = next(item for item in plan.stopped if item.transaction_number == "15")
+        self.assertEqual(ro.ANSWERABLE, item.kind)
+        self.assertFalse(item.excludable)
+        self.assertFalse(plan.allowed)
+
+    def test_data_problems_are_not_excludable(self):
+        # 摘要が長すぎるなど、直せる問題・データの問題は外さない（月全体を止める）
+        long_memo = _row("15", "2027/02/27", "事務用品費", P10, 1100, "現金", N, 1100, "架空" + "あ" * 40)
+        rows = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 12)) + (long_memo,)
+        _fx, plan = self._plan(rows)
+        item = next(item for item in plan.stopped if item.transaction_number == "15")
+        self.assertEqual(ro.OTHER, item.kind)
+        self.assertFalse(plan.allowed)
+
+
+class StopCodeKindTest(unittest.TestCase):
+    """止まりの種類はコードで決める。workflow の STOP_* を全部並べて種類を固定し、知らないコードは外さない."""
+
+    FIXED = {
+        "STOP_MAPPING_UNCONFIRMED": ro.ANSWERABLE,
+        "STOP_TAX_CATEGORY_UNVERIFIED": ro.UNVERIFIED_TAX,
+        "STOP_TAX_FOLLOWS_CATEGORY": ro.OTHER,          # 単独では外さない
+        "STOP_RETURN_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_SHAPE_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_SHAPE_SUBACCOUNT_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_SHAPE_TAX_COMBINATION_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_ACCOUNT_TAX_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_ROUNDING_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_REDUCED8_SHAPE_UNVERIFIED": ro.UNVERIFIED_SHAPE,
+        "STOP_OTHER": ro.OTHER,
+    }
+
+    @staticmethod
+    def _summary(*codes):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(stop_codes=codes, unresolved_mapping_count=0)
+
+    def test_every_stop_code_has_a_fixed_kind(self):
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        names = {name for name in dir(wf) if name.startswith("STOP_")}
+        self.assertEqual(set(self.FIXED), names)        # 新しいコードを足したら、ここで種類を決める
+        for name, kind in self.FIXED.items():
+            with self.subTest(name):
+                self.assertEqual(kind, ro._kind(self._summary(getattr(wf, name))))
+
+    def test_combinations_and_unknown_codes(self):
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        self.assertEqual(ro.OTHER, ro._kind(self._summary("SOMETHING_NEW")))
+        self.assertEqual(ro.OTHER, ro._kind(self._summary()))
+        self.assertEqual(ro.OTHER, ro._kind(self._summary(wf.STOP_SHAPE_UNVERIFIED, wf.STOP_OTHER)))
+        self.assertEqual(ro.OTHER, ro._kind(self._summary(wf.STOP_SHAPE_UNVERIFIED, "SOMETHING_NEW")))
+        self.assertEqual(ro.ANSWERABLE,
+                         ro._kind(self._summary(wf.STOP_TAX_CATEGORY_UNVERIFIED, wf.STOP_MAPPING_UNCONFIRMED)))
+        self.assertEqual(ro.UNVERIFIED_TAX,
+                         ro._kind(self._summary(wf.STOP_TAX_CATEGORY_UNVERIFIED, wf.STOP_TAX_FOLLOWS_CATEGORY)))
+        self.assertEqual(ro.OTHER,
+                         ro._kind(self._summary(wf.STOP_SHAPE_UNVERIFIED, wf.STOP_TAX_FOLLOWS_CATEGORY)))
+
 
 if __name__ == "__main__":
     unittest.main()
