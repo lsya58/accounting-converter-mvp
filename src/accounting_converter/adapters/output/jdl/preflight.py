@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Sequence
 
 from accounting_converter.domain.journal import JournalEntry, JournalLine, Side, TaxInfo
@@ -36,6 +36,7 @@ from .models import (
     JdlSubaccountIdentity,
     JdlTargetContext,
     JdlTaxationMethod,
+    JdlTaxRounding,
 )
 
 
@@ -97,6 +98,9 @@ EVIDENCE_IDS = {
     ),
     JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111: (
         "EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001"
+    ),
+    JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE: (
+        "EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001"
     ),
     JdlEvidenceProfile.TAX_EXCLUDED_1111: (
         "EVID-JDL-GENERATOR-1111-TAX-EXCLUSIVE-001"
@@ -229,6 +233,10 @@ MIXED_BATCH_PROFILE_SEQUENCE = (
 # 税込経理の会社でも、JDL の CSV 取込は仕訳（group）を1件ずつ独立に受け付ける。税区分と日付を混ぜた
 # 28 仕訳が1ファイルで入り、書き出しで同じ値に戻った（tests/evidence/jdl_taxincl_multigroup、0003、2026-12-06）。
 TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-MULTIGROUP-0003-ROUNDTRIP-001"
+# 税込・原則・個別（0003）の貸方 非課税売上（課区 非売上、税区・方法・税は空欄）。9111・9251 の補助なし 1対1 で一致
+# （2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_batch_20261209/b_0003_nontaxable_sales）。
+# 科目は変換の流れの側で 9111・9251 に絞る
+TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONSALE-0003-ROUNDTRIP-001"
 # 簡易課税・税込（0008、第一種）で売一種〜売六種・仕入・非課税・対象外の 34 仕訳が入り書き出しで一致
 TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-SIMPLIFIED-0008-ROUNDTRIP-001"
 TAX_INCLUDED_FAMILY = frozenset({
@@ -245,13 +253,15 @@ TAX_INCLUDED_FAMILY = frozenset({
     JdlEvidenceProfile.TAX_INCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111,
 })
 # 税込・補助なしの 1対1 で、実機往復で一致した (税のある側, 課区, 税区)。None は両側とも税の空欄（対象外）。
-# 0003（原則・税込・個別、TIM 28件）と 0008（簡易・税込・第一種、TIS 34件）。科目は 8661・1111・6121、補助なし
+# 0003（原則・税込・個別、TIM 28件）と 0008（簡易・税込・第一種、TIS 34件）。科目は 8661・1111・6121、補助なし。
+# 0003 の 非売上 は 9111・9251（TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID）
 TAX_INCLUDED_STANDARD_INDIVIDUAL_LITERALS = frozenset({
     (Side.DEBIT, "仕　入", "10%"),
     (Side.DEBIT, "仕　入", "軽減8%"),
     (Side.CREDIT, "売　上", "10%"),
     (Side.CREDIT, "売　上", "軽減8%"),
     (Side.DEBIT, "非仕入", ""),
+    (Side.CREDIT, "非売上", ""),
     None,
 })
 TAX_INCLUDED_SIMPLIFIED_LITERALS = frozenset({
@@ -520,6 +530,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
             JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
             *MF_OUTPUR_COMPOUND_PROFILES,
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS,
@@ -718,6 +729,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
             JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
             *MF_OUTPUR_COMPOUND_PROFILES,
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS,
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS,
@@ -733,6 +745,7 @@ class JdlOutputPreflight:
             JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL: (1, 2, 2),
             **{profile: (*shape, sum(shape)) for profile, shape in MF_OUTPUR_COMPOUND_PROFILES.items()},
             JdlEvidenceProfile.COMPOUND_2D1C_LINE_DESCRIPTIONS: (2, 1, 2),
+            JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE: (2, 1, 2),
             JdlEvidenceProfile.COMPOUND_2D3C_LINE_DESCRIPTIONS: (2, 3, 3),
             JdlEvidenceProfile.COMPOUND_4D6C_LINE_DESCRIPTIONS: (4, 6, 6),
             JdlEvidenceProfile.COMPOUND_5D7C_LINE_DESCRIPTIONS: (5, 7, 7),
@@ -830,6 +843,8 @@ class JdlOutputPreflight:
                         continue
                     self._validate_excluded_line_literal(line, entry, errors)
                     self._validate_optional_subaccount(line, entry, errors)
+        elif evidence is JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE:
+            self._validate_excluded_simplified_purchase_2d1c(entry, errors)
         elif evidence is JdlEvidenceProfile.MF_COMPOUND_2D2C_TAX_EXCLUDED_PROPORTIONAL:
             assert physical_rows is not None
             taxed_rows = tuple(
@@ -1160,7 +1175,12 @@ class JdlOutputPreflight:
         if len(taxed) != 1:
             errors.append(self._error("JDL-OUT-OPPOSITE-TAX", "Evidence対象外sideの課税値は使用できません。", "tax", entry))
             return
-        line = taxed[0]
+        self._validate_excluded_simplified_literal(taxed[0], entry, errors)
+
+    def _validate_excluded_simplified_literal(
+        self, line: JournalLine, entry: JournalEntry, errors: list[ValidationResult]
+    ) -> None:
+        """税抜・簡易の税のある1行: (側, 課区, 税区, 税入力方法) が 0004 の往復と同じで、消費税が切捨てのときだけ通す."""
         info = line.tax_info
         assert info is not None
         key = (line.side, info.metadata.get("jdl_tax_scope") or "", info.category or "")
@@ -1185,6 +1205,45 @@ class JdlOutputPreflight:
             errors.append(self._error(
                 "JDL-OUT-TAX-AMOUNT-PATTERN", "明示消費税額が検証済みの税率・端数切捨てpatternと一致しません。", "tax", entry,
             ))
+
+    def _validate_excluded_simplified_purchase_2d1c(
+        self, entry: JournalEntry, errors: list[ValidationResult]
+    ) -> None:
+        """税抜・簡易の仕入だけの 2D1C（EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001）.
+
+        借方2行は 仕　入 の 10%＋10% か 軽減8%＋10% の並びだけ、貸方は税のない1行だけ。どの行も補助・部門なし。
+        科目・端数の条件は、経路を選ぶとき（変換の流れの側）に見る。"""
+        if not simplified_excluded_context(self.context):
+            errors.append(self._error(
+                "JDL-OUT-TAX-COMPANY-PROFILE", "JDL の会社の税設定が、実機で確かめた会社と違います。", "tax_processing", entry,
+            ))
+            return
+        for line in entry.lines:
+            if line.sub_account or line.department or self.context.parent_has_subaccounts(name=line.account):
+                errors.append(self._error(
+                    "JDL-OUT-TAX-COMBINATION", "検証済み税profileに補助・部門を併用できません。", "evidence_profile", entry,
+                ))
+                return
+        debit = [line for line in entry.lines if line.side is Side.DEBIT]
+        credit = [line for line in entry.lines if line.side is Side.CREDIT]
+        order = tuple(
+            ((line.tax_info.metadata.get("jdl_tax_scope") or ""), (line.tax_info.category or ""))
+            if line.tax_info is not None else ("", "")
+            for line in debit
+        )
+        if (
+            len(debit) != 2
+            or len(credit) != 1
+            or order not in {
+                (("仕　入", "10%"), ("仕　入", "10%")),
+                (("仕　入", TAX_CATEGORY_REDUCED_EIGHT_PERCENT), ("仕　入", "10%")),
+            }
+            or self._nonempty_tax(credit[0].tax_info)
+        ):
+            errors.append(self._error("JDL-OUT-COMPOUND-TAX-ROW", "課税対象行がEvidenceと一致しません。", "tax", entry))
+            return
+        for line in debit:
+            self._validate_excluded_simplified_literal(line, entry, errors)
 
     def _validate_included_no_subaccount(
         self,
@@ -1394,10 +1453,8 @@ class JdlOutputPreflight:
         elif info.tax_amount < 0 or info.tax_amount != info.tax_amount.to_integral_value():
             errors.append(self._error("JDL-OUT-TAX-AMOUNT", "消費税額は0以上の整数円で指定してください。", "tax", entry))
         else:
-            rate = expected_rate
-            observed_tax_amount = (tax_line.amount * rate / (Decimal("100") + rate)).quantize(
-                Decimal("1"),
-                rounding=ROUND_DOWN,
+            observed_tax_amount = self._verified_explicit_tax(
+                tax_line.amount, expected_rate, purchase=tax_side is Side.DEBIT
             )
             if info.tax_amount != observed_tax_amount:
                 errors.append(
@@ -1408,6 +1465,23 @@ class JdlOutputPreflight:
                         entry,
                     )
                 )
+
+    def _verified_explicit_tax(self, amount: Decimal, rate: Decimal, purchase: bool) -> Decimal:
+        """税抜の明示消費税額として通す値: 切捨て。ただし税抜・原則・一括比例で、仕入 四捨五入・売上 切上げの会社は
+        会社の端数で計算した値（EVID-MF-JDL-35-5-MANUFACTURING-ROUNDING-0009-ROUNDTRIP-001。ほかの組は切捨てのまま）."""
+        raw = amount * rate / (Decimal("100") + rate)
+        rounding = ROUND_DOWN
+        context = self.context
+        if (
+            context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED
+            and context.standard_taxation_confirmed
+            and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.PROPORTIONAL
+        ):
+            if purchase and context.purchase_tax_rounding is JdlTaxRounding.HALF_UP:
+                rounding = ROUND_HALF_UP
+            elif not purchase and context.sales_tax_rounding is JdlTaxRounding.CEILING:
+                rounding = ROUND_CEILING
+        return raw.quantize(Decimal("1"), rounding=rounding)
 
     def _validate_excluded_proportional_context(
         self, entry: JournalEntry, errors: list[ValidationResult]
@@ -1451,9 +1525,7 @@ class JdlOutputPreflight:
             return
         if expected[1]:
             rate = Decimal("8") if reduced else Decimal("10")
-            observed = (line.amount * rate / (Decimal("100") + rate)).quantize(
-                Decimal("1"), rounding=ROUND_DOWN
-            )
+            observed = self._verified_explicit_tax(line.amount, rate, purchase=line.side is Side.DEBIT)
             if info.tax_amount != observed:
                 errors.append(self._error("JDL-OUT-TAX-AMOUNT-PATTERN", "明示消費税額が検証済み10%・端数切捨てpatternと一致しません。", "tax", entry))
         elif info.tax_amount is not None or info.rate is not None:
@@ -1535,6 +1607,7 @@ class JdlOutputPreflight:
         if (
             set(profiles) <= {
                 JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111,
+                JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE,
                 JdlEvidenceProfile.MF_NO_TAX_PROPORTIONAL_1111,
             }
             and simplified_excluded_context(self.context)

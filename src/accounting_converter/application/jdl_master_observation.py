@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Iterable
@@ -173,6 +173,62 @@ class JdlMasterSourceComparison:
             "conflict_count": self.conflict_count,
             "runtime_only_not_promoted_count": self.runtime_only_count,
         }
+
+
+def duplicate_name_key(code: str, name: str) -> str:
+    """JDL で名前が重なる科目を、対応先として選ぶときのキー（「7651 消耗品費」）."""
+    return f"{code} {name}"
+
+
+def selectable_duplicate_originals(observation: JdlMasterObservation) -> tuple[JdlPrintedAccount, ...]:
+    """名前が重なる科目のうち、「コード 名前」のキーで対応先として選べるもの（名前は元のまま）.
+
+    次のときは選べないまま（安全側）:
+    - キーが、実在のほかの科目の名前と同じ（偶然の一致）
+    - その科目の下に補助がある（名前の重なる親の補助は読んでいない。補助なしで書くと JDL がファイルごと拒否する）
+    """
+    names = {item.name for item in observation.printed_accounts}
+    parents_with_subaccounts = {
+        item.parent_account_code
+        for item in (*observation.subaccounts, *observation.name_duplicate_subaccounts)
+    }
+    candidates = [
+        item for item in observation.name_duplicate_printed_accounts
+        if item.code not in parents_with_subaccounts
+        and duplicate_name_key(item.code, item.name) not in names
+    ]
+    keys: dict[str, int] = {}
+    for item in candidates:
+        key = duplicate_name_key(item.code, item.name)
+        keys[key] = keys.get(key, 0) + 1
+    return tuple(item for item in candidates if keys[duplicate_name_key(item.code, item.name)] == 1)
+
+
+def selectable_printed_accounts(observation: JdlMasterObservation) -> tuple[JdlPrintedAccount, ...]:
+    """対応先として選べる印字の科目.
+
+    名前が重ならない科目は今までどおり名前で持つ。名前が重なる科目（0009 の 7651/8621 消耗品費など）は、
+    名前を「コード 名前」に置き換えて選べるようにする（コードで1つに決まる）。
+    科目追加の照合（jdl_account_registration）は、元の printed_accounts と name_duplicate_printed_accounts を使い、
+    この関数を使わない。"""
+    keyed = tuple(
+        replace(item, name=duplicate_name_key(item.code, item.name))
+        for item in selectable_duplicate_originals(observation)
+    )
+    return tuple(sorted((*observation.printed_accounts, *keyed), key=lambda item: (item.code, item.name)))
+
+
+def with_selectable_duplicates(observation: JdlMasterObservation) -> JdlMasterObservation:
+    """printed_accounts を selectable_printed_accounts に置き換えた観測（変換の対応を決める画面だけで使う）.
+
+    name_duplicate_printed_accounts は残す（「JDL に同じ名前の科目があります」の表示に使う）。二重に置き換えない。
+    科目一覧の同一性の計算（jdl_master_identity）と科目追加の照合には、置き換える前の観測を渡す。"""
+    names = {item.name for item in observation.printed_accounts}
+    if not observation.name_duplicate_printed_accounts or any(
+        duplicate_name_key(item.code, item.name) in names for item in observation.name_duplicate_printed_accounts
+    ):
+        return observation
+    return replace(observation, printed_accounts=selectable_printed_accounts(observation))
 
 
 class JdlMasterObservationService:

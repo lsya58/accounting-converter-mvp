@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import with_selectable_duplicates
 
 import hashlib
 from collections import Counter, defaultdict
@@ -1210,7 +1211,8 @@ class CompanyMappingUpdateService:
 
     def _master_observation(self, context_path: Path) -> JdlMasterObservation:
         if self.drafts.is_draft(context_path):
-            observation = self.drafts.load(context_path).observation
+            # 名前が重なる JDL 科目は「コード 名前」のキーで選べる（with_selectable_duplicates）
+            observation = with_selectable_duplicates(self.drafts.load(context_path).observation)
             # Same set the tax-setting confirmation will promote to usable subaccounts: a subaccount whose
             # JDL name does not fit the import field becomes "unusable" there and cannot be a target.
             # Offering it here lets a Human approve a mapping that the confirmation then cannot honor.

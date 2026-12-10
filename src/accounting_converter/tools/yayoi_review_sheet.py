@@ -52,8 +52,8 @@ def build_sheet(source: Path, rounding=None, draft: Path | None = None) -> tuple
         rows.append(("摘要", item.current_description, "", "", "", "", "", item.affected_journal_count, "", "",
                      candidate.value if candidate else "", " / ".join(description_issues(item.current_description)),
                      "置き換え文を確認する"))
-    if review.sticky_note_journals:
-        rows.append(("付箋", "付箋あり", "", "", "", "", "", review.sticky_note_journals, "", "", "", "",
+    if review.optional_field_journals:
+        rows.append(("任意項目", "付箋・仕訳メモなどあり", "", "", "", "", "", review.optional_field_journals, "", "", "", "",
                      "JDLに保持先がない。扱いを決める"))
     departments = Counter(line.department for entry in entries for line in entry.lines if line.department)
     for name, count in sorted(departments.items()):

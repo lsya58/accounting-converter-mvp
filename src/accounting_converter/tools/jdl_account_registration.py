@@ -116,8 +116,21 @@ def main(argv: list[str] | None = None) -> int:
         for problem in result.problems:
             print(f"  - {problem}")
         if result.passed and args.company:
-            from accounting_converter.application.jdl_autoinput_guard import CompanyHistory, default_history_path
+            from accounting_converter.application.jdl_autoinput_guard import (
+                CompanyHistory,
+                default_history_path,
+                normalize_company_name,
+            )
 
+            # 別の会社の PDF で PASS を記録しない: 前後の PDF の会社名がどちらも読めて、同じときだけ記録する
+            names = [_pdf_company_name(args.before), _pdf_company_name(args.after)]
+            if None in names or normalize_company_name(names[0]) != normalize_company_name(names[1]):
+                print(
+                    "追加前と追加後の PDF の会社名が読めないか、違います（別の会社の PDF ではありませんか）。"
+                    "照合の結果は上のとおりですが、この会社の PASS は記録しません。",
+                    file=sys.stderr,
+                )
+                return 1
             CompanyHistory(default_history_path()).record_pass(args.company)
             print(f"会社コード {args.company} で照合が PASS したことを記録しました（次からは1回に複数件を入れられます）。")
         return 0 if result.passed else 1

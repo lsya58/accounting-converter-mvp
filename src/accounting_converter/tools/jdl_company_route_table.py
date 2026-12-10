@@ -162,8 +162,9 @@ def _probe_context(setting: CompanySetting, subaccounts: tuple = (), accounts: d
         # 端数処理は、実機で確かめたエビデンス用の会社（0002〜0008）と同じ切捨て。軽減8%の税額は、
         # 切捨ての会社でだけ書ける（EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）ので、表もその前提で判定する
         # rounding: テストで、ほかの端数処理の会社を試すときだけ渡す
-        sales_tax_rounding=rounding or JdlTaxRounding.FLOOR,
-        purchase_tax_rounding=rounding or JdlTaxRounding.FLOOR,
+        # (売上, 仕入) の組でも渡せる
+        sales_tax_rounding=(rounding[0] if isinstance(rounding, tuple) else rounding) or JdlTaxRounding.FLOOR,
+        purchase_tax_rounding=(rounding[1] if isinstance(rounding, tuple) else rounding) or JdlTaxRounding.FLOOR,
     )
     if not built.success or built.context is None:  # pragma: no cover - fixed data
         raise RuntimeError(f"試し仕訳の JDL 設定を作れませんでした: {setting.label}")
@@ -190,6 +191,7 @@ def run_mf_journals(
     accounts: dict | None = None,
     mf_rows: tuple[tuple[str, ...], ...] | None = None,
     rounding=None,
+    selections: dict[str, str] | None = None,
 ) -> ProbeRun:
     """架空の MF 仕訳（1ファイル）を、画面と同じ道すじで通す.
 
@@ -226,7 +228,8 @@ def run_mf_journals(
         source.write_bytes(buffer.getvalue().encode("cp932"))
         service = MoneyForwardProfileSetupService(ConversionProfileStore(folder / "会社設定"))
         analysis = service.analyze(source, context_path)
-        selections = {item.source_value: item.exact_candidate for item in analysis.account_items}
+        # selections: 人が画面で選んだ対応先（元の科目 → JDL の対応のキー）。渡さないと名前の一致だけ
+        selections = {item.source_value: item.exact_candidate for item in analysis.account_items} | dict(selections or {})
         profile = service.save_confirmed_profile(
             company_display_name="試し仕訳",
             analysis=analysis,

@@ -90,6 +90,9 @@ class ReviewBulkPreTickTest(unittest.TestCase):
         item = self.items["重複科目"]
         self.assertIsNone(item.exact_candidate)
         self.assertNotIn("重複科目", item.available_targets)
+        # 名前が重なる科目は「コード 名前」で選べる（おすすめは出さない、2026-12-10）
+        self.assertIn("3001 重複科目", item.available_targets)
+        self.assertIn("3002 重複科目", item.available_targets)
         self.assertTrue(item.duplicate_name_in_jdl)
         self.assertIsNone(account_bulk_row(0, item))
         note = duplicate_name_note(self.items.values())

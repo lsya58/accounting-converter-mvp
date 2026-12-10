@@ -62,8 +62,12 @@ def account_bulk_row(index: int, item) -> BulkRow | None:
                            "EXACT", item.recommended_reason or "名前が同じ", item.affected_journal_count)
         return BulkRow(index, item.source_value, "", item.exact_candidate, item.exact_candidate,
                        "SAVED", SAVED_LABEL, item.affected_journal_count)
-    candidates = tuple(getattr(item, "candidates", ()))
-    if not candidates:
+    # 名前が重なる JDL 科目（「コード 名前」のキー）は、まとめての候補に出さない。人が1行ずつ選ぶ（2026-12-10）
+    candidates = tuple(
+        candidate for candidate in getattr(item, "candidates", ())
+        if not candidate.name.startswith(f"{candidate.code} ")
+    )
+    if not candidates or getattr(item, "duplicate_name_in_jdl", False):
         return None
     best = candidates[0]
     return BulkRow(index, item.source_value, "", best.name, f"{best.code} {best.name}",
@@ -71,12 +75,12 @@ def account_bulk_row(index: int, item) -> BulkRow | None:
 
 
 def duplicate_name_note(items) -> str:
-    """JDL に同じ名前の科目が複数あるため、名前では選べない科目の説明（なければ空文字）."""
+    """JDL に同じ名前の科目が複数あるため、まとめては選べない科目の説明（なければ空文字）."""
     names = sorted({item.source_value for item in items if getattr(item, "duplicate_name_in_jdl", False)})
     if not names:
         return ""
-    return (f"JDL に同じ名前の科目が複数あるため、ここでは選べません（{len(names)}件: {'、'.join(names)}）。"
-            "名前では区別できないので、選べる先から外しています。確認画面で別の科目を選ぶか、JDL で名前を分けてください。")
+    return (f"JDL に同じ名前の科目が複数あるため、ここではまとめて選べません（{len(names)}件: {'、'.join(names)}）。"
+            "確認画面で1行ずつ、「7651 消耗品費」のようにコードのついた科目から選んでください。")
 
 
 def subaccount_bulk_row(index: int, item, options: Sequence[tuple[str, str]]) -> BulkRow | None:

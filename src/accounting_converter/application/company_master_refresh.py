@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import with_selectable_duplicates
 
 import hashlib
 from dataclasses import dataclass, replace
@@ -80,7 +81,7 @@ class CompanyMasterRefreshService:
         old_observation = self._current_observation(setting)
         old_path = self.company_store.context_path(setting)
         old_context = None if self.drafts.is_draft(old_path) else JdlTargetContextLoader().load(old_path)
-        targets = tuple(item for item in draft.observation.printed_accounts if item.enabled)
+        targets = tuple(item for item in with_selectable_duplicates(draft.observation).printed_accounts if item.enabled)
         by_identity = {(item.code, item.name) for item in targets}
         available = tuple(item.name for item in sorted(targets, key=lambda item: (item.code, item.name)))
         items = []
@@ -144,7 +145,7 @@ class CompanyMasterRefreshService:
     def _current_observation(self, setting) -> JdlMasterObservation:
         path = self.company_store.context_path(setting)
         if self.drafts.is_draft(path):
-            return self.drafts.load(path).observation
+            return with_selectable_duplicates(self.drafts.load(path).observation)
         accounts, subaccounts, _excluded = self.company_store.target_master_inventory(
             setting.company_setting_id
         )
@@ -208,7 +209,7 @@ class CompanyMasterRefreshService:
                 raise ValueError("更新後のJDL科目一覧を完全に保持できません。")
             confirmed_bytes = JdlTargetContextLoader().to_json_text(new_context).encode("utf-8")
             context_hash = hashlib.sha256(confirmed_bytes).hexdigest()
-        targets = tuple(item for item in draft.observation.printed_accounts if item.enabled)
+        targets = tuple(item for item in with_selectable_duplicates(draft.observation).printed_accounts if item.enabled)
         by_name = {}
         for target in targets:
             by_name.setdefault(target.name, []).append(target)

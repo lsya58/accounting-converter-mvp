@@ -152,11 +152,45 @@ class Batch20261209PacksTest(unittest.TestCase):
         self.assertIsNone(run.output)
         self.assertIn("補助科目つきで消費税のある仕訳は、まだ確かめていない", run.blocking_reasons[0])
 
-    def test_routes_still_stop_these_shapes_today(self) -> None:
-        # 往復が一致して開けるまでは、今の経路は b・c を書かない
-        self.assertIsNone(table.run_mf_journals(SETTINGS["税込・原則・個別対応"], (), accounts=B_ACCOUNTS,
-                                                mf_rows=B_ROWS).output)
-        self.assertIsNone(table.run_mf_journals(SETTINGS["税抜・簡易"], (), accounts=C_ACCOUNTS, mf_rows=C_ROWS).output)
+    def test_c_opened_writes_the_round_tripped_bytes(self) -> None:
+        # c は 2026-12-10 01:37 JST に 0004 で PASS（2仕訳4行、check-jdl 一致）。今の経路は往復したパックと同じバイトを書く
+        run = table.run_mf_journals(SETTINGS["税抜・簡易"], (), accounts=C_ACCOUNTS, mf_rows=C_ROWS)
+        self.assertEqual((), tuple(run.blocking_reasons))
+        self.assertEqual(pack_c()[1], run.output)
+
+    def test_c_opens_only_the_round_tripped_order_and_shape(self) -> None:
+        def stops(rows, accounts=C_ACCOUNTS, subaccounts=()):
+            run = table.run_mf_journals(SETTINGS["税抜・簡易"], (), accounts=accounts, mf_rows=rows, subaccounts=subaccounts)
+            self.assertIsNone(run.output)
+            return run.blocking_reasons
+        # 並びが逆（10% のあとに軽減8%）
+        reasons = stops((
+            _row("1", "2027/03/20", "事務用品費", P10, 1100, "現金", "対象外", 3260, "架空"),
+            _row("1", "2027/03/20", "会議費", P8, 2160, "", "", "", "架空"),
+        ))
+        self.assertIn("借方に仕入2行", reasons[0])
+        # 売上を含む複合（借方 現金2行／貸方 売上1行 ではなく、借方 仕入＋貸方 売上の 1D2C 相当は別の形）
+        accounts = {**C_ACCOUNTS, "6121": ("売上高", "売上高", "売上高")}
+        stops((
+            _row("1", "2027/03/20", "現金", "対象外", 1100, "売上高", "課税売上 10% 五種", 2200, "架空"),
+            _row("1", "2027/03/20", "現金", "対象外", 1100, "", "", "", "架空"),
+        ), accounts=accounts)
+        # 補助のある科目
+        reasons = stops(C_ROWS[:2], subaccounts=(("会議費", "テスト補助01", "0001"),))
+        self.assertIn("補助科目", reasons[0])
+
+    def test_b_opened_writes_the_round_tripped_bytes(self) -> None:
+        # b は 2026-12-10 に 0003 で PASS（2仕訳、check-jdl 一致、集計表の非課税売上 +8,333）
+        run = table.run_mf_journals(SETTINGS["税込・原則・個別対応"], (), accounts=B_ACCOUNTS, mf_rows=B_ROWS)
+        self.assertEqual((), tuple(run.blocking_reasons))
+        self.assertEqual(pack_b()[1], run.output)
+
+    def test_b_opens_only_9111_and_9251(self) -> None:
+        accounts = {**B_ACCOUNTS, "6121": ("売上高", "売上高", "売上高")}
+        rows = (_row("1", "2026/11/25", "普通預金", "対象外", 5000, "売上高", "非課税売上", 5000, "架空"),)
+        run = table.run_mf_journals(SETTINGS["税込・原則・個別対応"], (), accounts=accounts, mf_rows=rows)
+        self.assertIsNone(run.output)
+        self.assertIn("受取利息（9111）・雑収入（9251）だけ", run.blocking_reasons[0])
 
     def test_literals(self) -> None:
         b = _data((ROOT / "b_0003_nontaxable_sales" / "jdl_import_pack_cp932.csv").read_bytes())

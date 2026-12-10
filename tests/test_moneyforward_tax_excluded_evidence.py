@@ -19,6 +19,7 @@ from accounting_converter.adapters.output.jdl import (
     JdlSubaccountIdentity,
     JdlTargetContext,
     JdlTaxationMethod,
+    JdlTaxRounding,
     jdl_ibex_35_5_output_profile,
 )
 from accounting_converter.adapters.output.jdl.adapter import JDLOutputAdapter
@@ -527,6 +528,9 @@ class MoneyForwardTaxExcludedEvidenceTests(unittest.TestCase):
             "accounts": frozenset(account_names.values()),
             "account_master": accounts,
             "subaccounts": subaccounts,
+            # 画面の道では端数処理を選ばないと端数の出る 10% は止まる（2026-12-10）。この往復の税額は切捨てで作った値。会社の端数設定は未記録
+            "sales_tax_rounding": JdlTaxRounding.FLOOR,
+            "purchase_tax_rounding": JdlTaxRounding.FLOOR,
         })
         account_mappings = {
             f"SOURCE-{code}": MappingValue(
