@@ -12,7 +12,7 @@
 | **JDL（IBEX 出納帳 30列）→ freee** | 試行版。**このツールの出力を freee に取り込んで一致**（4仕訳・5行） | `tests/evidence/jdl_to_freee_t3/` |
 | **JDL → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（4仕訳5行） | `tests/evidence/mf_target_writer_t2/` |
 | **弥生 → MF** | 試行版。**このツールの出力を MF に取り込み、仕訳と MF が計算した税額が一致**（3仕訳） | `tests/evidence/yayoi_to_mf_t3/` |
-| JDL・弥生 → 弥生 | **検証用（実機未確認）**。`--probe-unverified-target` を付けたときだけ弥生インポート形式を書き出す。根拠は弥生の公式説明のみ。変換画面にはまだ出さない | 下の「弥生への検証手順」 |
+| JDL・弥生 → 弥生 | **検証用**。`--probe-unverified-target` を付けたときだけ弥生インポート形式を書き出す。変換画面にはまだ出さない。**弥生会計 Next（一般課税 比例配分・税抜（内税）・切り捨て）には、この出力を取り込み、書き出しが一致**（6仕訳10行、2026-12-10）。デスクトップ版・オンラインは未確認 | `tests/evidence/yayoi_next_target_t1/`、下の「弥生への検証手順」 |
 | **freee（新CSV）→ JDL** | 試行版（画面・コマンド）。税込経理の freee からも読む（2026-12-06、税込経理の事業所から実際に出力した（新）CSV で確認。`tests/evidence/freee_taxincl_source_t1/`）。決算書表示名が科目名と違う科目（現金→現金及び預金 など）は止めず、確認シートの最後の列「元の科目の決算書表示名（参考）」に出す（科目は人が確定する）。管理番号がある仕訳は、画面の「freee の管理番号を外して変換する」（コマンドは `--drop-freee-reference-number`、sheet・check・convert とも）を選んだときだけ外して変換し、外した番号を「_管理番号を外した仕訳.csv」に残す（Reo の判断 2026-12-06）。**この出力を JDL エビデンス用会社 0002 に取り込み、再Exportが一致**（3仕訳、2026-12-06）。仮払・仮受消費税の行は本体の行に戻す（2026-12-05 判断） | `tests/evidence/freee_to_jdl_t2/` |
 | MF → freee | 選べない（変換画面に MF の入力元がない）。MF のエクスポートに税額の列がなく、freee は税額空欄を 0 円で登録するため | `freee_target_import_t1` O5 |
 | freee（新CSV）→ MF | 試行版（コードの経路あり）。変換先 MF で確かめた税区分・形だけ書く。freee から作ったファイルの MF への取込は未確認 | 変換先 MF の Evidence は `tests/evidence/mf_target_writer_t2/` |
@@ -127,7 +127,7 @@ Excel で記入したい場合は、従来どおり画面下の「Excel で記�
 1. クラウド側で検証用ファイルを作る（架空の仕訳だけ）:
    `python -m accounting_converter.tools.convert_journals convert --from jdl --to yayoi JDL.csv --target-accounts 弥生科目.txt --jdl-tax-method 一括比例配分 --sheet シート.csv --yayoi-accounting 税抜経理 --probe-unverified-target --out yayoi_import.txt`
 2. 弥生会計の**テスト用事業所**（税抜経理）で ファイル → インポート → 弥生インポート形式 で `yayoi_import.txt` を取り込む。
-3. 取り込んだ月の 仕訳日記帳 を 汎用形式 で書き出す（`yayoi_back.txt`）。
+3. 取り込んだ月の 仕訳日記帳 を 汎用形式 で書き出す（`yayoi_back.txt`）。弥生会計 Next では 設定 → インポート → 仕訳データ で取り込み、設定 → エクスポート → **弥生製品（デスクトップソフト）** → 仕訳データ で書き出した zip の中の CSV を使う（クラウド向けの27列はまだ読めない）。
 4. 突き合わせる: `python -m accounting_converter.tools.convert_journals check-yayoi --sent yayoi_import.txt --reexport yayoi_back.txt`
    「結果: 一致」なら合格。不一致なら違う仕訳が日本語で出ます（何も書き換えません）。
 
