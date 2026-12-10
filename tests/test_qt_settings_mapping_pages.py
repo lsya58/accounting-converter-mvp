@@ -279,6 +279,21 @@ class MappingPanelTest(PagesTestBase):
             review=review, tax_review=tax, saved_tax=(("課税売上 10%", "課税売上10%"),),
             observed_tax=(("課税仕入 10%", 4), ("特殊税", 1), ("課税売上 10%", 8), ("課対仕入10%｜区分記載｜控除不可", 2))))
 
+    def test_only_one_band_is_shown_at_a_time(self):
+        """D5: 読み込み中は知らせの帯だけ。一覧を出して知らせがなければ「閲覧のみ」の帯だけ."""
+        panel = MappingReviewPanel()
+        self.addCleanup(panel.deleteLater)
+        panel.show()
+        panel.show_loading()
+        QApplication.processEvents()
+        self.assertTrue(panel.message.isVisible())
+        self.assertFalse(panel.mode_banner.isVisible())
+        view = self.synthetic_view()
+        panel.show_view(view)
+        QApplication.processEvents()
+        self.assertEqual(panel.mode_banner.isVisible(), not view.message)
+        self.assertEqual(panel.message.isVisible(), bool(view.message))
+
     def test_panel_shows_unconfirmed_first_folds_confirmed_and_separates_the_kinds_of_waiting(self):
         panel = MappingReviewPanel()
         self.addCleanup(panel.deleteLater)
