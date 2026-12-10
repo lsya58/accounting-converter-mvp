@@ -393,13 +393,15 @@ def stop_counts(items) -> tuple[tuple[str, int], ...]:
     return tuple(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
 
 
-def stop_counts_line(items) -> str:
-    """記録シートに書き写す1行: 「止まりの種類ごとの件数: 確かめていない税区分 1件（TAX_CATEGORY_UNVERIFIED）／…」."""
+def stop_counts_line(items, *, with_codes: bool = False) -> str:
+    """記録シートに書き写す1行: 「止まりの種類ごとの件数: 確かめていない税区分 1件／…」.
+
+    画面と印刷物は日本語だけ。控え（記録用）だけ with_codes=True でコードを括弧に残す."""
     counts = stop_counts(items)
     if not counts:
         return "止まりの種類ごとの件数: なし"
     return "止まりの種類ごとの件数: " + "／".join(
-        f"{STOP_LABELS.get(code, code)} {count}件（{code}）" for code, count in counts
+        f"{STOP_LABELS.get(code, code)} {count}件" + (f"（{code}）" if with_codes else "") for code, count in counts
     )
 
 
@@ -433,7 +435,7 @@ def note_text(plan: MfReadyOnlyPlan, written: int, company_name: str, source_nam
         f"元のファイル: {source_name}（SHA-256 {plan.source_sha256}）",
         f"元の仕訳 {plan.total_journals} 件 ＝ JDL の取込用CSV {written} 件 ＋ 外した {excluded} 件",
         SHORTAGE_TEXT.format(n=excluded),
-        stop_counts_line(plan.excluded),
+        stop_counts_line(plan.excluded, with_codes=True),
         "外した仕訳は「手入力の一覧」にあります。JDL に手で入力してください。",
         f"作成: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         "",

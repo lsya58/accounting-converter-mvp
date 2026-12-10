@@ -58,6 +58,8 @@ class MfReadyOnlyDialogTest(unittest.TestCase):
         dialog, controller, fx = self._dialog()
         self.assertEqual(dialog.table.rowCount(), 2)
         self.assertIn("14件", dialog.counts.text())
+        self.assertIn("止まりの種類ごとの件数: 返品・値引き 1件", dialog.counts.text())
+        self.assertNotIn("UNVERIFIED", dialog.counts.text())
         self.assertFalse(dialog.write_button.isEnabled())       # nothing pre-ticked
         dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
         self.assertFalse(dialog.write_button.isEnabled())

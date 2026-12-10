@@ -265,13 +265,16 @@ class StopCountsTest(unittest.TestCase):
         plan = fx.plan()
         stops = ro.month_stops(plan)
         self.assertEqual((("RETURN_UNVERIFIED", 1), ("TAX_CATEGORY_UNVERIFIED", 1)), stops.counts)
-        line = "止まりの種類ごとの件数: 返品・値引き 1件（RETURN_UNVERIFIED）／確かめていない税区分 1件（TAX_CATEGORY_UNVERIFIED）"
+        line = "止まりの種類ごとの件数: 返品・値引き 1件／確かめていない税区分 1件"     # 画面・印刷物は日本語だけ
+        coded = "止まりの種類ごとの件数: 返品・値引き 1件（RETURN_UNVERIFIED）／確かめていない税区分 1件（TAX_CATEGORY_UNVERIFIED）"
         self.assertEqual(line, stops.counts_line)
         self.assertEqual({"RETURN_UNVERIFIED", "TAX_CATEGORY_UNVERIFIED"}, {row.stop_code for row in stops.rows})
         self.assertNotIn("架空", stops.counts_line)
         result = fx.execute(plan)
-        self.assertIn(line, result.manual_html_path.read_text(encoding="utf-8"))
-        self.assertIn(line, result.note_path.read_text(encoding="utf-8-sig"))
+        html = result.manual_html_path.read_text(encoding="utf-8")
+        self.assertIn(line, html)
+        self.assertNotIn("UNVERIFIED", html)
+        self.assertIn(coded, result.note_path.read_text(encoding="utf-8-sig"))     # 控え（記録用）にはコードを残す
 
     def test_every_code_has_a_label(self):
         from accounting_converter.application import moneyforward_conversion_workflow as wf
