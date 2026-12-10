@@ -10,6 +10,10 @@ Kinds, strongest first:
   NORMALIZED same after width / spaces / 等 / 輌→両 normalization
   ALIAS      a general accounting synonym (ALIASES; not company data)
   CONTAINS   one name contains the other
+  SHARED_WORD both names share a word of 2+ characters after dropping 費・料・金・代・の
+             (generic words such as 支払・未払・長期 do not count)
+  USAGE_HINT a general phrase that usually goes to this account (USAGE_HINTS; for reference only,
+             several accounts may be listed; not company data)
   SIMILAR    character similarity (shown as a number, not as correctness)
   AI         only when a person switched an AI provider on (application.assist); always listed last
 
@@ -30,10 +34,33 @@ KIND_LABEL = {
     "NORMALIZED": "表記ゆれ（全角半角・空白など）",
     "ALIAS": "一般的な言い換え",
     "CONTAINS": "名前の一部が同じ",
+    "SHARED_WORD": "同じ語を含む",
+    "USAGE_HINT": "よくある付け先（参考）",
     "SIMILAR": "文字が似ている",
     "AI": "AIの提案（参考）",
 }
-_KIND_RANK = {"APPROVED": 6, "EXACT": 5, "NORMALIZED": 4, "ALIAS": 3, "CONTAINS": 2, "SIMILAR": 1, "AI": 0}
+_KIND_RANK = {"APPROVED": 6, "EXACT": 5, "NORMALIZED": 4, "ALIAS": 3, "CONTAINS": 2, "SHARED_WORD": 1.6,
+              "USAGE_HINT": 1.4, "SIMILAR": 1, "AI": 0}
+# 同じ語: 名前の末尾の「費・料・金・代」と「の」を除いて、2文字の語が共通なら候補にする。
+# どの科目にも出てくる語（支払・未払・長期など）は数えない（候補が多すぎて意味がない）
+_WORD_SUFFIXES = ("費", "料", "金", "代")
+_GENERIC_WORDS = frozenset({
+    "支払", "受取", "未払", "未収", "前払", "前受", "仮払", "仮受", "預り", "長期", "短期", "その", "の他",
+    "一般", "諸口", "雑費", "利用", "関係", "管理",
+})
+# よくある言い方 → 付け先になりやすい JDL 科目名（一般の会計の言い方。会社のデータではない）。
+# 1つに決まらないものは複数並べる。人が選ぶまで決まらない（参考として出すだけ）
+USAGE_HINTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("サブスク", "クラウド", "ソフトウェア", "ソフト利用", "ライセンス", "SaaS", "サーバー", "ドメイン"),
+     ("通信費", "支払手数料")),
+    (("ネット広告", "Web広告", "WEB広告", "ウェブ広告", "リスティング", "SNS広告", "求人広告"), ("広告宣伝費",)),
+    (("振込手数料", "決済手数料", "カード手数料"), ("支払手数料",)),
+    (("携帯", "スマホ", "インターネット", "プロバイダ", "電話"), ("通信費",)),
+    (("ガソリン", "駐車場", "高速"), ("旅費交通費", "車両費")),
+    (("切手", "宅配", "郵送", "送料"), ("通信費", "荷造運賃")),
+    (("コピー", "文具", "文房具"), ("事務用品費", "消耗品費")),
+    (("書籍", "新聞"), ("新聞図書費",)),
+)
 # A name this short ("費", "金") is contained in too many names to mean anything.
 _MIN_CONTAINS_LENGTH = 2
 
@@ -59,7 +86,7 @@ ALIASES: tuple[frozenset[str], ...] = tuple(frozenset(group) for group in (
     {"法定福利費", "法定福利"},
     {"給料手当", "給料", "給与手当", "給与"},
     {"役員報酬", "役員給与"},
-    {"広告宣伝費", "広告費", "宣伝費"},
+    {"広告宣伝費", "広告費", "宣伝費", "販売促進費"},
     {"雑収入", "雑収益"},
     {"雑損失", "雑損"},
     {"預り金", "預かり金"},
@@ -131,6 +158,28 @@ def similarity(a: str, b: str) -> float:
     return len(grams_x & grams_y) / len(grams_x | grams_y)
 
 
+def _words(value: str) -> frozenset[str]:
+    """2文字の語（末尾の 費・料・金・代 と「の」を除いてから）。どの科目にもある語は除く."""
+    text = normalize(value).replace("の", "")
+    while text.endswith(_WORD_SUFFIXES) and len(text) > 2:
+        text = text[:-1]
+    return frozenset(text[i:i + 2] for i in range(len(text) - 1)) - _GENERIC_WORDS
+
+
+def shared_words(a: str, b: str) -> tuple[str, ...]:
+    return tuple(sorted(_words(a) & _words(b)))
+
+
+def usage_hint_targets(source_name: str) -> tuple[str, ...]:
+    """元の科目名に、よくある言い方が入っていれば、付け先になりやすい JDL 科目名（参考）."""
+    text = normalize(source_name)
+    found: list[str] = []
+    for phrases, targets in USAGE_HINTS:
+        if any(normalize(phrase) in text for phrase in phrases):
+            found.extend(name for name in targets if name not in found)
+    return tuple(found)
+
+
 _NORMALIZED_ALIASES: tuple[frozenset[str], ...] | None = None
 
 
@@ -169,7 +218,8 @@ def rank_candidates(
 ) -> tuple[MappingCandidate, ...]:
     """Ranked suggestions. Codes are never a reason to exclude a target."""
     expected = expected_balance(tax_usage)
-    found: list[tuple[int, float, MappingCandidate]] = []
+    hinted = {normalize(name) for name in usage_hint_targets(source_name)}
+    found: list[tuple[float, float, MappingCandidate]] = []
     for target in targets:
         names = {target.name, target.abbreviation} - {""}
         score = max((similarity(source_name, name) for name in names), default=0.0)
@@ -187,6 +237,11 @@ def rank_candidates(
             for name in names
         ):
             kind, basis = "CONTAINS", "一方の名前がもう一方を含む"
+        elif any(shared_words(source_name, name) for name in names):
+            words = sorted({w for name in names for w in shared_words(source_name, name)})
+            kind, basis = "SHARED_WORD", f"同じ語「{'」「'.join(words)}」を含む（会計上の正しさを示すものではありません）"
+        elif any(normalize(name) in hinted for name in names):
+            kind, basis = "USAGE_HINT", "この言い方はよくこの科目に付けます（一般の参考。会社ごとに確かめてください）"
         elif score >= 0.3:
             kind, basis = "SIMILAR", f"文字の重なり {score:.2f}（会計上の正しさを示すものではありません）"
         else:
