@@ -566,7 +566,11 @@ class AccountingConverterMainWindow(QMainWindow):
             "③ 取込ファイルを作る（JDLに取り込むファイルを作り、取り込み後に照合する）", "JDL用CSVを作成します。作成前に確認画面を表示し、既存のファイルは上書きしません。", name="outputContent")
         self.output_message = ui.MessageBar()    # 毎月の取込で、自動で決めた保存先を知らせる
         layout.addWidget(self.output_message)
-        output_card, output_layout = self._card("保存先")
+        # D4: 「保存先を選ぶ → 作る」を1枚のカードで上から順に。押せない理由はボタンの横に1行で
+        convert_card, convert_layout = self._card("JDLに取り込むファイルを作る")
+        output_step = QLabel("1. 保存先を選ぶ")
+        output_step.setObjectName("stepHeading")
+        convert_layout.addWidget(output_step)
         output_row = QHBoxLayout()
         self.output_label = QLabel("保存先はまだ選択されていません")
         self.output_label.setWordWrap(True)
@@ -574,9 +578,10 @@ class AccountingConverterMainWindow(QMainWindow):
         output_button.clicked.connect(self._choose_output)
         output_row.addWidget(self.output_label, 1)
         output_row.addWidget(output_button)
-        output_layout.addLayout(output_row)
-        layout.addWidget(output_card)
-        convert_card, convert_layout = self._card("変換")
+        convert_layout.addLayout(output_row)
+        make_step = QLabel("2. ファイルを作る")
+        make_step.setObjectName("stepHeading")
+        convert_layout.addWidget(make_step)
         self.output_status_label = QLabel()
         self.output_status_label.setWordWrap(True)
         convert_layout.addWidget(self.output_status_label)
@@ -598,8 +603,12 @@ class AccountingConverterMainWindow(QMainWindow):
         self.convert_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.convert_button.setAccessibleName("③ JDLに取り込むファイルを作る（全件）")
         self.convert_button.clicked.connect(self._convert)
+        self.convert_reason_label = QLabel()
+        self.convert_reason_label.setObjectName("muted")
+        self.convert_reason_label.setWordWrap(True)
+        self.convert_reason_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         convert_row.addWidget(self.ready_only_button)
-        convert_row.addStretch(1)
+        convert_row.addWidget(self.convert_reason_label, 1)
         convert_row.addWidget(self.convert_button)
         convert_layout.addLayout(convert_row)
         self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生のデータでだけ使えます。")
@@ -1698,6 +1707,7 @@ class AccountingConverterMainWindow(QMainWindow):
         )
         self._render_overview(state, selected_company, badge)
         self.convert_button.setEnabled(presentation.conversion_enabled)
+        self.convert_reason_label.setText(hv.convert_button_reason(state, presentation.conversion_enabled))
         summary = state.conversion_summary
         show_opening = bool(summary is not None and getattr(summary, "opening_balance_candidates", ()))
         self.opening_balance_check.setVisible(show_opening)
@@ -1768,7 +1778,7 @@ class AccountingConverterMainWindow(QMainWindow):
             if pending else "未確認の対応はありません（内容の見直しや変更もここから開けます）。")
         self.migration_status_button.setEnabled(yayoi)
         self.decision_status_label.setText(
-            "承認待ちの項目の試算と未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録はCLIの正式手順）。"
+            "承認待ちの項目の試算と未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は画面ではできず、開発側で記録します）。"
             if yayoi else "弥生のデータでだけ使えます（Money Forward・JDL移行には税理士の判断・未移行の管理はありません）。")
         self.ready_only_button.setVisible(yayoi)
         self.ready_only_scope_label.setVisible(not yayoi and state.selected_file is not None)
@@ -1777,7 +1787,7 @@ class AccountingConverterMainWindow(QMainWindow):
                 "保存したファイルをJDLで読み込んでください。"
                 if presentation.status is UserFacingStatus.SUCCESS
                 else "全件を変換できます。" if presentation.conversion_enabled
-                else "全件の変換はまだできません（「詳しい点検」で理由を確認してください）。"))
+                else ""))   # 押せない理由はボタンの横の1行に出す（D4）
         self._settings_stale = True
         if self.nav.current == hv.NAV_SETTINGS:
             self._render_settings()

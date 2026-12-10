@@ -138,7 +138,7 @@ _NEXT = {
     UNCONFIRMED: "「{button}」から確認画面を開き、対応先を選んで確認します（保存は確認画面で確認した後だけ）。",
     WAITING_PARENT: "先に親科目「{parent}」の対応を確認します。その後、JDLの補助の候補が表示されます。",
     NEEDS_JDL: "JDLで科目・補助を登録して「設定」からJDL科目一覧を更新するか、確認画面で別の対応先を選びます。",
-    NEEDS_ACCOUNTANT: ("税理士が内容を確認し、確認（SIGNOFF）を仕訳ごとにCLIの正式手順で記録します。" + ACCOUNTANT_LOCK),
+    NEEDS_ACCOUNTANT: ("税理士が内容を確認し、確認（SIGNOFF）は開発側で仕訳ごとに記録します。" + ACCOUNTANT_LOCK),
     NEEDS_EVIDENCE: "JDL実機でこの内容を含む仕訳の取込を確認し、その結果（Evidence）が記録されるのを待ちます。" + EVIDENCE_LOCK,
     CONFIRMED: "対応は不要です（変える場合だけ確認画面で見直します）。",
 }
@@ -158,10 +158,10 @@ _MISSING = {   # by blocker code: what is still missing (never "approved"; the r
     "YAYOI-JDL-TAX-NONCREDIT-JOURNAL-SCOPED": "記録のない仕訳についての税理士の判断と、正式なSIGNOFFの記録",
     "YAYOI-JDL-TAX-NONCREDIT-APPROVAL-INVALID": "有効なSIGNOFFの記録（保存済みの記録が現在の会社設定・Evidenceと一致しません）",
 }
-ACCOUNTANT_NEXT = "税理士の判断の後、仕訳ごとにCLIの正式手順で記録します（この画面では記録できません）。"
+ACCOUNTANT_NEXT = "税理士の判断の後、開発側で仕訳ごとに記録します（この画面では記録できません）。"
 ACCOUNTANT_PROCEDURE = (
     "1. 税理士が、対象の仕訳の取引の実態と、控除不可にした理由を確認します。",
-    "2. 了承された場合だけ、担当者がCLIの正式手順で仕訳ごとに記録します（承認台帳に残ります）。",
+    "2. 了承された場合だけ、開発側で仕訳ごとに記録します（承認台帳に残ります）。",
     "3. 記録の後に「詳しい点検」で再診断します。記録のない仕訳・内容が変わった仕訳は変換しません（BLOCK）。",
 )
 

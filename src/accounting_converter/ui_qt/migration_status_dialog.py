@@ -90,7 +90,7 @@ class MigrationStatusDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(8)
-        self.mode_banner = ui.ModeBanner("view", "承認の記録は台帳CLI、未移行の状態の変更は進捗管理CLIで行います。")
+        self.mode_banner = ui.ModeBanner("view", "承認の記録と未移行の状態の変更は、画面ではできず、開発側で行います。")
         layout.addWidget(self.mode_banner)
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("承認・未移行の管理")

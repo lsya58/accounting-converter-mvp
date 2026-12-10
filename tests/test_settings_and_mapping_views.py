@@ -263,7 +263,7 @@ class MappingReviewViewTest(unittest.TestCase):
         self.assertIn("区別はCSVに残りません", facts["根拠と理由"])
         self.assertEqual(facts["JDL技術Evidence"], evidence)
         self.assertIn(signoff, facts["確認コード"])
-        self.assertTrue(any("CLI" in step for step in summary.procedure))
+        self.assertTrue(any("開発側で" in step for step in summary.procedure))
         # without the technical Evidence id the summary says so (never 確認済み by default)
         bare = mv.accountant_summary([replace(view.accountant_waiting[0], evidence="")])
         self.assertFalse(bare.evidence.startswith("確認済み"))
@@ -293,7 +293,7 @@ class MappingReviewViewTest(unittest.TestCase):
         self.assertEqual([r.source for r in view.evidence_waiting], ["別の税区分"])
         waiting = rows["課対仕入10%｜区分記載｜控除不可"]
         self.assertIn("SIGNOFF", waiting.next_action)
-        self.assertIn("CLI", waiting.next_action)
+        self.assertIn("開発側で", waiting.next_action)
         self.assertIn("BLOCK", waiting.next_action)
         self.assertNotIn("Evidence が記録される", waiting.next_action)
         self.assertNotIn("実機で取込を確認", waiting.next_action)
