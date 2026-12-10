@@ -59,6 +59,8 @@ def _request(args: argparse.Namespace) -> jc.ConversionRequest:
         mf_rounding=getattr(args, "mf_rounding", None),
         first_number=getattr(args, "first_number", 1),
         yayoi_accounting=args.yayoi_accounting,
+        yayoi_tax_system=getattr(args, "yayoi_tax_system", None),
+        yayoi_simplified_category=getattr(args, "yayoi_simplified_category", None),
         jdl_rounding=args.jdl_rounding,
         jdl_company=getattr(args, "jdl_company", None),
         jdl_simplified_category=getattr(args, "jdl_simplified_category", None),
@@ -129,6 +131,7 @@ def _quick_check(args: argparse.Namespace) -> int:
         source=args.source_vendor, target=args.target, source_path=args.source,
         target_accounts=jc.read_account_list(args.target_accounts) if args.target_accounts else (),
         jdl_tax_method=args.jdl_tax_method, mf_rounding=args.mf_rounding, yayoi_accounting=args.yayoi_accounting,
+        yayoi_tax_system=args.yayoi_tax_system, yayoi_simplified_category=args.yayoi_simplified_category,
         jdl_rounding=args.jdl_rounding, jdl_company=args.jdl_company,
         jdl_simplified_category=args.jdl_simplified_category,
         jdl_individual_confirmed=args.jdl_individual_confirmed,
@@ -163,6 +166,9 @@ def _common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--jdl-simplified-category", choices=jc.JDL_SIMPLIFIED_CATEGORIES,
                         help="簡易課税の JDL の会社の主たる事業区分（課税売上はすべてこの売N種で書く）")
     parser.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS, help="弥生の事業所設定の経理方式")
+    parser.add_argument("--yayoi-tax-system", choices=jc.YAYOI_TAX_SYSTEMS, help="弥生の事業所設定の課税方式")
+    parser.add_argument("--yayoi-simplified-category", choices=jc.YAYOI_SIMPLIFIED_CATEGORIES,
+                        help="簡易課税の弥生の事業所の主たる事業区分（課税売上はすべてこの区分で書く）")
     parser.add_argument("--drop-freee-reference-number", action="store_true",
                         help="freee の管理番号を外して変換する（変換先に列がない。外した番号は「_管理番号を外した仕訳.csv」に残す）")
     parser.add_argument("--carry-freee-description", action="store_true",
@@ -188,6 +194,8 @@ def build_parser() -> argparse.ArgumentParser:
     quick.add_argument("--jdl-simplified-category", choices=jc.JDL_SIMPLIFIED_CATEGORIES)
     quick.add_argument("--jdl-individual-confirmed", action="store_true")
     quick.add_argument("--yayoi-accounting", choices=jc.YAYOI_ACCOUNTINGS)
+    quick.add_argument("--yayoi-tax-system", choices=jc.YAYOI_TAX_SYSTEMS)
+    quick.add_argument("--yayoi-simplified-category", choices=jc.YAYOI_SIMPLIFIED_CATEGORIES)
     quick.add_argument("--drop-freee-reference-number", action="store_true")
     quick.add_argument("--carry-freee-description", action="store_true")
     quick.set_defaults(func=_quick_check)

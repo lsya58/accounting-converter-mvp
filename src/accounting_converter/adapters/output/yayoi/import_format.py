@@ -35,6 +35,14 @@ from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTM
 COLUMN_COUNT = 25
 DESCRIPTION_LIMIT_BYTES = 64  # 半角64桁（CP932 のバイト数）
 ACCEPTED_ACCOUNTING = ("税抜経理",)
+# 弥生の事業所の課税方式（利用者が確かめた値）。簡易課税では、事業区分のない「課税売上内10%」を送ると
+# 弥生が事業所の既定の区分を黙って付ける（tests/evidence/yayoi_next_target_t4）。そのため簡易課税では、
+# 利用者が選んだ主たる事業区分を税区分名に書く（課税売上内一10% など。T4 で取込・書き出しを確かめた形）。
+GENERAL = "一般課税"
+SIMPLIFIED = "簡易課税"
+ACCEPTED_TAX_SYSTEMS = (GENERAL, SIMPLIFIED)
+SIMPLIFIED_CATEGORIES = ("第一種", "第二種", "第三種", "第四種", "第五種", "第六種")
+_CATEGORY_KANJI = {category: category[1] for category in SIMPLIFIED_CATEGORIES}
 
 
 @dataclass
@@ -58,11 +66,23 @@ def _integer(value: Decimal | None) -> int | None:
     return int(value)
 
 
+def _simplified_name(entry: ct.TaxNameEntry, category: str, blockers: list[str]) -> str | None:
+    """簡易課税の事業所に書く税区分名。T4 で確かめた形（対象外・課税売上に区分・課対仕入内10%適格）だけ."""
+    tax = entry.tax
+    if tax == ct.OUT_OF_SCOPE or tax == ct.purchase("10"):
+        return entry.name
+    if tax.direction is ct.Direction.SALES and tax.taxability is ct.Taxability.TAXABLE:
+        return entry.name.replace("課税売上内", "課税売上内" + _CATEGORY_KANJI[category], 1)
+    blockers.append(f"SYSTEM_EVIDENCE:YAYOI_SIMPLIFIED_TAX_UNVERIFIED:{entry.name}")
+    return None
+
+
 def _side(
     line: JournalLine | None,
     source_vendor: str,
     accounts: Mapping[AccountKey, TargetAccountChoice],
     blockers: list[str],
+    simplified_category: str | None = None,
 ) -> list[str]:
     """[勘定科目, 補助科目, 部門, 税区分, 金額, 税金額]"""
     empty = ["", "", "", "対象外", "0", "0"]
@@ -93,6 +113,11 @@ def _side(
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:YAYOI_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
+    name: str | None = entry.name
+    if simplified_category:
+        name = _simplified_name(entry, simplified_category, blockers)
+        if name is None:
+            return empty
     tax_text = "0"
     if entry.tax.taxed:
         tax_amount = _integer(tax.tax_amount)
@@ -106,7 +131,7 @@ def _side(
     elif tax.tax_amount not in (None, Decimal("0")):
         blockers.append("SYSTEM_EVIDENCE:TAX_AMOUNT_ON_UNTAXED_LINE")
         return empty
-    return [target.account, target.sub_account or "", "", entry.name, str(amount), tax_text]
+    return [target.account, target.sub_account or "", "", name, str(amount), tax_text]
 
 
 def plan_entries(
@@ -115,14 +140,27 @@ def plan_entries(
     accounts: Mapping[AccountKey, TargetAccountChoice],
     *,
     accounting: str,
+    tax_system: str,
+    simplified_category: str | None = None,
     probe: bool = False,
     first_voucher_number: int = 1,
 ) -> list[YayoiEntryPlan]:
-    """`accounting`: 弥生の事業所設定の経理方式（利用者が確かめた値）。`probe`: 実機未確認を承知のうえの検証用出力."""
+    """`accounting`・`tax_system`: 弥生の事業所設定の経理方式・課税方式（利用者が確かめた値）。
+    `simplified_category`: 簡易課税のときの主たる事業区分（利用者が選んだ値）。`probe`: 実機未確認を承知のうえの検証用出力."""
     if accounting not in ACCEPTED_ACCOUNTING:
         raise YayoiImportFormatError(
             f"弥生の経理方式「{accounting}」にはまだ対応していません（対応: {'、'.join(ACCEPTED_ACCOUNTING)}）"
         )
+    if tax_system not in ACCEPTED_TAX_SYSTEMS:
+        raise YayoiImportFormatError(
+            f"弥生の事業所の課税方式を選んでください（対応: {'、'.join(ACCEPTED_TAX_SYSTEMS)}）"
+        )
+    if tax_system == SIMPLIFIED and simplified_category not in SIMPLIFIED_CATEGORIES:
+        raise YayoiImportFormatError(
+            "簡易課税の弥生の事業所に書くときは、主たる事業区分（第一種〜第六種）を選んでください。"
+            "選ばないと、弥生が事業所の既定の区分を黙って付けます"
+        )
+    category = simplified_category if tax_system == SIMPLIFIED else None
     plans: list[YayoiEntryPlan] = []
     for offset, entry in enumerate(entries):
         plan = YayoiEntryPlan(entry.id)
@@ -149,8 +187,8 @@ def plan_entries(
                 width = 0
             if width > DESCRIPTION_LIMIT_BYTES:
                 plan.blockers.append("HUMAN:YAYOI_DESCRIPTION_TOO_LONG")
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers)
-            credit = _side(row.credit, source_vendor, accounts, plan.blockers)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, category)
+            credit = _side(row.credit, source_vendor, accounts, plan.blockers, category)
             if not multi:
                 flag, kind = "2000", "0"
             else:

@@ -380,7 +380,7 @@ class YayoiTargetTest(ToolCase):
         return code, report, err, out
 
     def test_not_written_without_probe(self) -> None:
-        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理")
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税")
         self.assertEqual(1, code, err)
         self.assertFalse(out.exists())
         self.assertIn("弥生への取込は、まだ実機で確認していません", report)
@@ -391,7 +391,7 @@ class YayoiTargetTest(ToolCase):
         self.assertIn("経理方式", err)
 
     def test_probe_output_follows_the_official_layout(self) -> None:
-        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税", "--probe-unverified-target")
         self.assertEqual(0, code, report + err)
         raw = out.read_bytes()
         self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
@@ -421,7 +421,7 @@ class YayoiTargetTest(ToolCase):
     def test_long_description_stops(self) -> None:
         rows = jdl_rows()
         rows[0][23] = "あ" * 33  # 全角33文字 = 66バイト
-        code, report, _, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target", rows=rows)
+        code, report, _, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税", "--probe-unverified-target", rows=rows)
         self.assertEqual(1, code)
         self.assertFalse(out.exists())
         self.assertIn("半角64文字", report)
@@ -440,7 +440,7 @@ class YayoiTargetTest(ToolCase):
         return write(self.dir, rows, name="yayoi_back.txt")
 
     def test_check_yayoi_passes_when_reexport_matches(self) -> None:
-        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税", "--probe-unverified-target")
         self.assertEqual(0, code, report + err)
         code, text, err = self.run_tool("check-yayoi", "--sent", str(out), "--reexport", str(self.reexport()))
         self.assertEqual(0, code, text + err)
@@ -448,7 +448,7 @@ class YayoiTargetTest(ToolCase):
         self.assertIn("送った仕訳 3 件、弥生の書き出しで見つかった仕訳 3 件", text)
 
     def test_check_yayoi_reports_changed_tax(self) -> None:
-        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--probe-unverified-target")
+        code, report, err, out = self.run_jdl_to_yayoi("--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税", "--probe-unverified-target")
         self.assertEqual(0, code, report + err)
         code, text, err = self.run_tool("check-yayoi", "--sent", str(out), "--reexport", str(self.reexport(sales_tax=299)))
         self.assertEqual(1, code, text + err)

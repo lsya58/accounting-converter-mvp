@@ -232,6 +232,21 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
         TaxNameEntry(
             YAYOI_IMPORT, "課対仕入内軽減8%適格", purchase("8", True), EvidenceLevel.PUBLIC_DOC, _YAYOI_IMPORT_DOC,
         ),
+        # 弥生会計 Next（一般課税・税抜（内税））に税額 0 で取り込み、書き出しで同じ名前・税額 0 が戻った（T2）。
+        # 課対仕入内10%区分80% も通ったが、弥生は税額に 10% 全額を書く形（T2 B6: 1,100 / 100）で、JDL の免80 は
+        # 控除できる額（80）を持つ。税額の意味が違うので、ここには入れていない（止まる）。
+        TaxNameEntry(
+            YAYOI_IMPORT, "非課売上", CanonicalTax(Direction.SALES, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_IMPORT, _YAYOI_NEXT_T2,
+        ),
+        TaxNameEntry(
+            YAYOI_IMPORT, "非課仕入", CanonicalTax(Direction.PURCHASE, Taxability.NON_TAXABLE),
+            EvidenceLevel.OBSERVED_IMPORT, _YAYOI_NEXT_T2,
+        ),
+        TaxNameEntry(
+            YAYOI_IMPORT, "輸出売上", CanonicalTax(Direction.SALES, Taxability.EXPORT_EXEMPT),
+            EvidenceLevel.OBSERVED_IMPORT, _YAYOI_NEXT_T2,
+        ),
     ),
     YAYOI_NEXT: (
         TaxNameEntry(YAYOI_NEXT, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_NEXT_T1),
