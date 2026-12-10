@@ -130,6 +130,9 @@ class YayoiNextSourceT3Test(unittest.TestCase):
         # Next が売掛金の補助科目から自動で付けた借方の取引先は、補助科目で表せる
         self.assertEqual("架空商事B", c2.lines[0].metadata.get(LINE_COUNTERPARTY_SAME_AS_SUB_KEY))
         self.assertEqual("架空商事B", c2.lines[1].metadata.get(LINE_COUNTERPARTY_KEY))
+        # 記録だけにした取引先名は、JDLに入らない情報として件数と値が残る
+        self.assertEqual({"取引先名（補助科目と同じ）(CREDIT)": 1}, c1.metadata["yayoi_optional_fields"])
+        self.assertEqual(((18, "取引先名（補助科目と同じ）(CREDIT)", "架空商店C"),), c1.metadata["yayoi_optional_values"])
         self.assertEqual("架空部門X", c3.lines[0].department)
         self.assertEqual({"仕訳メモ": 1, "付箋1": 1}, c4.metadata["yayoi_optional_fields"])
         self.assertEqual("本決", c5.metadata["yayoi_closing"])
@@ -151,3 +154,17 @@ class YayoiNextSourceT3Test(unittest.TestCase):
             mixed.write_bytes(b"\r\n".join(rows))
             result = YayoiImportFormatParser().diagnose(mixed)
         self.assertFalse(result.ok)
+
+
+class YayoiNextPartnerExactMatchTest(unittest.TestCase):
+    def test_partner_differing_only_by_space_is_passed_as_counterparty(self) -> None:
+        rows = (EVIDENCE_T3 / "next_reexport_online27.csv").read_bytes().decode("cp932").split("\r\n")
+        rows[17] = rows[17].replace(",no,架空取引先甲,架空商店C", ",no,架空取引先甲,架空商店C ")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "space.txt"
+            path.write_bytes("\r\n".join(rows).encode("cp932"))
+            result = YayoiImportFormatParser().diagnose(path)
+        self.assertTrue(result.ok, result.issues)
+        credit = result.entries[13].lines[1]
+        self.assertEqual("架空商店C ", credit.metadata.get(LINE_COUNTERPARTY_KEY))
+        self.assertNotIn(LINE_COUNTERPARTY_SAME_AS_SUB_KEY, credit.metadata)

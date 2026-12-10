@@ -56,6 +56,7 @@ OPTIONAL_FLAG_FIELDS = ("付箋1", "付箋2")
 _IDENTITY_EXCLUDED_POSITIONS = {2}  # 伝票No.
 NEXT_COLUMN_COUNT = 27  # 25列 + 借方取引先名・貸方取引先名
 LINE_COUNTERPARTY_SAME_AS_SUB_KEY = "yayoi_counterparty_same_as_sub_account"
+COUNTERPARTY_SAME_AS_SUB_FIELD = "取引先名（補助科目と同じ）"
 
 
 class YayoiImportFormatParseError(YayoiObservedSingleRecordParserError):
@@ -95,7 +96,7 @@ class YayoiImportFormatParser(YayoiObservedSingleRecordParser):
         self.column_count_read = NEXT_COLUMN_COUNT
         trimmed = []
         for row in rows:
-            self._partners[row.row_number] = (row.columns[25].strip(), row.columns[26].strip())
+            self._partners[row.row_number] = (row.columns[25], row.columns[26])  # そのまま（空白もそろえない）
             trimmed.append(YayoiObservedSingleRecordRow(row_number=row.row_number, columns=row.columns[:25]))
         return tuple(trimmed)
 
@@ -147,10 +148,17 @@ class YayoiImportFormatParser(YayoiObservedSingleRecordParser):
         for row in rows:
             debit_partner, credit_partner = self._partners.get(row.row_number, ("", ""))
             for line in self._lines_from_row(file_name, row):
-                partner = debit_partner if line.side is Side.DEBIT else credit_partner
+                debit = line.side is Side.DEBIT
+                partner = debit_partner if debit else credit_partner
+                raw_sub = row.columns[5 if debit else 11]
                 extra: dict[str, str] = {}
-                if partner and partner == (line.sub_account or ""):
+                if partner and partner == raw_sub:
+                    # 完全一致だけ（空白・全角半角をそろえない）。補助科目で表せるが、取引先名としては
+                    # 移らないので、JDLに入らない情報として控えに出す（黙って消さない）
                     extra[LINE_COUNTERPARTY_SAME_AS_SUB_KEY] = partner
+                    field = f"{COUNTERPARTY_SAME_AS_SUB_FIELD}({line.side.value})"
+                    optional[field] = optional.get(field, 0) + 1
+                    optional_values.append((row.row_number, field, partner))
                 elif partner:
                     extra[LINE_COUNTERPARTY_KEY] = partner
                 lines.append(replace(line, metadata={
