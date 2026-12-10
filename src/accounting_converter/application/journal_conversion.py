@@ -24,6 +24,7 @@ from accounting_converter.application import freee_target as ft
 from accounting_converter.application.freee_source import load_freee_entries
 from accounting_converter.application.source_account_note import with_source_account_notes
 from accounting_converter.application.jdl_source import ACCEPTED_TAX_METHODS, load_jdl_entries
+from accounting_converter.application.yayoi_next_source import YayoiNextSourceError, load_yayoi_next_entries
 from accounting_converter.application.yayoi_sources import REPORT, detect_format
 from accounting_converter.domain import canonical_tax as ct
 from accounting_converter.domain.journal import JournalEntry
@@ -33,7 +34,10 @@ SOURCES: dict[str, tuple[str, str]] = {
     "yayoi": (ct.YAYOI, "弥生（仕訳日記帳 汎用形式）"),
     "jdl": (ct.JDL, "JDL（IBEX 出納帳 30列CSV）"),
     "freee": (ct.FREEE, "freee（仕訳帳 新しいCSV形式）"),
+    "yayoi_next": (ct.YAYOI_NEXT, "弥生会計 Next（エクスポート 25/27列・税抜（内税）の事業所）"),
 }
+# 画面の入力元の一覧に出すもの。弥生会計 Next は、まずコマンドだけ（画面に出すときは UX と相談する）。
+SCREEN_SOURCES: tuple[str, ...] = ("yayoi", "jdl", "freee")
 TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生", "jdl": "JDL"}
 # 実機の取込で確かめた変換先。それ以外は検証用（probe）でしか出力しない。
 VERIFIED_TARGETS = ("freee", "mf", "jdl")
@@ -210,7 +214,7 @@ def _check(request: ConversionRequest) -> None:
         raise JournalConversionError(f"入力元「{request.source}」には対応していません")
     if request.target not in TARGETS:
         raise JournalConversionError(f"変換先「{request.target}」には対応していません")
-    if request.source == request.target:
+    if request.source == request.target or (request.source, request.target) == ("yayoi_next", "yayoi"):
         raise JournalConversionError("入力元と変換先が同じです")
     if jdl_tax_method_needed(request) and request.jdl_tax_method not in JDL_TAX_METHODS:
         raise JournalConversionError(
@@ -265,6 +269,11 @@ def load_entries(request: ConversionRequest, dropped: list | None = None,
             carry_to_description=request.carry_freee_description, carried=carried)
     if request.source == "jdl":
         return load_jdl_entries(request.source_path, tax_method=request.jdl_tax_method or "")
+    if request.source == "yayoi_next":
+        try:
+            return load_yayoi_next_entries(request.source_path)
+        except YayoiNextSourceError as error:
+            raise JournalConversionError(str(error)) from error
     source_format = detect_format(request.source_path)
     if source_format is not REPORT:
         raise JournalConversionError(
