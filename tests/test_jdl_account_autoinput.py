@@ -884,6 +884,32 @@ class AutoInputCliTest(unittest.TestCase):
         with mock.patch.object(self.cli, "_run_with_confirm_window", lambda work: fake_run(work)):
             return self.cli.main(self.window_args())
 
+    def test_verify_records_pass_only_when_both_pdfs_are_the_same_company(self) -> None:
+        """別の会社の PDF で PASS を記録しない（全体レビュー 2026-12-08）。"""
+        import contextlib
+        import io
+        from unittest import mock
+
+        from accounting_converter.application.jdl_autoinput_guard import CompanyHistory, default_history_path
+
+        after = self.dir / "after.pdf"
+        after.write_bytes(b"pdf2")
+        passed = mock.Mock(passed=True, problems=(), summary=lambda: "照合 PASS")
+        names = {}
+        args = ["verify", str(self.plan), "--before", str(self.pdf), "--after", str(after), "--company", "0002"]
+        history = CompanyHistory(default_history_path())
+        with mock.patch.object(self.cli.reg, "verify_registration", lambda *a: passed), \
+                mock.patch.object(self.cli, "_pdf_company_name", lambda path: names.get(path.name)):
+            for before_name, after_name in (("エビデンス用テスト01", "別の会社"), ("エビデンス用テスト01", None)):
+                names.update({"before.pdf": before_name, "after.pdf": after_name})
+                with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(1, self.cli.main(args))
+                self.assertFalse(history.has_passed("0002"))
+            names.update({"before.pdf": "エビ デンス用テスト01", "after.pdf": "エビデンス用テスト０１"})
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(0, self.cli.main(args))
+        self.assertTrue(history.has_passed("0002"))
+
     def test_g5_preflight_stops_before_jdl(self) -> None:
         """G5: 会社コードの打ち間違い・退避の申告なし・初回の件数超えは、JDL に触る前に止まる。"""
         import contextlib
