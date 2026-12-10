@@ -6,7 +6,8 @@
 全体レビューの条件（2026-12-10）:
 - 名前が同じ科目を1枚にまとめるのは、名前が1つの JDL 科目に完全に一致する行だけ（前回の対応先・JDLに同名が
   複数ある科目・補助は入れない）。各行にコードと名前、ボタンには件数。
-- 税区分は1種類ずつ。先頭に大きく出す「はい」は、JDL で往復して確かめた対応（evidence あり）だけ。
+- 税区分: JDL で往復して確かめた対応（evidence あり）だけは1枚にまとめてよい（各行に MF → JDL と件数、
+  ボタンに件数。全体レビュー 2026-12-10 夜）。確かめていないもの・判断が要るものは1種類ずつ。
 - 補助科目・摘要など、カードにまだしていない確認は、今の確認画面を開く1問にする（黙って飛ばさない）。
 """
 
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 NEW_ACCOUNT = "NEW_ACCOUNT"
 SAME_NAME = "SAME_NAME"
 TAX = "TAX"
+TAX_VERIFIED = "TAX_VERIFIED"
 TAX_CONTEXT = "TAX_CONTEXT"
 OTHER_SCREEN = "OTHER_SCREEN"
 
@@ -55,11 +57,13 @@ def _label(target: str, labeler) -> str:
     return labeler(target) if labeler else target
 
 
-def build_questions(review, tax_review=None, *, tax_context_pending: bool = False, labeler=None) -> QuestionPlan:
+def build_questions(review, tax_review=None, *, tax_context_pending: bool = False, labeler=None,
+                    declined: frozenset[str] = frozenset()) -> QuestionPlan:
     """今の review / tax_review から、答える順に問いを並べる（読むだけ）.
 
     並び: JDLの税の設定（初回）→ 新しい科目（1つずつ）→ 名前が同じ科目（まとめて1問）→ 補助・摘要（今の画面）
-    → 税区分（1種類ずつ）。"""
+    → 税区分（確かめたものは一覧1枚、ほかは1種類ずつ）。
+    declined: 一覧でチェックを外した key（科目）や税区分名。一覧には戻さず、1つずつの問いにする。"""
     questions: list[Question] = []
     if tax_context_pending:
         questions.append(Question(
@@ -76,7 +80,8 @@ def build_questions(review, tax_review=None, *, tax_context_pending: bool = Fals
         exact = item.exact_candidate
         if (exact and exact in item.available_targets
                 and getattr(item, "recommendation_kind", "") in NAME_MATCH_KINDS
-                and not getattr(item, "duplicate_name_in_jdl", False)):
+                and not getattr(item, "duplicate_name_in_jdl", False)
+                and item.key not in declined):
             same_rows.append((item.key, item.source_value, _label(exact, labeler), item.affected_journal_count))
             continue
         choices: list[Choice] = []
@@ -108,15 +113,28 @@ def build_questions(review, tax_review=None, *, tax_context_pending: bool = Fals
             "この確認はまだカードにしていません。今の確認画面を開くので、そこで選んで保存してください。",
             initial_tab="subaccounts" if others else "descriptions"))
     blocked: list[str] = []
+    verified_rows: list[tuple[str, str, str, int]] = []
+    single: list[Question] = []
     for item in getattr(tax_review, "items", ()) if tax_review is not None else ():
         if not item.human_confirmable:
             blocked.append(item.source_value)
             continue
-        questions.append(Question(
+        if item.evidence_id and item.source_value not in declined:
+            verified_rows.append((item.source_value, item.source_value, item.target_display, item.affected_row_count))
+            continue
+        single.append(Question(
             TAX, f"MF の「{item.source_value}」は、JDL では「{item.target_display}」として入れます。よいですか？",
-            "税区分は1種類ずつお聞きします。決めるのは税理士です。",
-            source_value=item.source_value, verified=bool(item.evidence_id),
-            journals=item.affected_row_count))
+            ("一覧でチェックを外した税区分です。この入れ方でよいか、税理士が決めてください。" if item.evidence_id else
+             "この入れ方は、まだ JDL で取り込んで確かめていません。税理士が決めてください。"),
+            source_value=item.source_value, verified=bool(item.evidence_id), journals=item.affected_row_count))
+    if verified_rows:
+        questions.append(Question(
+            TAX_VERIFIED, f"この {len(verified_rows)}種類の税区分は、JDL で確かめた入れ方で入れてよいですか？",
+            "どれも、JDL で取り込んで確かめた入れ方です。違うと思うものだけチェックを外してください"
+            "（外したものは、あとで1つずつお聞きします）。決めるのは税理士です。",
+            keys=tuple(row[0] for row in verified_rows), rows=tuple(verified_rows), verified=True,
+            journals=sum(row[3] for row in verified_rows)))
+    questions.extend(single)
     return QuestionPlan(tuple(questions), tuple(blocked))
 
 

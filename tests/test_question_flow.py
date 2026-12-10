@@ -37,7 +37,7 @@ class QuestionFlowTest(unittest.TestCase):
                                   tax_context_pending=True)
         kinds = [q.kind for q in plan.questions]
         self.assertEqual(kinds, [qf.TAX_CONTEXT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.SAME_NAME,
-                                 qf.OTHER_SCREEN, qf.TAX])
+                                 qf.OTHER_SCREEN, qf.TAX_VERIFIED])
         same = next(q for q in plan.questions if q.kind == qf.SAME_NAME)
         self.assertEqual(same.keys, ("A1",))
         self.assertEqual(same.rows, (("A1", "普通預金", "普通預金", 9),))
@@ -48,11 +48,13 @@ class QuestionFlowTest(unittest.TestCase):
         self.assertEqual([c.target for c in near.choices], ["8411 広告宣伝費"])
         self.assertEqual(plan.blocked_tax, ("輸出売上",))
 
-    def test_tax_is_one_question_per_category_and_verified_only_with_evidence(self):
-        plan = qf.build_questions(NS(items=(), descriptions=()),
-                                  NS(items=(tax("課税仕入 10%"), tax("課税売上 10%", evidence=None))))
-        self.assertEqual([q.source_value for q in plan.questions], ["課税仕入 10%", "課税売上 10%"])
-        self.assertEqual([q.verified for q in plan.questions], [True, False])
+    def test_only_tax_verified_on_jdl_is_listed_together_the_rest_one_by_one(self):
+        plan = qf.build_questions(NS(items=(), descriptions=()), NS(items=(
+            tax("課税仕入 10%"), tax("対象外"), tax("課税売上 10%", evidence=None), tax("非課税売上", evidence=None))))
+        self.assertEqual([q.kind for q in plan.questions], [qf.TAX_VERIFIED, qf.TAX, qf.TAX])
+        self.assertEqual(plan.questions[0].keys, ("課税仕入 10%", "対象外"))
+        self.assertEqual([q.source_value for q in plan.questions[1:]], ["課税売上 10%", "非課税売上"])
+        self.assertFalse(any(q.verified for q in plan.questions[1:]))
 
     def test_candidates_outside_the_jdl_list_are_not_offered(self):
         review = NS(items=(account("A", "雑費", candidates=(NS(name="ない科目", label="似ている", warning=""),)),),
@@ -110,8 +112,8 @@ class FakeController:
         self.confirmed.update(selections)
         return len(selections)
 
-    def confirm_company_tax_mapping(self, company_id, source):
-        self.tax_confirmed.append(source)
+    def confirm_company_tax_mappings(self, company_id, sources):
+        self.tax_confirmed.extend(sources)
         return NS(developer_error=None, user_message="")
 
 
@@ -140,7 +142,16 @@ class QuestionDialogTest(unittest.TestCase):
         self.assertEqual(controller.confirmed, {"A": "8411 広告宣伝費"})
         self.assertIn("質問 2 / 2", dialog.progress.text())        # 税区分は別の1問
         self.assertEqual(controller.tax_confirmed, [])
-        dialog._answer_tax(dialog._remaining()[0])
+        self.assertIn("1種類をこの対応で覚えて", dialog.list_button.text())   # 確かめた税区分: 一覧1枚・件数つき
+        dialog.list_button.click()
         self.assertEqual(controller.tax_confirmed, ["課税仕入 10%"])
         self.assertEqual(dialog.progress.text(), "質問は終わりました")
         self.assertFalse(dialog.made)                                # 作るのは「作る」を押したときだけ
+
+
+class DeclinedTest(unittest.TestCase):
+    def test_rows_unticked_in_a_list_come_back_one_by_one(self):
+        review = NS(items=(account("A1", "普通預金", exact="普通預金", kind="NAME"),), descriptions=())
+        plan = qf.build_questions(review, NS(items=(tax("課税仕入 10%"),)), declined=frozenset({"A1", "課税仕入 10%"}))
+        self.assertEqual([q.kind for q in plan.questions], [qf.NEW_ACCOUNT, qf.TAX])
+        self.assertEqual(plan.questions[0].choices[0].target, "普通預金")

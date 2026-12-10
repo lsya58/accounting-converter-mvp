@@ -58,6 +58,7 @@ class QuestionFlowDialog(QDialog):
         self.answered = 0
         self.skipped: set[tuple[str, tuple[str, ...], str]] = set()
         self.stops_seen = False
+        self.declined: set[str] = set()     # 一覧でチェックを外したもの: 1つずつの問いにする
         self.made = False
         self.setWindowTitle(f"{self.client} ・ 今月の取込" if self.client else "今月の取込")
         self.resize(980, 680)
@@ -99,7 +100,7 @@ class QuestionFlowDialog(QDialog):
         self.review = review
         self.plan = qf.build_questions(
             review, tax_review, tax_context_pending=controller.company_tax_context_pending(self.company_id),
-            labeler=self.labeler)
+            labeler=self.labeler, declined=frozenset(self.declined))
 
     def _remaining(self) -> list[qf.Question]:
         return [q for q in self.plan.questions if self._id(q) not in self.skipped]
@@ -192,6 +193,7 @@ class QuestionFlowDialog(QDialog):
             qf.NEW_ACCOUNT: "新しい科目（JDL にまだ対応がありません）",
             qf.SAME_NAME: "名前が同じ科目",
             qf.TAX: "税理士の判断（1種類ずつお聞きします）",
+            qf.TAX_VERIFIED: "税区分（JDL で確かめた入れ方）",
             qf.TAX_CONTEXT: "JDL の税の設定（初回だけ）",
             qf.OTHER_SCREEN: "そのほかの確認",
         }[question.kind]
@@ -199,7 +201,7 @@ class QuestionFlowDialog(QDialog):
         title = _label(question.title, "pageTitle")
         title.setAccessibleName(question.title)
         layout.addWidget(title)
-        if question.journals:
+        if question.journals and question.kind not in (qf.SAME_NAME, qf.TAX_VERIFIED):
             layout.addWidget(_label(f"今月この{'税区分' if question.kind == qf.TAX else '科目'}を使う仕訳: {question.journals:,}件",
                                     "detailText"))
         if question.detail:
@@ -265,12 +267,13 @@ class QuestionFlowDialog(QDialog):
             return
         self._apply({question.keys[0]: target})
 
-    def _card_same_name(self, layout: QVBoxLayout, question: qf.Question) -> None:
+    def _checklist(self, layout: QVBoxLayout, question: qf.Question, headers: list[str], unit: str, save) -> None:
+        """名前が同じ科目・確かめた税区分: 1枚の一覧。各行にチェック（違うものだけ外す）。ボタンに件数."""
         table = QTableWidget(len(question.rows), 4)
-        table.setHorizontalHeaderLabels(["使う", "MF の科目", "JDL の科目", "今月の仕訳"])
+        table.setHorizontalHeaderLabels(headers)
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.same_checks: list[tuple[QTableWidgetItem, str, str]] = []
+        self.list_checks: list[tuple[QTableWidgetItem, str]] = []
         for row, (key, source, target, journals) in enumerate(question.rows):
             tick = QTableWidgetItem()
             tick.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
@@ -279,34 +282,49 @@ class QuestionFlowDialog(QDialog):
             table.setItem(row, 1, QTableWidgetItem(source))
             table.setItem(row, 2, QTableWidgetItem(target))
             table.setItem(row, 3, QTableWidgetItem(f"{journals:,}件"))
-            item = next(i for i in self.review.items if i.key == key)
-            self.same_checks.append((tick, key, item.exact_candidate))
+            self.list_checks.append((tick, key))
         table.resizeColumnsToContents()
-        table.setMinimumHeight(min(60 + 30 * len(question.rows), 380))
-        table.itemChanged.connect(lambda _item: self._update_same_button())
+        table.setMinimumHeight(min(72 + 32 * len(question.rows), 400))
         layout.addWidget(table)
         buttons = QHBoxLayout()
-        self.same_button = self._primary("", lambda: self._answer_same())
-        buttons.addWidget(self.same_button)
+        def chosen() -> None:
+            keys = [k for t, k in self.list_checks if t.checkState() == Qt.CheckState.Checked]
+            self.declined.update(k for t, k in self.list_checks if t.checkState() != Qt.CheckState.Checked)
+            save(keys)
+
+        self.list_button = self._primary("", chosen)
+
+        def update(*_args) -> None:
+            count = sum(t.checkState() == Qt.CheckState.Checked for t, _k in self.list_checks)
+            self.list_button.setText(f"{count}{unit}をこの対応で覚えて次へ →")
+            self.list_button.setEnabled(count > 0)
+
+        table.itemChanged.connect(update)
+        buttons.addWidget(self.list_button)
         later = QPushButton("あとで")
         later.clicked.connect(lambda: self._skip(question))
         buttons.addWidget(later)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        update()
+
+    def _card_same_name(self, layout: QVBoxLayout, question: qf.Question) -> None:
+        targets = {item.key: item.exact_candidate for item in self.review.items}
+        self._checklist(layout, question, ["使う", "MF の科目", "JDL の科目", "今月の仕訳"], "件",
+                        lambda keys: keys and self._apply({key: targets[key] for key in keys}))
         layout.addWidget(_label("入れているのは、名前が JDL の1つの科目と完全に同じものだけです"
                                 "（前回の対応先・JDL に同じ名前が2つある科目は、1つずつお聞きします）。", "detailText"))
-        self._update_same_button()
 
-    def _update_same_button(self) -> None:
-        count = sum(tick.checkState() == Qt.CheckState.Checked for tick, _k, _t in self.same_checks)
-        self.same_button.setText(f"{count}件をこの対応で覚えて次へ →")
-        self.same_button.setEnabled(count > 0)
+    def _card_tax_verified(self, layout: QVBoxLayout, question: qf.Question) -> None:
+        self._checklist(layout, question, ["使う", "MF の税区分", "JDL での入れ方", "今月の行"], "種類",
+                        lambda keys: keys and self._answer_taxes(tuple(keys)))
 
-    def _answer_same(self) -> None:
-        chosen = {key: target for tick, key, target in self.same_checks
-                  if tick.checkState() == Qt.CheckState.Checked}
-        if chosen:
-            self._apply(chosen)
+    def _answer_taxes(self, sources: tuple[str, ...]) -> None:
+        state = self.controller.confirm_company_tax_mappings(self.company_id, sources)
+        if state.developer_error is not None:
+            QMessageBox.warning(self, "覚えられませんでした", state.user_message)
+            return
+        self._answered()
 
     def _apply(self, selections: dict[str, str]) -> None:
         try:
@@ -321,11 +339,8 @@ class QuestionFlowDialog(QDialog):
     def _card_tax(self, layout: QVBoxLayout, question: qf.Question) -> None:
         buttons = QHBoxLayout()
         yes_text = "はい、この入れ方で次へ →"
-        if question.verified:
-            yes = self._primary(yes_text, lambda: self._answer_tax(question))
-        else:   # 確かめた対応でなければ、推奨として大きく出さない（全体レビューの条件4）
-            yes = QPushButton(yes_text)
-            yes.clicked.connect(lambda: self._answer_tax(question))
+        yes = QPushButton(yes_text)    # 確かめていない入れ方: 推奨として大きく出さない（全体レビューの条件4）
+        yes.clicked.connect(lambda: self._answer_tax(question))
         buttons.addWidget(yes)
         again = QPushButton("違う（今の確認画面で選び直す）")
         again.clicked.connect(lambda: self._open_existing(question, "tax"))
@@ -335,8 +350,6 @@ class QuestionFlowDialog(QDialog):
         buttons.addWidget(later)
         buttons.addStretch(1)
         layout.addLayout(buttons)
-        if question.verified:
-            layout.addWidget(_label("この入れ方は、JDL で取り込んで確かめた対応です。", "detailText"))
 
     def _answer_tax(self, question: qf.Question) -> None:
         state = self.controller.confirm_company_tax_mapping(self.company_id, question.source_value)
