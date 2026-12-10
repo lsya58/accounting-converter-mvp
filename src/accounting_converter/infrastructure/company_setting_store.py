@@ -1,4 +1,5 @@
 from __future__ import annotations
+from accounting_converter.application.jdl_master_observation import with_selectable_duplicates
 
 import hashlib
 import json
@@ -207,7 +208,7 @@ class CompanySettingStore:
         setting = self.get(company_setting_id)
         context_path = self.context_path(setting)
         if self.account_pdf_drafts.is_draft(context_path):
-            observation = self.account_pdf_drafts.load(context_path).observation
+            observation = with_selectable_duplicates(self.account_pdf_drafts.load(context_path).observation)
             accounts = tuple(
                 JdlAccountIdentity(
                     item.name, item.code, item.abbreviation, item.name

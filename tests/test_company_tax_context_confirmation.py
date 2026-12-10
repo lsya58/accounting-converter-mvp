@@ -252,7 +252,10 @@ class CompanyTaxContextConfirmationTests(unittest.TestCase):
         self.assertEqual(context.confirmation_state.value, "CONFIRMED")
         codes = {item.target_master_code for item in context.account_master}
         self.assertIn("3001", codes)
-        self.assertFalse({"5001", "5002"} & codes)  # duplicated names stay unselectable
+        # 名前が重なる科目は「コード 名前」のキーで選べる（正式名は元の名前、2026-12-10）
+        keyed = {item.target_master_code: (item.mapping_value, item.target_formal_name) for item in context.account_master}
+        self.assertEqual(("5001 重複名", "重複名"), keyed["5001"])
+        self.assertEqual(("5002 重複名", "重複名"), keyed["5002"])
 
     def test_refresh_failure_preserves_previous_confirmed_setting(self) -> None:
         self.service.confirm_taxable_included("company-1", confirmed=True)

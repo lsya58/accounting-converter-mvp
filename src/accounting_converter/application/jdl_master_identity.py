@@ -5,9 +5,12 @@ import json
 
 
 def observed_master_identity_sha256(observation) -> str:
+    from accounting_converter.application.jdl_master_observation import selectable_duplicate_originals
+
+    # 名前が重なり「コード 名前」で選べる科目も、確認済み設定の科目に入る（名前は元のまま）
     accounts = (
         (item.code, item.name, item.abbreviation)
-        for item in observation.printed_accounts
+        for item in (*observation.printed_accounts, *selectable_duplicate_originals(observation))
         if item.enabled
     )
     subaccounts = (
