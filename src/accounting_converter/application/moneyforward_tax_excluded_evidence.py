@@ -49,6 +49,9 @@ SALES10_9251_EVIDENCE_ID = "EVID-MF-JDL-35-5-SALES10-9251-ROUNDTRIP-001"
 # 0009 往復（2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_0009_payroll_withholding）:
 # 給与 1対3（すべて対象外）・源泉 1対2（借方だけ 課税仕入10%）・9261 支払利息の非課税仕入 1対1
 PAYROLL_WITHHOLDING_EVIDENCE_ID = "EVID-MF-JDL-35-5-PAYROLL-WITHHOLDING-0009-ROUNDTRIP-001"
+# 0009 往復（2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_0009_mixed_sales_export）:
+# 借方 対象外1行 / 貸方 6121 売上10%外税 → 6121 売上軽減8%外税（この順）の 1対2
+MIXED_SALES_EVIDENCE_ID = "EVID-MF-JDL-35-5-MIXED-SALES-EXPORT-0009-ROUNDTRIP-001"
 # 税のある側に補助がある 1対1 の仕訳（0002 往復 2026-12-07、Reo の例外決定で1回だけ）。一致した課区×側だけを許す。
 # どの科目に書けるかは LINE_CAPABILITIES のまま（補助コードは問わない）。軽減8%・非課税・ほかの側は広げない。
 TAX_SIDE_SUBACCOUNT_EVIDENCE_ID = "EVID-MF-JDL-35-5-TAX-SIDE-SUBACCOUNT-0002-ROUNDTRIP-001"
@@ -358,14 +361,25 @@ VERIFIED_COMPOUND_SHAPES: dict[tuple[int, int], str] = {
     (2, 3): "EVID-MF-JDL-35-5-2D3C-PURCHASE10-ROUNDTRIP-001",
     (10, 9): "EVID-MF-JDL-35-5-10D9C-ROUNDTRIP-001",
 }
+MIXED_SALES_TAXED = (
+    ("CREDIT", JdlTaxSemantic.SALES_10_EXTERNAL.value),
+    ("CREDIT", JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value),
+)
 # 形と課税行の組み合わせを絞って開けた複合仕訳（どの行も補助なし・取引先なし）。
 # 1対3 はすべて対象外、1対2 は借方1行だけが課税仕入10%（貸方2行は対象外）。ほかの組み合わせは止める。
 NARROW_COMPOUND_SHAPES: dict[tuple[int, int], tuple[str, frozenset]] = {
     (1, 3): (PAYROLL_WITHHOLDING_EVIDENCE_ID, frozenset({()})),
     (1, 2): (
         PAYROLL_WITHHOLDING_EVIDENCE_ID,
-        frozenset({(("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),)}),
+        frozenset({
+            (("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),),
+            MIXED_SALES_TAXED,
+        }),
     ),
+}
+# 売上の混在は貸方の科目も 6121 だけ（往復した科目）
+NARROW_TAXED_ACCOUNTS: dict[tuple[tuple[str, str], ...], frozenset[str]] = {
+    MIXED_SALES_TAXED: frozenset({"6121"}),
 }
 PENDING_COMPOUND_SHAPE_EVIDENCE: dict[tuple[int, int], str] = {}
 TRADE_PARTNER_DESCRIPTION_EVIDENCE = {
@@ -870,14 +884,15 @@ def compose_capabilities(
     else:
         support.extend(dict.fromkeys(tax_side_subaccount_evidence))
     reduced8_taxed = tuple((line.side.value, tax) for line, tax, _ in taxed)
-    if any(tax in REDUCED8_SEMANTICS for _side, tax in reduced8_taxed) and shape != (1, 1):
+    narrow_ok = shape in NARROW_COMPOUND_SHAPES and narrow_compound_allowed(shape, signature)
+    if any(tax in REDUCED8_SEMANTICS for _side, tax in reduced8_taxed) and shape != (1, 1) and not narrow_ok:
         # 複合は往復した #6 の形・並びだけ（どの行も補助なし）
         if REDUCED8_VERIFIED_COMPOUND.get(shape) != reduced8_taxed or any(
             subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
             for _side, _account, subaccount, _tax in signature
         ):
             gaps.append("REDUCED8_SHAPE_UNVERIFIED")
-    if shape in NARROW_COMPOUND_SHAPES and not narrow_compound_allowed(shape, signature):
+    if shape in NARROW_COMPOUND_SHAPES and not narrow_ok:
         gaps.append("SHAPE_TAX_COMBINATION_UNVERIFIED")
     generic_compound = shape in VERIFIED_COMPOUND_SHAPES or shape in NARROW_COMPOUND_SHAPES
     gaps.extend(
@@ -885,7 +900,10 @@ def compose_capabilities(
             shape, tuple((line.side.value, tax) for line, tax, _ in taxed)
         )
         if gap != "SHAPE_UNVERIFIED_IN_TAX_CONTEXT"  # already checked above
+        and not (narrow_ok and gap == "MULTIPLE_TAXED_LINES_UNVERIFIED")  # 往復した組み合わせ
     )
+    if narrow_ok and len(taxed) > 1:
+        support.append(MIXED_SALES_EVIDENCE_ID)
     profile: JdlEvidenceProfile | None = None
     if shape == (1, 1) and len(taxed) <= 1:
         profile = (
@@ -966,6 +984,13 @@ def narrow_compound_allowed(shape: tuple[int, int], signature) -> bool:
         (side, tax) for side, _account, _subaccount, tax in signature
         if tax != JdlTaxSemantic.NO_TAX.value
     )
+    accounts = NARROW_TAXED_ACCOUNTS.get(taxed)
+    if accounts is not None and any(
+        account not in accounts
+        for _side, account, _subaccount, tax in signature
+        if tax != JdlTaxSemantic.NO_TAX.value
+    ):
+        return False
     return taxed in allowed[1] and all(
         subaccount in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}
         for _side, _account, subaccount, _tax in signature

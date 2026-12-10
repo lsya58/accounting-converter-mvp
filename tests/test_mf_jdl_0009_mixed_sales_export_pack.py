@@ -1,4 +1,4 @@
-"""0009（顧問先 B と同じ設定）で、売上 1対2（10%＋軽減8%）と輸出売上 1対1 を確かめるパック（2026-12-10、PC の前）.
+"""0009（顧問先 B と同じ設定）で、売上 1対2（10%＋軽減8%）と輸出売上 1対1 を確かめるパック（2026-12-10、売上の混在は PASS 後に開けた）.
 
 すべて架空。行の書き方は往復済みのものだけを組み合わせて作る（今の経路はこの形を止めるので、双子は作れない）:
 - 1対2 の並び（1行目 1110 に借方と貸方、2行目 1101 に貸方だけ、借方は空欄・金額0）= 0009 給与・源泉パック（PASS）
@@ -16,6 +16,7 @@ import unittest
 from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 
+from accounting_converter.adapters.output.jdl.models import JdlTaxRounding
 from accounting_converter.tools import jdl_company_route_table as table
 from tests.test_mf_jdl_0009_payroll_pack import B_ROUNDING
 from tests.test_mf_jdl_reduced8_pack import S8, S10, SETTING, _row, mf_csv
@@ -102,12 +103,67 @@ class PackTest(unittest.TestCase):
         expected[2] = "20270327"
         self.assertEqual(expected, JDL_ROWS[1][:13])
 
-    def test_still_stopped_until_pass(self) -> None:
-        for no in ("1", "2", "3"):
-            run = table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=tuple(r for r in MF_ROWS if r[0] == no), rounding=B_ROUNDING)
-            with self.subTest(no):
-                self.assertIsNone(run.output)
+    def test_reexport_matches_sent_pack(self) -> None:
+        sent = _rows(ROOT / "jdl_import_pack_cp932.csv")
+        back = _rows(ROOT / "reexport_cp932.csv")
+        self.assertEqual(len(sent), len(back))
+        for s_row, b_row in zip(sent, back, strict=True):
+            for index, (s_cell, b_cell) in enumerate(zip(s_row, b_row, strict=False)):
+                if s_cell != b_cell:
+                    self.assertEqual(("", "0"), (s_cell, b_cell), (index, s_row))
 
+
+def _rows(path):
+    return [r for r in csv.reader(io.StringIO(path.read_bytes().decode("cp932"), newline="")) if r and not r[0].startswith("//")]
+
+
+def _run(rows, rounding=B_ROUNDING, accounts=ACCOUNTS):
+    return table.run_mf_journals(SETTING, (), accounts=accounts, mf_rows=rows, rounding=rounding)
+
+
+class AfterMixedSalesPassTest(unittest.TestCase):
+    """PASS（2026-12-10）のあと: 売上の混在 1対2 は 6121・この順・補助なしだけ。輸出売上は別の PR まで止めたまま."""
+
+    def test_mixed_sales_write_the_round_tripped_rows(self) -> None:
+        run = _run(MF_ROWS[:4])
+        self.assertEqual((), tuple(run.blocking_reasons))
+        self.assertEqual(_rows(ROOT / "jdl_import_pack_cp932.csv")[:4], _rows_from(run.output))
+
+    def test_floor_company_writes_floor_tax(self) -> None:
+        run = _run(MF_ROWS[2:4], JdlTaxRounding.FLOOR)
+        self.assertEqual((), tuple(run.blocking_reasons))
+        data = _rows_from(run.output)
+        self.assertEqual(("100", "246"), (data[0][22], data[1][22]))
+
+    def test_unverified_sales_rounding_stops_fractional(self) -> None:
+        # 売上 四捨五入 の会社は確かめていない
+        run = _run(MF_ROWS[2:4], (JdlTaxRounding.HALF_UP, JdlTaxRounding.HALF_UP))
+        self.assertIsNone(run.output)
+
+    def test_other_order_account_or_debit_stop(self) -> None:
+        reversed_order = (
+            _row("1", "2027/03/27", "普通預金", N, 2180, "売上高", S8, 1080, "架空"),
+            _row("1", "2027/03/27", "", "", "", "売上高", S10, 1100, "架空"),
+        )
+        other_account = (
+            _row("1", "2027/03/27", "普通預金", N, 2180, "売上高", S10, 1100, "架空"),
+            _row("1", "2027/03/27", "", "", "", "雑収入", S8, 1080, "架空"),
+        )
+        accounts = dict(ACCOUNTS, **{"9251": ("雑収入", "雑収入", "雑収入")})
+        for name, rows in (("order", reversed_order), ("account", other_account)):
+            with self.subTest(name):
+                self.assertIsNone(_run(rows, accounts=accounts).output)
+        partner = list(MF_ROWS[0])
+        partner[5] = "架空商事"
+        with self.subTest("partner"):
+            self.assertIsNone(_run((tuple(partner), MF_ROWS[1])).output)
+
+    def test_export_still_stops(self) -> None:
+        self.assertIsNone(_run(MF_ROWS[4:]).output)
+
+
+def _rows_from(output: bytes):
+    return [r for r in csv.reader(io.StringIO(output.decode("cp932"), newline="")) if r and not r[0].startswith("//")]
 
 if __name__ == "__main__":
     unittest.main()

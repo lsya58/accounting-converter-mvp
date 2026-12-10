@@ -1511,6 +1511,8 @@ class JdlOutputPreflight:
             (Side.DEBIT, TAX_SCOPE_PURCHASE, TAX_CATEGORY_TEN_PERCENT): (TAX_INPUT_METHOD_INTERNAL, True),
             (Side.DEBIT, TAX_SCOPE_PURCHASE, TAX_CATEGORY_REDUCED_EIGHT_PERCENT): (TAX_INPUT_METHOD_INTERNAL, True),
             (Side.CREDIT, TAX_SCOPE_SALES_EXCLUDED, TAX_CATEGORY_TEN_PERCENT): (TAX_INPUT_METHOD_EXTERNAL, True),
+            # 軽減8%の売上: 0009 の売上混在 1対2（EVID-MF-JDL-35-5-MIXED-SALES-EXPORT-0009-ROUNDTRIP-001。形は組み立ての検査が見る）
+            (Side.CREDIT, TAX_SCOPE_SALES_EXCLUDED, TAX_CATEGORY_REDUCED_EIGHT_PERCENT): (TAX_INPUT_METHOD_EXTERNAL, True),
             (Side.DEBIT, TAX_SCOPE_NON_TAXABLE_PURCHASE, ""): ("", False),
             (Side.CREDIT, TAX_SCOPE_NON_TAXABLE_SALES, ""): ("", False),
         }.get((line.side, info.metadata.get("jdl_tax_scope"), info.category or ""))
