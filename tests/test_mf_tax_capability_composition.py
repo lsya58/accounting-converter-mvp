@@ -133,7 +133,7 @@ class CapabilityCompositionTest(unittest.TestCase):
         self.assertTrue(caps[("CREDIT", no_tax)].account_independent)
         self.assertEqual(caps[("CREDIT", sales)].verified_accounts, {"6121", "9251"})
         self.assertFalse(caps[("CREDIT", sales)].account_independent)
-        self.assertEqual(caps[("DEBIT", JdlTaxSemantic.NON_TAXABLE_PURCHASE.value)].verified_accounts, {"8571"})
+        self.assertEqual(caps[("DEBIT", JdlTaxSemantic.NON_TAXABLE_PURCHASE.value)].verified_accounts, {"8571", "9261"})
         self.assertEqual(caps[("CREDIT", JdlTaxSemantic.NON_TAXABLE_SALES.value)].verified_accounts, {"9111"})
         # 対象外仕入 reaches JDL as the same blank literal as 対象外.
         self.assertIn("8311", caps[("DEBIT", no_tax)].verified_accounts)
