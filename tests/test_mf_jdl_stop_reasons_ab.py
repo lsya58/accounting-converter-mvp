@@ -65,8 +65,10 @@ class StopReasonsTest(unittest.TestCase):
         self.assertIn("まだ JDL への書き方を確かめていない税区分", text)
 
     def test_unknown_tax_category_is_named(self) -> None:
-        text = self._reasons(_one("普通預金", N, 1000, "売上高", "輸出売上"))
-        self.assertIn("税区分の確認が必要です（輸出売上）", text)
+        # 輸出売上は 0009 の往復で書けるようになった（6121 の 1対1）。まだ確かめていない税区分の例
+        text = self._reasons(_one("仕入高", "輸入仕入 10%", 1000, "普通預金", N))
+        self.assertIn("税区分の確認が必要です（輸入仕入 10%）", text)
+        self.assertIn("まだ JDL への書き方を確かめていない税区分", text)
 
     def test_account_not_verified_for_the_tax_is_named(self) -> None:
         text = self._reasons(_one("支払利息", "非課税仕入", 5000, "普通預金", N))

@@ -29,7 +29,8 @@ def _ok(no, day="2027/02/10"):
     return _row(no, day, "事務用品費", P10, 1100, "現金", N, 1100, f"架空 文具{no}")
 
 
-EXPORT = _row("13", "2027/02/24", "普通預金", N, 80000, "売上高", "輸出売上", 80000, "架空 輸出")
+# まだ JDL への書き方を確かめていない税区分の例（輸出売上は 0009 の往復で書けるようになった）
+EXPORT = _row("13", "2027/02/24", "売上高", "課税売上-返還等 10%", 80000, "普通預金", N, 80000, "架空 返還")
 RETURN = _row("14", "2027/02/26", "買掛金", N, 2200, "主要材料費", P10, 2200, "架空 返品")
 BASE = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 13)) + (EXPORT, RETURN)
 
@@ -86,7 +87,7 @@ class ReadyOnlyTest(unittest.TestCase):
         self.assertEqual([("13", ro.UNVERIFIED_TAX), ("14", ro.UNVERIFIED_SHAPE)],
                          [(item.transaction_number, item.kind) for item in plan.stopped])
         self.assertTrue(plan.allowed)
-        self.assertIn("輸出売上", plan.stopped[0].reason)
+        self.assertIn("課税売上-返還等 10%", plan.stopped[0].reason)
         self.assertIn("返品", plan.stopped[1].reason)
         self.assertEqual((), plan.refusals)
 
@@ -97,9 +98,9 @@ class ReadyOnlyTest(unittest.TestCase):
         data = [r for r in csv.reader(io.StringIO(result.output_path.read_bytes().decode("cp932"), newline=""))
                 if r and not r[0].startswith("//")]
         self.assertEqual(12, len(data))
-        self.assertFalse(any("輸出" in r[23] or "返品" in r[23] for r in data))
+        self.assertFalse(any("返還" in r[23] or "返品" in r[23] for r in data))
         manual = list(csv.reader(io.StringIO(result.manual_csv_path.read_text(encoding="utf-8-sig"), newline="")))
-        self.assertEqual(["14", "13", "2027/02/24", "普通預金", "売上高", "80,000", "輸出売上", "架空 輸出"], manual[1][:8])
+        self.assertEqual(["14", "13", "2027/02/24", "売上高", "普通預金", "80,000", "課税売上-返還等 10%", "架空 返還"], manual[1][:8])
         self.assertEqual("15", manual[2][0])
         note = result.note_path.read_text(encoding="utf-8-sig")
         self.assertIn("元の仕訳 14 件 ＝ JDL の取込用CSV 12 件 ＋ 外した 2 件", note)
@@ -171,7 +172,7 @@ class RefusalTest(unittest.TestCase):
 
     def test_answerable_wins_over_unverified_tax_in_the_same_journal(self):
         # 科目・税区分の確認待ち（②で答えられる）と、確かめていない税区分が同じ仕訳にある → 外せない
-        both = _row("15", "2027/02/27", "事務用品費", P10, 1100, "売上高", "輸出売上", 1100, "架空 両方")
+        both = _row("15", "2027/02/27", "事務用品費", P10, 1100, "売上高", "課税売上-返還等 10%", 1100, "架空 両方")
         rows = tuple(_ok(str(n), f"2027/02/{n + 1:02d}") for n in range(1, 12)) + (both,)
         _fx, plan = self._plan(rows, unconfirmed_tax={P10})
         item = next(item for item in plan.stopped if item.transaction_number == "15")
