@@ -415,7 +415,7 @@ class ResolutionPanel(QWidget):
         self.comparison = None
         self.state = "idle"                  # idle (未診断) / loading (診断中) / error (失敗) / report
         self._last_key = None
-        self.setAccessibleName("変換診断（理由別）")
+        self.setAccessibleName("詳しい点検（理由別）")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.summary = QLabel()
@@ -719,7 +719,7 @@ class ResolutionCenterDialog(QDialog):
         self.callbacks = callbacks or {}
         self.unsaved_changes = unsaved_changes
         self.goto: str | None = None  # a tab key the opener should show after this dialog closes
-        self.setWindowTitle("変換診断（理由別）")
+        self.setWindowTitle("詳しい点検（理由別）")
         self.resize(1040, 700)
         if self.screen():
             size = self.screen().availableGeometry().size()

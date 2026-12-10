@@ -61,7 +61,7 @@ class SettingsPage(QWidget):
         self.saved_label = ui.WrappingLabel(sv.SAVED_CHANGE_NOTICE)
         saved_row.addWidget(self.saved_label, 1)
         self.to_diagnosis = ui.make_button(
-            "変換診断で確認する", "primary", description="変換診断ページを表示します（ページの切り替えのみ。保存しません）")
+            "詳しい点検で確認する", "primary", description="詳しい点検のページを表示します（ページの切り替えのみ。保存しません）")
         self.to_diagnosis.clicked.connect(lambda _checked=False: self.diagnosis_requested.emit())
         saved_row.addWidget(self.to_diagnosis)
         self.saved_bar.hide()

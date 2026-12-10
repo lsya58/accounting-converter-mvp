@@ -349,7 +349,7 @@ def build_mapping_review(snapshot: MappingSnapshot) -> MappingReviewView:
         notes.append("JDL税設定が未確認のため、税区分は確認できません。先に「設定」でJDL税設定を確認してください。")
     if shape:
         notes.append(f"仕訳の構造に実機の確認がない仕訳が{shape:,}仕訳あります（人が確認しても変換できません。"
-                     "変換診断の「JDLでの確認待ち」に表示されます）。")
+                     "「詳しい点検」の「JDLでの確認待ち」に表示されます）。")
     steps = tuple(
         (f"{g.title}: 未確認 {len(g.pending):,}件", g.key) for g in groups
         if any(r.state in (UNCONFIRMED, WAITING_PARENT) for r in g.rows))

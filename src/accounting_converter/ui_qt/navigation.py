@@ -40,7 +40,7 @@ class NavigationRail(QFrame):
         self.toggle.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.clicked.connect(lambda _checked=False: self.set_compact(not self.compact, user=True))
-        layout.addWidget(self.toggle)
+        # 名前を上に、縮小ボタンは下に（起動直後に縮小ボタンへフォーカスの枠が出て目立っていた）
         self.brand = QLabel("仕訳コンバーター")
         self.brand.setObjectName("navBrand")
         layout.addWidget(self.brand)
@@ -71,6 +71,7 @@ class NavigationRail(QFrame):
             if number <= 9 and parent is not None:
                 QShortcut(QKeySequence(f"Ctrl+{number}"), parent, activated=lambda k=key: self.set_current(k))
         layout.addStretch(1)
+        layout.addWidget(self.toggle)
         self.current = ""
         self.compact = False
         self.user_choice: bool | None = None     # None: follows the window width
