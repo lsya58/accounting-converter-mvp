@@ -256,5 +256,39 @@ class StopCodeKindTest(unittest.TestCase):
                          ro._kind(self._summary(wf.STOP_SHAPE_UNVERIFIED, wf.STOP_TAX_FOLLOWS_CATEGORY)))
 
 
+class StopCountsTest(unittest.TestCase):
+    """記録シート用: 止まりの種類ごとの件数を1行で（仕訳の中身は出さない）."""
+
+    def test_counts_line_in_month_stops_manual_list_and_note(self):
+        fx = _Fixture(BASE)
+        self.addCleanup(fx.close)
+        plan = fx.plan()
+        stops = ro.month_stops(plan)
+        self.assertEqual((("RETURN_UNVERIFIED", 1), ("TAX_CATEGORY_UNVERIFIED", 1)), stops.counts)
+        line = "止まりの種類ごとの件数: 返品・値引き 1件／確かめていない税区分 1件"     # 画面・印刷物は日本語だけ
+        coded = "止まりの種類ごとの件数: 返品・値引き 1件（RETURN_UNVERIFIED）／確かめていない税区分 1件（TAX_CATEGORY_UNVERIFIED）"
+        self.assertEqual(line, stops.counts_line)
+        self.assertEqual({"RETURN_UNVERIFIED", "TAX_CATEGORY_UNVERIFIED"}, {row.stop_code for row in stops.rows})
+        self.assertNotIn("架空", stops.counts_line)
+        result = fx.execute(plan)
+        html = result.manual_html_path.read_text(encoding="utf-8")
+        self.assertIn(line, html)
+        self.assertNotIn("UNVERIFIED", html)
+        self.assertIn(coded, result.note_path.read_text(encoding="utf-8-sig"))     # 控え（記録用）にはコードを残す
+
+    def test_every_code_has_a_label(self):
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        codes = {getattr(wf, name) for name in dir(wf) if name.startswith("STOP_")}
+        self.assertEqual(codes | {ro.OPENING_BALANCE_CODE}, set(ro.STOP_LABELS))
+
+    def test_following_code_counts_under_the_main_code(self):
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        item = ro.StoppedJournal("j", "1", "2027/02/01", (2,), "", "", 0, "", "", (), ro.UNVERIFIED_TAX,
+                                 stop_codes=(wf.STOP_TAX_FOLLOWS_CATEGORY, wf.STOP_TAX_CATEGORY_UNVERIFIED))
+        self.assertEqual(wf.STOP_TAX_CATEGORY_UNVERIFIED, item.stop_code)
+
+
 if __name__ == "__main__":
     unittest.main()
