@@ -1010,6 +1010,45 @@ class AccountingConverterController:
         return ro.plan_ready_only(source, resolved.profile, resolved.context, company_id,
                                   self.yayoi_conversion_workflow)
 
+    def _resolved_for_mf_source(self, company_id, source_path):
+        from accounting_converter.profiles.known_formats import moneyforward_cloud_journal_export_observed_schema
+
+        source = Path(source_path)
+        resolved = self.company_setting_service.resolve_for_source(
+            company_id, moneyforward_cloud_journal_export_observed_schema().identity.stable_key)
+        if not resolved.available or resolved.profile is None or resolved.context is None:
+            raise ValueError(resolved.user_message or "入力形式と会社設定の整合を確認してください。")
+        return source, resolved
+
+    def plan_mf_ready_only(self, company_id, source_path):
+        """読むだけ: MF→JDL で、止まった仕訳を外して残りだけ出すときの計画（判定はふだんの変換と同じ）."""
+        from accounting_converter.application import mf_jdl_ready_only as mro
+
+        source, resolved = self._resolved_for_mf_source(company_id, source_path)
+        return mro.plan_ready_only(
+            source, resolved.profile, resolved.context,
+            opening_balance_acknowledged=self.state.opening_balance_acknowledged,
+            workflow=self.moneyforward_conversion_workflow,
+        )
+
+    def month_stops(self, company_id, source_path):
+        """読むだけ: この月の止まりを仕訳1件ずつ一度に（画面の一覧用。判定は plan_mf_ready_only と同じ）."""
+        from accounting_converter.application import mf_jdl_ready_only as mro
+
+        return mro.month_stops(self.plan_mf_ready_only(company_id, source_path))
+
+    def execute_mf_ready_only(self, company_id, source_path, plan, confirmation, output_path, company_name=""):
+        """本人が確かめた plan のとおりに書く（書く前に判定し直す）."""
+        from accounting_converter.application import mf_jdl_ready_only as mro
+
+        source, resolved = self._resolved_for_mf_source(company_id, source_path)
+        return mro.execute_ready_only(
+            source, resolved.profile, resolved.context, plan, confirmation, Path(output_path),
+            company_name=company_name,
+            opening_balance_acknowledged=self.state.opening_balance_acknowledged,
+            workflow=self.moneyforward_conversion_workflow,
+        )
+
     def _approval_inputs(self, company_id, source_path, trailing_space_record=None, catalog_path=None):
         """Read-only: (source, resolved, entries, pending items). The two optional private inputs are the 摘要末尾空白
         record and the operating-policy catalog; without them those two items are not listed (the screen says so)."""

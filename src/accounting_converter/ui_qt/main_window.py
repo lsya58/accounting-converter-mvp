@@ -617,7 +617,14 @@ class AccountingConverterMainWindow(QMainWindow):
         convert_row.addWidget(self.stops_button)
         convert_row.addWidget(self.convert_button)
         convert_layout.addLayout(convert_row)
-        self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生のデータでだけ使えます。")
+        self.mf_ready_only_button = ui.make_button(
+            "止まった仕訳を外して、残りだけで作る…",
+            description="作れない仕訳を1件ずつ確かめて外し、残りだけで JDL に取り込むファイルを作ります。"
+                        "外した仕訳は、JDL に手で入力する一覧（印刷用）にします")
+        self.mf_ready_only_button.clicked.connect(self._open_mf_ready_only)
+        self.mf_ready_only_button.setVisible(False)
+        convert_row.insertWidget(1, self.mf_ready_only_button)
+        self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生と Money Forward のデータで使えます。")
         self.ready_only_scope_label.setObjectName("muted")
         self.ready_only_scope_label.setWordWrap(True)
         convert_layout.addWidget(self.ready_only_scope_label)
@@ -1127,6 +1134,16 @@ class AccountingConverterMainWindow(QMainWindow):
         if not self._yayoi_selected():
             return
         ReadyOnlyConversionDialog(self.controller, state.selected_company_setting_id, state.selected_file, self).exec()
+        self._after_dialog()
+
+    def _open_mf_ready_only(self) -> None:
+        """MF→JDL: 止まった仕訳を外して残りだけで作る（1件ずつの確認つき）."""
+        from .mf_ready_only_dialog import MfReadyOnlyDialog
+
+        state = self.controller.state
+        if not hv.is_moneyforward(state):
+            return
+        MfReadyOnlyDialog(self.controller, state.selected_company_setting_id, state.selected_file, self).exec()
         self._after_dialog()
 
     def _after_dialog(self) -> None:
@@ -1806,7 +1823,11 @@ class AccountingConverterMainWindow(QMainWindow):
             "承認待ちの項目の試算と未移行の仕訳の一覧を表示します（閲覧・試算のみ。承認の記録は画面ではできず、開発側で記録します）。"
             if yayoi else "弥生のデータでだけ使えます（Money Forward・JDL移行には税理士の判断・未移行の管理はありません）。")
         self.ready_only_button.setVisible(yayoi)
-        self.ready_only_scope_label.setVisible(not yayoi and state.selected_file is not None)
+        mf = hv.is_moneyforward(state)
+        # 全件で作れないときだけ出す（作れるなら全件で作る）
+        self.mf_ready_only_button.setVisible(mf and not presentation.conversion_enabled
+                                             and presentation.status is not UserFacingStatus.SUCCESS)
+        self.ready_only_scope_label.setVisible(not yayoi and not mf and state.selected_file is not None)
         self.output_status_label.setText(
             f"{presentation.status_text}。" + (
                 "保存したファイルをJDLで読み込んでください。"

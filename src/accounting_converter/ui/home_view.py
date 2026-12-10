@@ -112,6 +112,11 @@ def is_yayoi(state: AppState) -> bool:
             and state.selected_company_setting_id is not None)
 
 
+def is_moneyforward(state: AppState) -> bool:
+    return (source_format(state) is RecognizedFormat.MONEYFORWARD and state.selected_file is not None
+            and state.selected_company_setting_id is not None)
+
+
 def company_lines(state: AppState, tax_context_text: str) -> tuple[str, ...]:
     company = selected_company(state)
     recognition = state.file_recognition
