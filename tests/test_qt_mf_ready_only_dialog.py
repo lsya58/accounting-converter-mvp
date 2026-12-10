@@ -76,6 +76,15 @@ class MfReadyOnlyDialogTest(unittest.TestCase):
         self.assertIn("2 件分足りません", dialog.status.text())
         self.assertFalse(dialog.write_button.isEnabled())
         self.assertTrue(dialog.result.output_path.exists())
+        # 確認表: 外した件数と「全件の取込ではない」が表に出る
+        self.assertTrue(dialog.sheet_button.isVisibleTo(dialog))
+        dialog.open_files = False
+        sheet = dialog.make_check_sheet()
+        text = sheet.read_text(encoding="utf-8")
+        self.assertIn("全件の取込ではありません。この月 14件のうち 2件を外しています", text)
+        self.assertIn("2 件分足りません", text)
+        self.assertIn("外して手で入力する仕訳", text)
+        self.assertIn("一部を外して作成", text)
 
     def test_refused_month_has_no_checkboxes_and_no_write(self):
         many = tuple(_ok(str(n)) for n in range(1, 4)) + (EXPORT, RETURN)   # 5件 → 上限1件、止まり2件
