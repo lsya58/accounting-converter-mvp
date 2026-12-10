@@ -440,8 +440,8 @@ class QtGuiContractTests(unittest.TestCase):
         )[0]
         self.assertIn('self._review_state() != self._initial_review_state', dialog)
         self.assertIn('QMessageBox.StandardButton.Discard', dialog)
-        self.assertIn('実機待ち{tax_system_pending}', dialog)
-        self.assertIn('JDL実機での確認待ち {tax_system_pending}種類', dialog)
+        self.assertIn('作れない{tax_system_pending}', dialog)
+        self.assertIn('まだ確かめていない {tax_system_pending}種類', dialog)
         self.assertIn('self.save_button.setEnabled(confirmed > 0)', dialog)
 
     def test_mapping_dialog_initializes_actions_before_subaccount_refresh(self) -> None:

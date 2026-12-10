@@ -514,3 +514,40 @@ class ConvertButtonReasonTest(unittest.TestCase):
         self.assertIn("② 科目を合わせる", hv.convert_button_reason(pending, False))
         self.assertIn("3件", hv.convert_button_reason(pending, False))
         self.assertIn("詳しい点検", hv.convert_button_reason(state(selected_output_file=out), False))
+
+
+class MonthStopsTest(unittest.TestCase):
+    """P1: だれにも答えられない止まりは「あと N 件」に入れず、別の札（作れない仕訳の一覧）に出す."""
+
+    def _stops(self, source):
+        from accounting_converter.ui import month_stops_view as msv
+        row = msv.StopRow("13", "2027/02/20", "売掛金", "売上高", "300,000", "輸出売上", "架空", "輸出売上は…", msv.KIND_TAX)
+        return msv.MonthStops((row,), 0, source=source)
+
+    def test_unanswerable_stops_are_not_pending_and_get_their_own_action(self) -> None:
+        source = Path("/data/source.txt")
+        st = state(RecognizedFormat.MONEYFORWARD, month_stops=self._stops(source))
+        self.assertEqual(hv.pending_breakdown(st), ())
+        self.assertEqual(hv.blocked_journals(st), (1, "仕訳"))
+        presentation = hv.build_home(st)
+        self.assertTrue(any(a.target == "stops" for a in presentation.next_actions))
+        self.assertNotIn("あと", presentation.steps[1].hint)
+
+    def test_a_list_for_another_file_is_not_used(self) -> None:
+        st = state(RecognizedFormat.MONEYFORWARD, month_stops=self._stops(Path("/data/other.csv")))
+        self.assertEqual(hv.blocked_journals(st), (0, ""))
+
+    def test_product_rows_are_read_without_judging(self) -> None:
+        from types import SimpleNamespace as NS
+        from decimal import Decimal
+        from accounting_converter.ui import month_stops_view as msv
+        product = NS(unmakeable=(NS(number=14, date="2027-02-25", debit_accounts=("買掛金",), credit_accounts=("主要材料費",),
+                                    amount=Decimal("11000"), tax="課税仕入 10%", description="架空 返品",
+                                    reason="仕入の返品は、まだ確かめていない形です", kind="UNVERIFIED_SHAPE"),),
+                     answerable=2, refusals=())
+        view = msv.from_product(product)
+        self.assertEqual(view.answerable, 2)
+        self.assertEqual((view.rows[0].journal_no, view.rows[0].date, view.rows[0].amount), ("14", "2027/02/25", "11,000"))
+        html = msv.render_print_html(view, company="顧問先B（架空）", source_name="b.csv")
+        self.assertIn("仕入の返品は", html)
+        self.assertIn("□", html)

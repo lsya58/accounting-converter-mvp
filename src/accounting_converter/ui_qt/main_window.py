@@ -607,8 +607,14 @@ class AccountingConverterMainWindow(QMainWindow):
         self.convert_reason_label.setObjectName("muted")
         self.convert_reason_label.setWordWrap(True)
         self.convert_reason_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.stops_button = ui.make_button(
+            "作れない仕訳の一覧を見る", "secondary",
+            description="このアプリでは作れない仕訳を、日付・金額・理由つきで並べます（印刷できます。何も保存しません）")
+        self.stops_button.clicked.connect(lambda _checked=False: self.open_month_stops())
+        self.stops_button.hide()
         convert_row.addWidget(self.ready_only_button)
         convert_row.addWidget(self.convert_reason_label, 1)
+        convert_row.addWidget(self.stops_button)
         convert_row.addWidget(self.convert_button)
         convert_layout.addLayout(convert_row)
         self.ready_only_scope_label = QLabel("変換できる仕訳だけの出力は弥生のデータでだけ使えます。")
@@ -693,7 +699,25 @@ class AccountingConverterMainWindow(QMainWindow):
 
     def show_page(self, key: str) -> None:
         """Switch the visible page (view only: nothing is read, diagnosed or saved by switching)."""
+        if key == "stops":                  # 「作れない仕訳の一覧を見る」: ページではなく一覧の窓を開く
+            self.open_month_stops()
+            return
         self.nav.set_current(key)
+
+    def open_month_stops(self) -> None:
+        """この月の止まり一覧（表示と印刷だけ。判定・保存・出力には触れない）."""
+        from accounting_converter.ui import month_stops_view as msv
+        from .month_stops_dialog import MonthStopsDialog
+
+        state = self.controller.state
+        stops = state.month_stops
+        if stops is None or getattr(stops, "source", None) != state.selected_file:
+            stops = msv.MonthStops(source=state.selected_file, notes=(
+                "仕訳ごとの一覧はまだ出せません。「② 科目を合わせる」の税区分タブで、作れない税区分を確かめてください。",))
+        company = self.company_combo.currentText().split("  /  ", 1)[0]
+        recognition = state.file_recognition
+        total = recognition.journal_count if recognition is not None else None
+        MonthStopsDialog(stops, company=company, source=state.selected_file, total_journals=total, parent=self).exec()
 
     def current_page(self) -> str:
         return self.nav.current
@@ -1708,6 +1732,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self._render_overview(state, selected_company, badge)
         self.convert_button.setEnabled(presentation.conversion_enabled)
         self.convert_reason_label.setText(hv.convert_button_reason(state, presentation.conversion_enabled))
+        self.stops_button.setVisible(bool(hv.blocked_journals(state)[0]))
         summary = state.conversion_summary
         show_opening = bool(summary is not None and getattr(summary, "opening_balance_candidates", ()))
         self.opening_balance_check.setVisible(show_opening)
@@ -3770,7 +3795,8 @@ class CompanyMappingUpdateDialog(QDialog):
                 target_display = (
                     "次の画面で表示します"
                     if isinstance(review_item, str)
-                    else review_item.target_display
+                    else ("まだ対応していません" if review_item.target_display == "未確定"
+                          else review_item.target_display)
                 )
                 reason = (
                     "この会社では初回確認または再確認が必要です"
@@ -4304,14 +4330,14 @@ class CompanyMappingUpdateDialog(QDialog):
         if tax_human_pending:
             tax_parts.append(f"残り{tax_human_pending}")
         if tax_system_pending:
-            tax_parts.append(f"実機待ち{tax_system_pending}")
+            tax_parts.append(f"作れない{tax_system_pending}")
         self.tabs.setTabText(
             self.category_tabs["tax"],
             "税区分 " + ("・".join(tax_parts) if tax_parts else "✓完了" if tax_count else "なし"),
         )
         self.tabs.setTabToolTip(
             self.category_tabs["tax"],
-            f"人が確認できる残り {tax_human_pending}種類 ／ JDL実機での確認待ち {tax_system_pending}種類"
+            f"人が確認できる残り {tax_human_pending}種類 ／ JDLへの書き方をまだ確かめていない {tax_system_pending}種類（このアプリでは作れません）"
             f"（確認済み{tax_done} / 全{tax_count}種類）",
         )
         self.tabs.setTabEnabled(self.category_tabs["tax"], tax_count > 0)
@@ -4319,8 +4345,12 @@ class CompanyMappingUpdateDialog(QDialog):
             self.tax_review_button.setEnabled(
                 bool(self.tax_review and self.tax_review.confirmable_items)
             )
-            if tax_system_pending:
-                self.tax_review_button.setText("実機確認待ちのため確認できません")
+            if self.tax_review and self.tax_review.confirmable_items:
+                self.tax_review_button.setText(
+                    f"税区分を確認する（{len(self.tax_review.confirmable_items)}種類）")
+            elif tax_system_pending:
+                # P3: 押せないのに押せそうな文にしない。残っているのは「このアプリでは作れない」税区分だけ
+                self.tax_review_button.setText("残りはこのアプリでは作れない税区分です（JDLに手で入力）")
             elif self.tax_completed:
                 self.tax_review_button.setText("税区分の確認は完了しました")
         voucher_limit_pending = int(
@@ -4439,14 +4469,14 @@ class CompanyMappingUpdateDialog(QDialog):
         if tax_evidence:
             not_by_people.append(f"税区分 {tax_evidence}種類")
         if self.review.unsupported_shape_count:
-            not_by_people.append(f"形が未検証 {self.review.unsupported_shape_count:,}仕訳")
+            not_by_people.append(f"まだ確かめていない形 {self.review.unsupported_shape_count:,}仕訳")
         if information:
             not_by_people.append(f"JDLに入らない情報 {information:,}仕訳")
         later = f"＋親科目確定後に再計算（補助{waiting_parent}件）" if waiting_parent else ""
         self.status_strip.setText(
             f"<b>人が判断する回数（目安） {units}回</b>{later}"
             f"　｜　未確認の行 {rows_open:,} / {rows_total:,}"
-            + (f"　｜　税区分 人が確認{tax_human}" + (f"・実機待ち{tax_evidence}" if tax_evidence else "")
+            + (f"　｜　税区分 人が確認{tax_human}" + (f"・作れない{tax_evidence}" if tax_evidence else "")
                if tax_total else "")
             + (f"　｜　人の確認では解消しない: {'、'.join(not_by_people)}" if not_by_people else "")
         )

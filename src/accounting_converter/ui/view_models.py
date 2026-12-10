@@ -128,6 +128,8 @@ class AppState:
     review_work_queue: CompanyReviewWorkQueue | None = None
     # MF→JDL: 開始残高の仕訳かもしれない仕訳を「そのまま取り込む」と、この回だけ選んだか（入力・出力を変えると戻る）
     opening_balance_acknowledged: bool = False
+    # この月の止まり一覧（ui/month_stops_view.MonthStops）。このアプリでは作れない仕訳。表示だけに使う（判定はしない）
+    month_stops: object | None = None
 
 
 @dataclass(frozen=True)

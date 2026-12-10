@@ -138,8 +138,23 @@ def pending_breakdown(state: AppState) -> tuple[tuple[str, int], ...]:
         ("科目", state.pending_account_confirmations),
         ("補助科目", state.pending_subaccount_confirmations),
         ("税区分", state.pending_tax_confirmations),
-        ("税区分（JDLでの確認待ち）", queue.tax_evidence_settings if queue else 0),
     ) if count)
+
+
+def blocked_journals(state: AppState) -> tuple[int, str]:
+    """このアプリでは作れないもの（だれにも答えられない止まり）の (数, 単位).
+
+    「あと N 件決めてください」には入れない（疑似体験 2026-12-10: 入れると ② で決められず、ぐるぐる回る）。
+    一覧があれば仕訳の数。一覧がまだなく、確かめていない税区分だけ分かっているときは、その種類の数."""
+    stops = state.month_stops
+    if stops is not None and getattr(stops, "source", None) != state.selected_file:
+        stops = None                 # 別のファイルの一覧は使わない
+    if stops is not None and getattr(stops, "rows", ()):
+        return stops.journal_count, "仕訳"
+    queue = state.review_work_queue
+    if queue is not None and queue.tax_evidence_settings and stops is None:
+        return queue.tax_evidence_settings, "種類（税区分）"
+    return 0, ""
 
 
 def pending_text(breakdown) -> str:
@@ -273,6 +288,8 @@ def work_steps(state: AppState, *, tax_context_text: str | None = None,
         hint2 = "ファイルを入れたあとに数えます"
     elif pending:
         hint2 = f"あと{_n(pending)}件"
+    elif blocked_journals(state)[0] and not tax_open and review_journals == 0:
+        hint2 = "決めることは終わりました"
     elif tax_open:
         hint2 = "JDLの税の設定を確かめてください"
     elif review_journals is None:
@@ -283,7 +300,9 @@ def work_steps(state: AppState, *, tax_context_text: str | None = None,
         hint2 = "確認することはありません"
     result = state.result_presentation
     made = bool(matched and result is not None and result.successful)
-    hint3 = "作りました" if made else "保存先を選んで作ります"
+    blocked, unit = blocked_journals(state)
+    hint3 = ("作りました" if made else
+             f"作れないもの {_n(blocked)}{unit}（一覧を見てください）" if blocked and matched else "保存先を選んで作ります")
     done = (loaded, matched, made)
     now = next((i for i, d in enumerate(done) if not d), None)
     return tuple(
@@ -311,6 +330,8 @@ def headline(steps: tuple[WorkStep, ...], presentation: HomePresentation) -> str
         return (f"顧問先の科目などを、あと{_n(pending)}件決めてください" if pending
                 else "JDLの税の設定を確かめてください")
     # Whether the file can be made is said by the next action (the existing pre-run check), not here.
+    if any(action.target == "stops" for action in presentation.next_actions):
+        return "このアプリでは作れない仕訳があります。一覧を見て、JDLに手で入力してください"
     return "取込ファイルを作る段階です"
 
 
@@ -357,6 +378,12 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
     if pending:
         actions.append(NextAction(f"変換前に確認が必要な設定があります: {pending_text(breakdown)}（設定の数）。",
                                   "review", "② 科目を合わせる", 2))
+    blocked, unit = blocked_journals(state)
+    if blocked and state.selected_file is not None:
+        actions.append(NextAction(
+            f"このアプリでは作れないものが {_n(blocked)}{unit} あります（JDLへの書き方をまだ確かめていない税区分・形）。"
+            "人が答えても消えません。一覧を見て、JDLに手で入力してください。",
+            "stops", "作れない仕訳の一覧を見る", 3))
 
     if fmt is RecognizedFormat.YAYOI and company is not None:
         accountant = approvals = "—"
@@ -483,4 +510,7 @@ def convert_button_reason(state: AppState, conversion_enabled: bool) -> str:
     queue = state.review_work_queue
     if queue is not None and queue.awaiting_tax_context and queue.source_path == state.selected_file:
         return "「顧問先の設定」で JDL の税の設定を選んでください。"
+    blocked, unit = blocked_journals(state)
+    if blocked:
+        return f"このアプリでは作れないものが {blocked:,}{unit} あるため、全件は作れません（右の一覧を見てください）。"
     return "まだ作れません。理由は「詳しい点検」で見られます。"
