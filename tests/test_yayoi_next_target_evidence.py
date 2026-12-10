@@ -12,7 +12,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from accounting_converter.adapters.input.yayoi.import_format_parser import (
+    LINE_COUNTERPARTY_SAME_AS_SUB_KEY,
+    YayoiImportFormatParser,
+)
 from accounting_converter.application.yayoi_target_check import check
+from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY
 from accounting_converter.tools import convert_journals as tool
 
 EVIDENCE = Path(__file__).resolve().parent / "evidence" / "yayoi_next_target_t1"
@@ -55,11 +60,9 @@ class YayoiNextTargetEvidenceTest(unittest.TestCase):
         self.assertEqual(sent.replace(b",0,0,no\r\n", b",,,no\r\n"), (EVIDENCE / "next_reexport_desktop.csv").read_bytes())
         self.assertEqual(sent.replace(b",0,0,no\r\n", b",,,no,,\r\n"), (EVIDENCE / "next_reexport_online27.csv").read_bytes())
 
-    def test_27_column_export_is_not_read_yet(self) -> None:
+    def test_27_column_export_also_matches(self) -> None:
         result = check(EVIDENCE / "yayoi_import.txt", EVIDENCE / "next_reexport_online27.csv")
-        self.assertFalse(result.passed)
-        self.assertIn("デスクトップソフト", result.text())
-
+        self.assertTrue(result.passed, result.text())
 
 if __name__ == "__main__":
     unittest.main()
@@ -92,3 +95,59 @@ class YayoiNextTargetEvidenceT2Test(unittest.TestCase):
             result = check(sent, EVIDENCE_T2 / "next_reexport_desktop.csv")
         self.assertTrue(result.passed, result.text())
         self.assertEqual((13, 13), (result.sent, result.found))
+
+
+EVIDENCE_T3 = Path(__file__).resolve().parent / "evidence" / "yayoi_next_target_t3"
+
+
+class YayoiNextSourceT3Test(unittest.TestCase):
+    """Next の書き出し（27列）を変換元として読む。取引先名・部門・仕訳メモ・付箋・本決."""
+
+    def test_recorded_hashes(self) -> None:
+        self.assertEqual("230cb70a72db6c77d00fb3f244f68712f3dfe1b2f2b930a5db7701c376c60d84",
+                         sha256(EVIDENCE_T3 / "probe_c.txt"))
+        self.assertEqual("c125d2d48966dc4040cd5fe7b8aee520f1cce1393f936fd9d036e25a807d2c76",
+                         sha256(EVIDENCE_T3 / "next_reexport_desktop.csv"))
+        self.assertEqual("c7684fa80d5ae8d28302b14fdade94c8712344ca9e956d4c88c0fdf15014748a",
+                         sha256(EVIDENCE_T3 / "next_reexport_online27.csv"))
+
+    def test_desktop_export_drops_partner_names_but_keeps_the_rest(self) -> None:
+        rows = (EVIDENCE_T3 / "next_reexport_desktop.csv").read_bytes().decode("cp932").split("\r\n")[:-1]
+        self.assertTrue(all(len(row.split(",")) == 25 for row in rows))
+        self.assertIn(",架空部門X,", rows[19])
+        self.assertIn(",架空メモ,3,,no", rows[20])
+        self.assertTrue(rows[21].startswith("2000,18,本決,2027/03/31,"))
+
+    def test_27_columns_are_read_with_partners(self) -> None:
+        result = YayoiImportFormatParser().diagnose(EVIDENCE_T3 / "next_reexport_online27.csv")
+        self.assertTrue(result.ok, result.issues)
+        self.assertEqual(18, len(result.entries))
+        c1, c2, c3, c4, c5 = result.entries[13:]
+        debit, credit = c1.lines
+        self.assertEqual("架空取引先甲", debit.metadata.get(LINE_COUNTERPARTY_KEY))
+        self.assertNotIn(LINE_COUNTERPARTY_KEY, credit.metadata)  # 補助科目と同じ名前
+        self.assertEqual("架空商店C", credit.metadata.get(LINE_COUNTERPARTY_SAME_AS_SUB_KEY))
+        # Next が売掛金の補助科目から自動で付けた借方の取引先は、補助科目で表せる
+        self.assertEqual("架空商事B", c2.lines[0].metadata.get(LINE_COUNTERPARTY_SAME_AS_SUB_KEY))
+        self.assertEqual("架空商事B", c2.lines[1].metadata.get(LINE_COUNTERPARTY_KEY))
+        self.assertEqual("架空部門X", c3.lines[0].department)
+        self.assertEqual({"仕訳メモ": 1, "付箋1": 1}, c4.metadata["yayoi_optional_fields"])
+        self.assertEqual("本決", c5.metadata["yayoi_closing"])
+
+    def test_25_and_27_column_exports_read_the_same_journals_except_partners(self) -> None:
+        def key(entry):
+            return (entry.date, tuple((l.side, l.account, l.sub_account, l.department, l.amount,
+                                       l.tax_info.category, l.tax_info.tax_amount) for l in entry.lines))
+        parser = YayoiImportFormatParser()
+        desktop = parser.diagnose(EVIDENCE_T3 / "next_reexport_desktop.csv").entries
+        cloud = parser.diagnose(EVIDENCE_T3 / "next_reexport_online27.csv").entries
+        self.assertEqual([key(e) for e in desktop], [key(e) for e in cloud])
+
+    def test_mixed_widths_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mixed = Path(tmp) / "mixed.txt"
+            rows = (EVIDENCE_T3 / "next_reexport_online27.csv").read_bytes().split(b"\r\n")
+            rows[0] = rows[0][: rows[0].rindex(b",no,") + 3]
+            mixed.write_bytes(b"\r\n".join(rows))
+            result = YayoiImportFormatParser().diagnose(mixed)
+        self.assertFalse(result.ok)

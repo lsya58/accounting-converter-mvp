@@ -1,6 +1,7 @@
 """弥生への取込の確認: 送った取込ファイル（弥生インポート形式）と、取込後に弥生から書き出した
 仕訳日記帳（汎用形式）、または弥生会計 Next の「エクスポート → 弥生製品（デスクトップソフト）」の
-仕訳データ（弥生インポート形式・25列。2026-12-10 実機で観測）を突き合わせる.
+仕訳データ（弥生インポート形式・25列、クラウド向けは27列。2026-12-10 実機で観測）を突き合わせる.
+取引先名（27列の後ろ2列）は比べない（Next は補助科目から取引先を自動で付けるため）。
 
 比べるもの（仕訳ごと）: 日付、各行の 貸借・勘定科目・補助科目・金額・税額・税の意味（canonical_tax）、摘要。
 伝票番号は比べない（弥生は付番方法によって振り直す）。順序は問わず、同じ内容の仕訳の数で比べる。
@@ -83,7 +84,7 @@ def check(sent_path: Path, reexport_path: Path) -> YayoiTargetCheck:
         back = YayoiImportFormatParser().diagnose(reexport_path)
         if not back.ok:
             problems.append(
-                "弥生の書き出しを読めません（弥生会計 Next は「弥生製品（デスクトップソフト）」向けで書き出してください）: "
+                "弥生の書き出しを読めません: "
                 + "、".join(back.issues)
             )
         back_keys = Counter(_key(entry, ct.YAYOI_IMPORT) for entry in back.entries)
