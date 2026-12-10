@@ -232,6 +232,10 @@ MIXED_BATCH_PROFILE_SEQUENCE = (
 # 税込経理の会社でも、JDL の CSV 取込は仕訳（group）を1件ずつ独立に受け付ける。税区分と日付を混ぜた
 # 28 仕訳が1ファイルで入り、書き出しで同じ値に戻った（tests/evidence/jdl_taxincl_multigroup、0003、2026-12-06）。
 TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-MULTIGROUP-0003-ROUNDTRIP-001"
+# 税込・原則・個別（0003）の貸方 非課税売上（課区 非売上、税区・方法・税は空欄）。9111・9251 の補助なし 1対1 で一致
+# （2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_batch_20261209/b_0003_nontaxable_sales）。
+# 科目は変換の流れの側で 9111・9251 に絞る
+TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID = "EVID-MF-JDL-35-5-NONSALE-0003-ROUNDTRIP-001"
 # 簡易課税・税込（0008、第一種）で売一種〜売六種・仕入・非課税・対象外の 34 仕訳が入り書き出しで一致
 TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID = "EVID-JDL-TAX-INCLUDED-SIMPLIFIED-0008-ROUNDTRIP-001"
 TAX_INCLUDED_FAMILY = frozenset({
@@ -248,13 +252,15 @@ TAX_INCLUDED_FAMILY = frozenset({
     JdlEvidenceProfile.TAX_INCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111,
 })
 # 税込・補助なしの 1対1 で、実機往復で一致した (税のある側, 課区, 税区)。None は両側とも税の空欄（対象外）。
-# 0003（原則・税込・個別、TIM 28件）と 0008（簡易・税込・第一種、TIS 34件）。科目は 8661・1111・6121、補助なし
+# 0003（原則・税込・個別、TIM 28件）と 0008（簡易・税込・第一種、TIS 34件）。科目は 8661・1111・6121、補助なし。
+# 0003 の 非売上 は 9111・9251（TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID）
 TAX_INCLUDED_STANDARD_INDIVIDUAL_LITERALS = frozenset({
     (Side.DEBIT, "仕　入", "10%"),
     (Side.DEBIT, "仕　入", "軽減8%"),
     (Side.CREDIT, "売　上", "10%"),
     (Side.CREDIT, "売　上", "軽減8%"),
     (Side.DEBIT, "非仕入", ""),
+    (Side.CREDIT, "非売上", ""),
     None,
 })
 TAX_INCLUDED_SIMPLIFIED_LITERALS = frozenset({

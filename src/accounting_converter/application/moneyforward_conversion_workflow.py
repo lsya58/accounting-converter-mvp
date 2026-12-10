@@ -12,6 +12,7 @@ from accounting_converter.adapters.input.moneyforward import (
 )
 from accounting_converter.adapters.output.jdl import (
     simplified_excluded_context,
+    TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
     ExplicitJdlEvidenceRoutePolicy,
     JdlEvidenceProfile,
     JdlInputTaxCreditMethod,
@@ -241,6 +242,7 @@ def _included_company_route(context, side, name: str, has_subaccount: bool):
     if has_subaccount or context.tax_processing_mode is not JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED:
         return None
     from accounting_converter.adapters.output.jdl.preflight import (
+        TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
         TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
         TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
         simplified_included_context,
@@ -254,12 +256,40 @@ def _included_company_route(context, side, name: str, has_subaccount: bool):
         context.standard_taxation_confirmed
         and context.effective_taxation_method is JdlTaxationMethod.STANDARD
         and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.INDIVIDUAL
-        and (side, name) in _INCLUDED_STANDARD_INDIVIDUAL_ROUTES
     ):
-        return (
-            JdlEvidenceProfile.TAX_INCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111,
-            TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
-        )
+        if (side, name) in _INCLUDED_STANDARD_INDIVIDUAL_ROUTES:
+            return (
+                JdlEvidenceProfile.TAX_INCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111,
+                TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+            )
+        if (side, name) == (Side.CREDIT, "非課税売上"):
+            # 科目は _included_nonsale_account_reason が 9111・9251 に絞る
+            return (
+                JdlEvidenceProfile.TAX_INCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111,
+                TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
+            )
+    return None
+
+
+# 0003 の非課税売上の往復で一致した科目（補助なし）。ほかの科目には広げない
+_INCLUDED_INDIVIDUAL_NONSALE_ACCOUNTS = frozenset({"9111", "9251"})
+INCLUDED_NONSALE_ACCOUNT_REASON = (
+    "税込経理・原則課税（個別対応）の JDL の会社で、非課税売上を入れられるのは、"
+    "実機で確かめた受取利息（9111）・雑収入（9251）だけです。ほかの科目は止めています。"
+    "近い科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+
+
+def _included_nonsale_account_reason(source_line, mapped_line, context, profile) -> str | None:
+    from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
+
+    identity = ev.canonical_target_identity(
+        source_account=source_line.account, source_subaccount=source_line.sub_account, side=mapped_line.side.value,
+        mapped_account=mapped_line.account, mapped_subaccount=mapped_line.sub_account,
+        context=context, profile=profile,
+    )
+    if identity.mismatch_fields or identity.account_code not in _INCLUDED_INDIVIDUAL_NONSALE_ACCOUNTS:
+        return INCLUDED_NONSALE_ACCOUNT_REASON
     return None
 
 
@@ -865,6 +895,12 @@ class MoneyForwardConversionWorkflow:
                 unsupported.add(entry.id)
                 continue
             company_route = _included_company_route(context, mapped_line.side, route_name, has_subaccount)
+            if company_route is not None and company_route[1] == TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID:
+                gap = _included_nonsale_account_reason(source_line, mapped_line, context, profile)
+                if gap is not None:
+                    reasons.append(gap)
+                    unsupported.add(entry.id)
+                    continue
             if company_route is not None and simplified_excluded_context(context):
                 gap = _excluded_simplified_reason(
                     source_line, mapped_line, mapped_line.side, route_name, context, profile,

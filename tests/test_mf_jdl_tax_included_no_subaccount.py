@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from accounting_converter.adapters.output.jdl.preflight import (
     TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
+    TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
     TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
 )
 from accounting_converter.application import moneyforward_conversion_workflow as wf
@@ -51,11 +52,15 @@ class TaxIncludedNoSubaccountTests(unittest.TestCase):
                 self.assertEqual((), run.blocking_reasons)
                 self.assertEqual(cells, _tax_cells(_rows(run.output)[0]))
 
-    def test_standard_company_still_stops_non_taxable_sales(self) -> None:
-        # 0003 の TIM には非課税売上がない（0008 の TIS にはある）。確かめていないので止める
+    def test_standard_company_writes_non_taxable_sales_only_on_round_tripped_accounts(self) -> None:
+        # 0003 の TIM には非課税売上がなかった。2026-12-10 の 0003 の往復（9111・9251）で一致した科目だけ書く
         run = table.run_mf_journals(STANDARD, (PROBES["非課税売上"],))
+        self.assertEqual((), run.blocking_reasons)
+        self.assertEqual(("", "", "", "", "非売上", "", "", ""), _tax_cells(_rows(run.output)[0]))
+        journal = ("非課税 売上高", "普通預金", "対象外", "売上高", "非課税売上")
+        run = table.run_mf_journals(STANDARD, (journal,))
         self.assertIsNone(run.output)
-        self.assertTrue(run.blocking_reasons)
+        self.assertIn(wf.INCLUDED_NONSALE_ACCOUNT_REASON, run.blocking_reasons)
 
     def test_simplified_company_writes_each_tis_category_with_the_main_business(self) -> None:
         run = table.run_mf_journals(SIMPLIFIED, table.PROBE_JOURNALS)
@@ -89,7 +94,9 @@ class TaxIncludedNoSubaccountTests(unittest.TestCase):
                          wf._included_company_route(standard, Side.CREDIT, "課税売上 10%", False)[1])
         self.assertEqual(TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
                          wf._included_company_route(simplified, Side.CREDIT, "課税売上 10%", False)[1])
-        self.assertIsNone(wf._included_company_route(standard, Side.CREDIT, "非課税売上", False))
+        self.assertEqual(TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
+                         wf._included_company_route(standard, Side.CREDIT, "非課税売上", False)[1])
+        self.assertIsNone(wf._included_company_route(standard, Side.CREDIT, "非課税売上", True))
         self.assertIsNone(wf._included_company_route(standard, Side.CREDIT, "課税売上 10%", True))
         self.assertIsNone(wf._included_company_route(standard, Side.DEBIT, "課税売上 10%", False))
         # 税込・原則でも、個別対応と確かめていない会社（一括比例など）には使わない
