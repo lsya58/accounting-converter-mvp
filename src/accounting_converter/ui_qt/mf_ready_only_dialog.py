@@ -28,7 +28,8 @@ COLUMNS = ("確かめた", "MFの元の行", "日付", "借方", "貸方", "金�
 
 def counts_text(plan) -> str:
     return (f"この月 {plan.total_journals:,}件 ＝ JDLに入れる {len(plan.ready_ids):,}件 ＋ "
-            f"外して手で入力する {len(plan.excluded):,}件（外せるのは最大 {plan.limit:,}件）")
+            f"外して手で入力する {len(plan.excluded):,}件（外せるのは最大 {plan.limit:,}件）\n"
+            + mro.stop_counts_line(plan.stopped))
 
 
 def refusal_text(plan) -> str:

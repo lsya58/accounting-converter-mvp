@@ -69,6 +69,15 @@ class StoppedJournal:
     reasons: tuple[str, ...]
     kind: str
     opening_balance: bool = False
+    stop_codes: tuple[str, ...] = ()       # workflow の STOP_*（件数の記録用。中身は持ち出さない）
+
+    @property
+    def stop_code(self) -> str:
+        """この仕訳を数えるときの止まりの種類（付いてくるだけのコードは除いた最初のもの）."""
+        if self.opening_balance:
+            return OPENING_BALANCE_CODE
+        main = [code for code in self.stop_codes if code not in FOLLOWING_CODES]
+        return main[0] if main else wf.STOP_OTHER
 
     @property
     def excludable(self) -> bool:
@@ -286,6 +295,7 @@ def plan_ready_only(
                 reasons=reasons,
                 kind=_kind(summary) if summary.blocking_reasons else OTHER,
                 opening_balance=is_opening,
+                stop_codes=tuple(summary.stop_codes),
             ))
     limit = exclusion_limit(len(entries))
     not_excludable = [item for item in stopped if not item.excludable]
@@ -355,6 +365,44 @@ def manual_csv_bytes(plan: MfReadyOnlyPlan) -> bytes:
     return ("﻿" + buffer.getvalue()).encode("utf-8")
 
 
+OPENING_BALANCE_CODE = "OPENING_BALANCE"
+# 止まりの種類の呼び名（記録シートに件数だけを書き写すための1行）
+STOP_LABELS = {
+    wf.STOP_MAPPING_UNCONFIRMED: "科目・税区分の確認待ち",
+    wf.STOP_TAX_ROUNDING_UNSET: "端数処理の未選択",
+    wf.STOP_TAX_CATEGORY_UNVERIFIED: "確かめていない税区分",
+    wf.STOP_TAX_FOLLOWS_CATEGORY: "税区分の確認待ち",
+    wf.STOP_RETURN_UNVERIFIED: "返品・値引き",
+    wf.STOP_SHAPE_UNVERIFIED: "確かめていない行の形",
+    wf.STOP_SHAPE_SUBACCOUNT_UNVERIFIED: "形と補助科目",
+    wf.STOP_SHAPE_TAX_COMBINATION_UNVERIFIED: "形と税区分の組み合わせ",
+    wf.STOP_ACCOUNT_TAX_UNVERIFIED: "科目と税区分の組み合わせ",
+    wf.STOP_ROUNDING_UNVERIFIED: "この会社の端数処理",
+    wf.STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED: "補助科目つきの消費税",
+    wf.STOP_REDUCED8_SHAPE_UNVERIFIED: "軽減8%の形",
+    wf.STOP_OTHER: "そのほか（先に直すもの）",
+    OPENING_BALANCE_CODE: "期首の残高かもしれない仕訳",
+}
+
+
+def stop_counts(items) -> tuple[tuple[str, int], ...]:
+    """(止まりの種類のコード, 仕訳の数)。多い順、同じ数ならコード順."""
+    counts: dict[str, int] = {}
+    for item in items:
+        counts[item.stop_code] = counts.get(item.stop_code, 0) + 1
+    return tuple(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
+
+
+def stop_counts_line(items) -> str:
+    """記録シートに書き写す1行: 「止まりの種類ごとの件数: 確かめていない税区分 1件（TAX_CATEGORY_UNVERIFIED）／…」."""
+    counts = stop_counts(items)
+    if not counts:
+        return "止まりの種類ごとの件数: なし"
+    return "止まりの種類ごとの件数: " + "／".join(
+        f"{STOP_LABELS.get(code, code)} {count}件（{code}）" for code, count in counts
+    )
+
+
 def manual_html(plan: MfReadyOnlyPlan, company_name: str, source_name: str) -> str:
     rows = "".join(
         "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "<td class='check'>□</td></tr>"
@@ -370,6 +418,7 @@ def manual_html(plan: MfReadyOnlyPlan, company_name: str, source_name: str) -> s
         f"<h1>JDL に手で入力する仕訳（{len(plan.excluded)} 件）</h1>"
         f"<p>顧問先: {escape(company_name)}　／　元のファイル: {escape(source_name)}</p>"
         f"<p class='warn'>{shortage}</p>"
+        f"<p>{escape(stop_counts_line(plan.excluded))}</p>"
         "<p>このアプリでは作れなかった仕訳です。JDL に入力したら、右の □ に印をつけてください。"
         "入力が終わったら、JDL の仕訳の件数が「取り込んだ件数＋この一覧の件数」になっていることを確かめてください。</p>"
         f"<table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></body></html>"
@@ -384,6 +433,7 @@ def note_text(plan: MfReadyOnlyPlan, written: int, company_name: str, source_nam
         f"元のファイル: {source_name}（SHA-256 {plan.source_sha256}）",
         f"元の仕訳 {plan.total_journals} 件 ＝ JDL の取込用CSV {written} 件 ＋ 外した {excluded} 件",
         SHORTAGE_TEXT.format(n=excluded),
+        stop_counts_line(plan.excluded),
         "外した仕訳は「手入力の一覧」にあります。JDL に手で入力してください。",
         f"作成: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         "",
@@ -515,6 +565,7 @@ class StopRow:
     reason: str
     kind: str
     source_rows: tuple[int, ...] = ()   # MF の元の行（手入力の一覧に出す）
+    stop_code: str = ""                 # 止まりの種類（STOP_*、件数の記録用）
 
 
 @dataclass(frozen=True)
@@ -525,6 +576,8 @@ class MonthStops:
     ready: int
     limit: int
     refusals: tuple[str, ...]
+    counts: tuple[tuple[str, int], ...] = ()   # 止まりの種類ごとの件数（この月の止まり全部）
+    counts_line: str = ""                       # 記録シートに書き写す1行
 
     @property
     def unmakeable(self) -> tuple[StopRow, ...]:
@@ -536,7 +589,8 @@ def month_stops(plan: MfReadyOnlyPlan) -> MonthStops:
     return MonthStops(
         rows=tuple(
             StopRow(item.transaction_number, item.date, item.debit_accounts, item.credit_accounts, item.amount,
-                    item.tax_categories, item.description, item.reason, item.kind, item.source_rows)
+                    item.tax_categories, item.description, item.reason, item.kind, item.source_rows,
+                    item.stop_code)
             for item in plan.stopped
         ),
         answerable=plan.answerable_count,
@@ -544,4 +598,6 @@ def month_stops(plan: MfReadyOnlyPlan) -> MonthStops:
         ready=len(plan.ready_ids),
         limit=plan.limit,
         refusals=plan.refusals,
+        counts=stop_counts(plan.stopped),
+        counts_line=stop_counts_line(plan.stopped),
     )
