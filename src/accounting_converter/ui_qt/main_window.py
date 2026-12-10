@@ -157,7 +157,7 @@ def target_label(value: str) -> str:
     from accounting_converter.application.moneyforward_tax_excluded_evidence import is_manufacturing_cost_account
 
     code = keyed_target_code(value)
-    return f"{value}〔製造原価〕" if code and is_manufacturing_cost_account(code) else value     # 対応先がまだない行（案B: 「決めてください」と「名前が同じ」を分けて見せる）
+    return f"{value}〔製造原価〕" if code and is_manufacturing_cost_account(code) else value
 
 
 def has_same_name_candidate(item) -> bool:
