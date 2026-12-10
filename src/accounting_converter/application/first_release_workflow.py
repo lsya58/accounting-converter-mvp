@@ -72,6 +72,8 @@ class FirstReleaseSummary:
     # MF→JDL: 開始残高の仕訳かもしれない仕訳（application/opening_balance_check）と、その回の「そのまま取り込む」
     opening_balance_candidates: tuple = ()
     opening_balance_acknowledged: bool = False
+    # MF→JDL: 止まりの種類のコード（moneyforward_conversion_workflow.STOP_*）。外して手入力できる止まりかの判断に使う
+    stop_codes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -407,17 +407,37 @@ _NARROW_TAXED_TEXT = {
 }
 
 
-def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
-    """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）.
+# 止まりの種類のコード（summary.stop_codes）。文言ではなくこのコードで「外して手入力できる止まりか」を分ける
+STOP_MAPPING_UNCONFIRMED = "MAPPING_UNCONFIRMED"              # ② で答えられる（科目・補助・税区分の確認待ち）
+STOP_TAX_CATEGORY_UNVERIFIED = "TAX_CATEGORY_UNVERIFIED"      # JDL への書き方を確かめていない税区分（輸出売上など）
+STOP_TAX_FOLLOWS_CATEGORY = "TAX_FOLLOWS_CATEGORY"            # 上の税区分の確認待ちに付いてくる止まり（単独では外さない）
+STOP_RETURN_UNVERIFIED = "RETURN_UNVERIFIED"                  # 返品・値引き（貸方の課税仕入・借方の課税売上）
+STOP_SHAPE_UNVERIFIED = "SHAPE_UNVERIFIED"                    # 確かめていない行の形
+STOP_SHAPE_SUBACCOUNT_UNVERIFIED = "SHAPE_SUBACCOUNT_UNVERIFIED"
+STOP_SHAPE_TAX_COMBINATION_UNVERIFIED = "SHAPE_TAX_COMBINATION_UNVERIFIED"
+STOP_ACCOUNT_TAX_UNVERIFIED = "ACCOUNT_TAX_UNVERIFIED"        # 科目×税区分の組み合わせ
+STOP_ROUNDING_UNVERIFIED = "ROUNDING_UNVERIFIED"              # この会社の端数処理での端数
+STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED = "TAX_SIDE_SUBACCOUNT_UNVERIFIED"
+STOP_REDUCED8_SHAPE_UNVERIFIED = "REDUCED8_SHAPE_UNVERIFIED"
+STOP_OTHER = "OTHER"                                          # 上のどれでもない止まり（外さない）
+UNMAPPED_TAX_SHAPE_REASON = "税区分を確かめるまで、この仕訳は止めています。"
 
-    理由を作る途中で例外が出ても画面を落とさず、一般の文に戻す（止まる判定はそのまま）。"""
+
+def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
+    """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）."""
+    return unverified_shape(entry, mapped_entry, profile, context)[1]
+
+
+def unverified_shape(entry, mapped_entry, profile, context) -> tuple[str, str]:
+    """(止まりの種類のコード, 理由の文)。理由を作る途中で例外が出ても画面を落とさず、一般の文に戻す
+    （そのときのコードは STOP_OTHER。止まる判定はそのまま呼び出し側に残る）."""
     try:
         return _unverified_shape_reason(entry, mapped_entry, profile, context)
     except Exception:  # noqa: BLE001 - 理由の文を作れないだけで、止める判定は呼び出し側に残る
-        return UNVERIFIED_GENERIC_REASON
+        return STOP_OTHER, UNVERIFIED_GENERIC_REASON
 
 
-def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
+def _unverified_shape_reason(entry, mapped_entry, profile, context) -> tuple[str, str]:
     from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
 
     names = [
@@ -427,12 +447,12 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     # 1. 返品・値引き（貸方の課税仕入、借方の課税売上）
     for source, _mapped, name in names:
         if source.side is Side.CREDIT and name.startswith(_PURCHASE_TAX_NAMES):
-            return (
+            return STOP_RETURN_UNVERIFIED, (
                 "貸方に課税仕入がある仕訳（仕入の返品・値引きなど）は、まだ JDL への取込を確かめていないため止めています。"
                 "お問い合わせ窓口にご連絡ください。"
             )
         if source.side is Side.DEBIT and name.startswith(_SALES_TAX_NAMES):
-            return (
+            return STOP_RETURN_UNVERIFIED, (
                 "借方に課税売上がある仕訳（売上の返品・値引きなど）は、まだ JDL への取込を確かめていないため止めています。"
                 "お問い合わせ窓口にご連絡ください。"
             )
@@ -441,7 +461,7 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     credit = len(entry.lines) - debit
     composable = {*ev.COMPOSABLE_SHAPES, *ev.VERIFIED_COMPOUND_SHAPES, *ev.NARROW_COMPOUND_SHAPES}
     if (debit, credit) not in composable:
-        return (
+        return STOP_SHAPE_UNVERIFIED, (
             f"借方{debit}行・貸方{credit}行の複合仕訳は、まだ JDL への取込を確かめていない形のため止めています"
             "（確かめた形: 1対1、借方1行・貸方2行（源泉のある報酬）、借方1行・貸方3行（給与）、"
             "借方2行・貸方1行、借方2行・貸方2行、借方2行・貸方3行など）。"
@@ -450,7 +470,7 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     if (debit, credit) in ev.NARROW_COMPOUND_SHAPES and any(
         line.sub_account not in {None, "", ev.PARENT_ONLY_CANONICAL_SUBACCOUNT} for line in mapped_entry.lines
     ):
-        return (
+        return STOP_SHAPE_SUBACCOUNT_UNVERIFIED, (
             f"借方{debit}行・貸方{credit}行の仕訳に補助科目がある形は、まだ JDL への取込を確かめていないため止めています。"
             "お問い合わせ窓口にご連絡ください。"
         )
@@ -459,7 +479,7 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     semantics = [ev.target_tax_semantic(source, profile, context) for source, _mapped, _name in names]
     if ev.UNMAPPED_TAX in semantics:
         # 税区分の確認の理由（どの税区分か）は別に出ている
-        return "税区分を確かめるまで、この仕訳は止めています。"
+        return STOP_TAX_FOLLOWS_CATEGORY, UNMAPPED_TAX_SHAPE_REASON
     if narrow_taxed is not None:
         taxed = tuple(
             (mapped.side.value, semantic)
@@ -467,7 +487,7 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
             if semantic != "JDL_NO_TAX"
         )
         if taxed not in ev.NARROW_COMPOUND_SHAPES[(debit, credit)][1]:
-            return (
+            return STOP_SHAPE_TAX_COMBINATION_UNVERIFIED, (
                 f"借方{debit}行・貸方{credit}行の仕訳は、{narrow_taxed}の形だけ JDL への取込を確かめています。"
                 "この仕訳は税区分の組み合わせが違うため止めています。お問い合わせ窓口にご連絡ください。"
             )
@@ -485,19 +505,29 @@ def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
             (mapped.side.value, semantic)
         )
         if capability is not None and code and not capability.covers(code):
-            return (
+            return STOP_ACCOUNT_TAX_UNVERIFIED, (
                 f"JDL の「{mapped.account}」（{code}）に{label}を入れる形は、まだ JDL への取込を確かめていないため止めています。"
                 "お問い合わせ窓口にご連絡ください。"
             )
         if ev.implicit_ten_percent_rounding_gap(source.amount, mapped.side.value, semantic, context, code):
-            return (
+            return STOP_ROUNDING_UNVERIFIED, (
                 f"消費税に端数が出る{label}を「{mapped.account}」（{code}）に入れる形は、この会社の端数処理では"
                 "まだ確かめていないため止めています。お問い合わせ窓口にご連絡ください。"
             )
-    return UNVERIFIED_GENERIC_REASON
+    return STOP_OTHER, UNVERIFIED_GENERIC_REASON
 
 
 _NAME_LIMIT = 10
+_TAX_CONFIRM_REASON = "税区分確認が必要です。「税区分を確認」から設定してください。"
+
+
+def _stop_codes(reasons, coded) -> tuple[str, ...]:
+    """止まりの種類のコード。コードのついていない理由が1つでもあれば STOP_OTHER も入れる（知らない止まりは外さない）."""
+    known = {text for _code, text in coded}
+    codes = [code for code, text in coded if text in reasons]
+    if any(reason not in known for reason in reasons):
+        codes.append(STOP_OTHER)
+    return tuple(dict.fromkeys(codes))
 
 # 要確認0件でも出力が止まる理由（画面にそのまま出す）
 TAX_SIDE_SUBACCOUNT_REASON = (
@@ -653,7 +683,8 @@ class MoneyForwardConversionWorkflow:
             if item.requires_confirmation
             or item.current_mapping_status is not MappingStatus.USER_CONFIRMED
         )
-        reasons = list(self._mapping_reasons(requirements, frozenset(profile.account_mappings)))
+        coded: list[tuple[str, str]] = []      # (止まりの種類のコード, その理由の文)
+        reasons = list(self._mapping_reasons(requirements, frozenset(profile.account_mappings), coded))
         reasons.extend(
             self._trade_partner_reason(item.rule_id)
             for item in trade_partner_result.validation_results
@@ -680,6 +711,7 @@ class MoneyForwardConversionWorkflow:
             profile,
             context,
             company_setting_validated=company_setting_validated,
+            codes=coded,
         )
         reasons.extend(route_reasons)
         reasons.extend(opening_reasons)
@@ -705,6 +737,7 @@ class MoneyForwardConversionWorkflow:
         if not reasons:
             if mapping_result.unresolved_count or mapping_result.validation_results:
                 reasons.append("会社設定に未確認の対応があります。")
+                coded.append((STOP_MAPPING_UNCONFIRMED, "会社設定に未確認の対応があります。"))
             else:
                 route_result = route.apply(mapped_entries)
                 if route_result.validation_results:
@@ -750,6 +783,7 @@ class MoneyForwardConversionWorkflow:
             ),
             opening_balance_candidates=opening_candidates,
             opening_balance_acknowledged=bool(opening_candidates) and opening_balance_acknowledged,
+            stop_codes=_stop_codes(reasons, coded),
         )
         if reasons:
             return FirstReleasePreparedConversion(summary)
@@ -787,15 +821,21 @@ class MoneyForwardConversionWorkflow:
         return prepared.conversion_service.convert(prepared.request)
 
     @staticmethod
-    def _mapping_reasons(requirements, saved_accounts: frozenset[str] = frozenset()) -> tuple[str, ...]:
+    def _mapping_reasons(
+        requirements, saved_accounts: frozenset[str] = frozenset(), codes: list | None = None
+    ) -> tuple[str, ...]:
+        codes = [] if codes is None else codes
         reasons: list[str] = []
-        reasons.extend(_account_reasons(requirements.accounts, saved_accounts))
+        for reason in _account_reasons(requirements.accounts, saved_accounts):
+            reasons.append(reason)
+            codes.append((STOP_MAPPING_UNCONFIRMED, reason))
         groups = (
             (requirements.subaccounts, "補助科目の確認が必要です。"),
             (requirements.departments, "部門を含む仕訳は現在の正式変換範囲外です。"),
             (requirements.tax_categories, "税区分の確認が必要です。"),
         )
         for items, message in groups:
+            code = None if items is requirements.departments else STOP_MAPPING_UNCONFIRMED
             open_items = [
                 item for item in items
                 if item.requires_confirmation
@@ -809,12 +849,16 @@ class MoneyForwardConversionWorkflow:
                 names = sorted({item.source_value for item in open_items})
                 unknown = [name for name in names if not _route_tax_name(name).startswith(_KNOWN_MF_TAX_PREFIXES)]
                 message = f"税区分の確認が必要です（{'、'.join(names)}）。"
+                if unknown and len(unknown) == len(names):
+                    code = STOP_TAX_CATEGORY_UNVERIFIED     # 確かめられる税区分が残っていないときだけ
                 if unknown:
                     message += (
                         f"このうち「{'」「'.join(unknown)}」は、まだ JDL への書き方を確かめていない税区分のため、"
                         "この税区分の仕訳は変換できません。お問い合わせ窓口にご連絡ください。"
                     )
             reasons.append(message)
+            if code is not None:
+                codes.append((code, message))
         return tuple(reasons)
 
     def _route_assignments(
@@ -825,7 +869,9 @@ class MoneyForwardConversionWorkflow:
         context,
         *,
         company_setting_validated: bool = False,
+        codes: list | None = None,
     ):
+        codes = [] if codes is None else codes
         assignments: dict[str, JdlEvidenceProfile] = {}
         reasons: list[str] = []
         unsupported: set[str] = set()
@@ -904,6 +950,7 @@ class MoneyForwardConversionWorkflow:
                     )
                     if specific is not None:
                         reasons.append(specific)
+                        codes.append((self._tax_excluded_gap_code(proportional_match.mismatch_fields), specific))
                     elif (
                         proportional_evidence is None
                         and "EVIDENCE_SCOPE_CHANGED_BY_MASTER"
@@ -912,12 +959,14 @@ class MoneyForwardConversionWorkflow:
                         reasons.append(
                             "JDLの科目一覧が変わったため、いまの補助科目の設定では、まだ確かめていない形になっています。補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
                         )
+                    elif proportional_evidence is not None and stale_mapping:
+                        stale = "税区分の確認内容が更新されています。再確認してください。"
+                        reasons.append(stale)
+                        codes.append((STOP_MAPPING_UNCONFIRMED, stale))
                     else:
-                        reasons.append(
-                            "税区分の確認内容が更新されています。再確認してください。"
-                            if proportional_evidence is not None and stale_mapping
-                            else unverified_shape_reason(entry, mapped_entry, profile, context)
-                        )
+                        shape_code, shape_text = unverified_shape(entry, mapped_entry, profile, context)
+                        reasons.append(shape_text)
+                        codes.append((shape_code, shape_text))
                     tax_evidence_blocked.add(entry.id)
                 else:
                     assignments[entry.id] = proportional_evidence.profile
@@ -1042,7 +1091,8 @@ class MoneyForwardConversionWorkflow:
                 or not mapping.metadata.get("jdl_evidence_id")
                 for mapping in mappings.values()
             ):
-                reasons.append("税区分確認が必要です。「税区分を確認」から設定してください。")
+                reasons.append(_TAX_CONFIRM_REASON)
+                codes.append((STOP_MAPPING_UNCONFIRMED, _TAX_CONFIRM_REASON))
                 unsupported.add(entry.id)
                 continue
 
@@ -1125,7 +1175,8 @@ class MoneyForwardConversionWorkflow:
                 or mapping.status is not MappingStatus.USER_CONFIRMED
                 or mapping.metadata.get("jdl_evidence_id") not in accepted - {None}
             ):
-                reasons.append("税区分確認が必要です。「税区分を確認」から設定してください。")
+                reasons.append(_TAX_CONFIRM_REASON)
+                codes.append((STOP_MAPPING_UNCONFIRMED, _TAX_CONFIRM_REASON))
                 continue
             assignments[entry.id] = route[0]
         diagnostic_counts = Counter(tax_evidence_diagnostics)
@@ -1218,6 +1269,20 @@ class MoneyForwardConversionWorkflow:
         if field == "description_character":
             return "摘要にJDLで保持できない文字・改行、または32文字を超える摘要があります。会社設定で置換内容を確認してください。"
         return "JDLへ安全に保持できない項目が含まれています。"
+
+    @staticmethod
+    def _tax_excluded_gap_code(fields) -> str:
+        """_tax_excluded_gap_reason と同じ順で、止まりの種類のコードを返す."""
+        if "SUBACCOUNT_REQUIRED_BY_MASTER" in fields:
+            return STOP_MAPPING_UNCONFIRMED          # ② で補助科目を選べば答えられる
+        if "TAX_SIDE_SUBACCOUNT_UNVERIFIED" in fields:
+            return STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED
+        if "REDUCED8_SHAPE_UNVERIFIED" in fields:
+            return STOP_REDUCED8_SHAPE_UNVERIFIED
+        if {"JDL_TAX_ROUNDING_UNCONFIRMED", "EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED",
+                "TAX10_COMPANY_ROUNDING_UNVERIFIED"} & set(fields):
+            return STOP_ROUNDING_UNVERIFIED
+        return STOP_OTHER
 
     @staticmethod
     def _tax_excluded_gap_reason(fields, mapped_entry=None) -> str | None:
@@ -1328,6 +1393,7 @@ class MoneyForwardConversionWorkflow:
         formal_output_blocker_details=(),
         opening_balance_candidates=(),
         opening_balance_acknowledged=False,
+        stop_codes=(),
     ):
         return FirstReleaseSummary(
             readiness=FirstReleaseReadiness.BLOCKED if reasons else FirstReleaseReadiness.READY,
@@ -1354,6 +1420,7 @@ class MoneyForwardConversionWorkflow:
             formal_output_blocker_details=formal_output_blocker_details,
             opening_balance_candidates=tuple(opening_balance_candidates),
             opening_balance_acknowledged=opening_balance_acknowledged,
+            stop_codes=tuple(stop_codes),
         )
 
 

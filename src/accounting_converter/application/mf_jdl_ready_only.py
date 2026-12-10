@@ -31,6 +31,7 @@ from pathlib import Path
 from accounting_converter.adapters.input.moneyforward import MoneyForwardInputAdapter
 from accounting_converter.application.first_release_workflow import FirstReleaseReadiness
 from accounting_converter.application.moneyforward_conversion_workflow import MoneyForwardConversionWorkflow
+from accounting_converter.application import moneyforward_conversion_workflow as wf
 from accounting_converter.application.opening_balance_check import find_opening_balance_candidates
 from accounting_converter.domain.journal import Side
 from accounting_converter.domain.profile import FormatProfile
@@ -45,8 +46,6 @@ ANSWERABLE = "ANSWERABLE"
 OTHER = "OTHER"
 EXCLUDABLE_KINDS = frozenset({UNVERIFIED_TAX, UNVERIFIED_SHAPE})
 
-_UNVERIFIED_TAX_MARK = "書き方を確かめていない税区分"
-_ANSWERABLE_MARKS = ("科目対応", "科目を合わせ", "税区分確認が必要", "税区分の確認が必要", "未確認の対応")
 
 SHORTAGE_TEXT = "手入力が終わるまで、この月の JDL の残高は {n} 件分足りません。"
 
@@ -175,14 +174,28 @@ def _subset(records: list[str], rows: set[int]) -> bytes:
     return "".join(kept).encode("cp932")
 
 
-def _kind(reasons: tuple[str, ...], summary) -> str:
-    if any(_UNVERIFIED_TAX_MARK in item for item in reasons):
-        return UNVERIFIED_TAX
-    if any(mark in item for item in reasons for mark in _ANSWERABLE_MARKS) or summary.unresolved_mapping_count:
+# 外して手入力できる止まり（確かめていない税区分・形・組み合わせ）。コードで分ける（理由の文は見ない）
+EXCLUDABLE_TAX_CODES = frozenset({wf.STOP_TAX_CATEGORY_UNVERIFIED})
+EXCLUDABLE_SHAPE_CODES = frozenset({
+    wf.STOP_RETURN_UNVERIFIED, wf.STOP_SHAPE_UNVERIFIED, wf.STOP_SHAPE_SUBACCOUNT_UNVERIFIED,
+    wf.STOP_SHAPE_TAX_COMBINATION_UNVERIFIED, wf.STOP_ACCOUNT_TAX_UNVERIFIED, wf.STOP_ROUNDING_UNVERIFIED,
+    wf.STOP_TAX_SIDE_SUBACCOUNT_UNVERIFIED, wf.STOP_REDUCED8_SHAPE_UNVERIFIED,
+})
+# 単独では外さないが、上の止まりに付いてくるときは邪魔しないもの
+FOLLOWING_CODES = frozenset({wf.STOP_TAX_FOLLOWS_CATEGORY})
+
+
+def _kind(summary) -> str:
+    """止まりの種類。② で答えられる止まりが1つでもあれば先に ANSWERABLE、知らないコードがあれば OTHER."""
+    codes = frozenset(summary.stop_codes)
+    if wf.STOP_MAPPING_UNCONFIRMED in codes:
         return ANSWERABLE
-    if summary.unsupported_shape_count or summary.tax_evidence_blocker_count or summary.formal_output_blocker_count:
-        return UNVERIFIED_SHAPE
-    return OTHER
+    main = codes - FOLLOWING_CODES
+    if not main or not main <= (EXCLUDABLE_TAX_CODES | EXCLUDABLE_SHAPE_CODES):
+        return OTHER
+    if wf.STOP_TAX_FOLLOWS_CATEGORY in codes and not main & EXCLUDABLE_TAX_CODES:
+        return OTHER
+    return UNVERIFIED_TAX if main & EXCLUDABLE_TAX_CODES else UNVERIFIED_SHAPE
 
 
 def _rows_of(entry) -> tuple[int, ...]:
@@ -269,7 +282,7 @@ def plan_ready_only(
                 tax_categories=_taxes(entry),
                 description=entry.description or "",
                 reasons=reasons,
-                kind=_kind(reasons, summary) if reasons else OTHER,
+                kind=_kind(summary) if summary.blocking_reasons else OTHER,
                 opening_balance=is_opening,
             ))
     limit = exclusion_limit(len(entries))
