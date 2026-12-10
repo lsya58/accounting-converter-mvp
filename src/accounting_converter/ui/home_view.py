@@ -397,7 +397,12 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
     if company is not None and tax_context_text and "確認が必要" in tax_context_text:
         actions.append(NextAction("JDL税設定を確認してください（JDLの会社設定を見ながら、項目を1つずつ選びます）。",
                                   "settings", "顧問先の設定へ（JDL税設定）", 2))
-    if pending:
+    if pending and is_moneyforward(state):
+        # MF→JDL: ② の表ではなく、1問ずつの質問カードへ（2026-12-10 流れの見直し）
+        actions.append(NextAction(f"今月のファイルについて、お聞きしたいことがあります（{pending_text(breakdown)}）。"
+                                  "1問ずつ答えると、取込ファイルを作れます。",
+                                  "questions", "質問に答える（1問ずつ）", 2))
+    elif pending:
         actions.append(NextAction(f"変換前に確認が必要な設定があります: {pending_text(breakdown)}（設定の数）。",
                                   "review", "② 科目を合わせる", 2))
     blocked, unit = blocked_journals(state)
