@@ -394,6 +394,7 @@ _SEMANTIC_LABELS = {
     "JDL_PURCHASE_REDUCED_8_INTERNAL": "軽減8%の課税仕入",
     "JDL_SALES_10_EXTERNAL": "10%の課税売上",
     "JDL_SALES_REDUCED_8_EXTERNAL": "軽減8%の課税売上",
+    "JDL_EXPORT_SALES": "輸出売上（免税）",
     "JDL_NON_TAXABLE_PURCHASE": "非課税仕入",
     "JDL_NON_TAXABLE_SALES": "非課税売上",
     "JDL_NO_TAX": "対象外",
@@ -685,7 +686,10 @@ class MoneyForwardConversionWorkflow:
             or item.current_mapping_status is not MappingStatus.USER_CONFIRMED
         )
         coded: list[tuple[str, str]] = []      # (止まりの種類のコード, その理由の文)
-        reasons = list(self._mapping_reasons(requirements, frozenset(profile.account_mappings), coded))
+        # 輸出売上は 税抜・一括比例 の会社でだけ確かめた（0009 往復）。ほかの会社では今まで通り「確かめていない税区分」
+        known_extra = ("輸出売上",) if tax_excluded_proportional_context_verified(context) else ()
+        reasons = list(self._mapping_reasons(
+            requirements, frozenset(profile.account_mappings), coded, known_extra=known_extra))
         reasons.extend(
             self._trade_partner_reason(item.rule_id)
             for item in trade_partner_result.validation_results
@@ -823,7 +827,8 @@ class MoneyForwardConversionWorkflow:
 
     @staticmethod
     def _mapping_reasons(
-        requirements, saved_accounts: frozenset[str] = frozenset(), codes: list | None = None
+        requirements, saved_accounts: frozenset[str] = frozenset(), codes: list | None = None,
+        known_extra: tuple[str, ...] = (),
     ) -> tuple[str, ...]:
         codes = [] if codes is None else codes
         reasons: list[str] = []
@@ -848,7 +853,8 @@ class MoneyForwardConversionWorkflow:
                 # どの税区分か名前を出す。JDL への書き方を確かめていない税区分（輸出売上・返還等など）は、
                 # 「税区分を確認」でも確かめられないので、そう書く（2026-12-10）
                 names = sorted({item.source_value for item in open_items})
-                unknown = [name for name in names if not _route_tax_name(name).startswith(_KNOWN_MF_TAX_PREFIXES)]
+                known = _KNOWN_MF_TAX_PREFIXES + tuple(known_extra)
+                unknown = [name for name in names if not _route_tax_name(name).startswith(known)]
                 message = f"税区分の確認が必要です（{'、'.join(names)}）。"
                 if unknown and len(unknown) == len(names):
                     code = STOP_TAX_CATEGORY_UNVERIFIED     # 確かめられる税区分が残っていないときだけ

@@ -50,6 +50,7 @@ TAX_CATEGORY_TEN_PERCENT = "10%"
 TAX_CATEGORY_REDUCED_EIGHT_PERCENT = "軽減8%"
 TAX_SCOPE_NON_TAXABLE_PURCHASE = "非仕入"
 TAX_SCOPE_NON_TAXABLE_SALES = "非売上"
+TAX_SCOPE_EXPORT_SALES = "輸出売"
 TAX_INPUT_METHOD_INTERNAL = "内税"
 TAX_INPUT_METHOD_EXTERNAL = "外税"
 # Current-company literal from self-export 0871, verified by 0872 round trip.
@@ -125,6 +126,9 @@ EVIDENCE_IDS = {
     ),
     JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111: (
         "EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001"
+    ),
+    JdlEvidenceProfile.MF_EXPORT_SALES_PROPORTIONAL_1111: (
+        "EVID-MF-JDL-35-5-MIXED-SALES-EXPORT-0009-ROUNDTRIP-001"
     ),
     JdlEvidenceProfile.COMPOUND_1D3C: (
         "EVID-JDL-GENERATOR-COMPOUND-1110-1100-1101-001"
@@ -210,6 +214,7 @@ MF_TAX_EXCLUDED_PROPORTIONAL_FAMILY = frozenset({
     JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111,
+    JdlEvidenceProfile.MF_EXPORT_SALES_PROPORTIONAL_1111,
     JdlEvidenceProfile.MF_COMPOUND_2D2C_TAX_EXCLUDED_PROPORTIONAL,
     JdlEvidenceProfile.MF_COMPOUND_1D2C_TAX_EXCLUDED_PROPORTIONAL,
     JdlEvidenceProfile.MF_COMPOUND_TAX_EXCLUDED_PROPORTIONAL,
@@ -1036,6 +1041,32 @@ class JdlOutputPreflight:
                     else TAX_SCOPE_NON_TAXABLE_SALES
                 ),
             )
+        elif evidence is JdlEvidenceProfile.MF_EXPORT_SALES_PROPORTIONAL_1111:
+            # 0009 #3: 貸方 課区「輸出売」・税区と税入力方法は空欄・消費税 0、借方は税なし
+            # （科目 6121・補助なし・1対1・取引先なしは組み立ての検査 compose_capabilities が見る）
+            self._require_tax_mode(JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED, entry, errors)
+            if (
+                not self.context.standard_taxation_confirmed
+                or self.context.effective_input_tax_credit_method.value != "PROPORTIONAL"
+            ):
+                errors.append(self._error("JDL-OUT-TAX-COMPANY-PROFILE", "一括比例配分方式の確認が必要です。", "tax_processing", entry))
+            info = credit.tax_info
+            if (
+                info is None
+                or info.category
+                or not _scope_matches(info.metadata.get("jdl_tax_scope"), TAX_SCOPE_EXPORT_SALES)
+                or info.metadata.get("jdl_tax_input_method")
+                or info.tax_amount != Decimal("0")
+                or info.rate is not None
+                or info.reduced_rate is True
+                or info.metadata.get("jdl_transaction_account")
+                or debit.department or credit.department
+            ):
+                errors.append(self._error("JDL-OUT-TAX-LITERAL", "検証済み課区・税区のexact literalが必要です。", "tax", entry))
+            if self._nonempty_tax(debit.tax_info):
+                errors.append(self._error("JDL-OUT-OPPOSITE-TAX", "Evidence対象外sideの課税値は使用できません。", "tax", entry))
+            self._validate_optional_subaccount(debit, entry, errors)
+            self._validate_optional_subaccount(credit, entry, errors)
         elif evidence is JdlEvidenceProfile.MF_NO_TAX_PROPORTIONAL_1111:
             self._require_tax_mode(JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED, entry, errors)
             if self.context.effective_input_tax_credit_method.value != "PROPORTIONAL":

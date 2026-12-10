@@ -675,6 +675,11 @@ class MoneyForwardProfileSetupService:
                     "軽減8%", "売上 / 軽減8%（外税）", "売　上",
                     TAX_MAPPING_SPECS["課税売上 (軽)8%"][2],
                 ),
+                # 0009 の輸出売上の往復（Reo の例外決定、1回だけ）。科目（6121）・1対1・補助なしは組み立ての検査が見る
+                "輸出売上": (
+                    "", "輸出売上（課区 輸出売、免税）", "輸出売",
+                    TAX_MAPPING_SPECS["輸出売上"][2],
+                ),
             }
         elif simplified_excluded_context(context):
             # 税抜・簡易（0004 の往復、Reo の例外決定で1回だけ）。補助なしの 1対1 だけ書く（科目・端数は経路の検査が見る）

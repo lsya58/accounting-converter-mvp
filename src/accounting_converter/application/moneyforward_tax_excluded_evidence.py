@@ -105,6 +105,7 @@ MF_OUT_OF_SCOPE = "対象外"
 MF_OUT_OF_SCOPE_PURCHASE = "対象外仕入"
 MF_PURCHASE_REDUCED_8 = "課税仕入 (軽)8%"
 MF_SALES_REDUCED_8 = "課税売上 (軽)8%"
+MF_EXPORT_SALES = "輸出売上"
 
 # Human tax mapping in this Context: MF identity -> (JDL 税区, JDL 課区, Evidence
 # that verified this exact JDL literal by real Import and re-export).
@@ -117,6 +118,8 @@ TAX_MAPPING_SPECS: dict[str, tuple[str, str, str]] = {
     MF_SALES_10: ("10%", "売　上", SALES10_EVIDENCE_ID),
     MF_PURCHASE_REDUCED_8: ("軽減8%", "仕　入", REDUCED8_EVIDENCE_ID),
     MF_SALES_REDUCED_8: ("軽減8%", "売　上", REDUCED8_EVIDENCE_ID),
+    # 輸出売上（0009 往復、EXPORT_EVIDENCE_ID）: 課区「輸出売」だけ（税区・税入力方法・消費税は空欄）
+    MF_EXPORT_SALES: ("", "輸出売", MIXED_SALES_EVIDENCE_ID),
 }
 
 
@@ -346,6 +349,7 @@ TAXED_IDENTITY_PROFILES_1D1C = {
     JdlTaxSemantic.NON_TAXABLE_SALES.value: JdlEvidenceProfile.MF_NONSALE_PROPORTIONAL_1111,
     JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value: JdlEvidenceProfile.MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111,
     JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value: JdlEvidenceProfile.MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111,
+    JdlTaxSemantic.EXPORT_SALES.value: JdlEvidenceProfile.MF_EXPORT_SALES_PROPORTIONAL_1111,
 }
 # Shapes whose grouping/row order is verified in this Tax Context, with the
 # Evidence for that shape. 2D2C is P01 (one 課税仕入 10% debit row).
@@ -478,6 +482,29 @@ REDUCED8_VERIFIED_COMPOUND = {
         ("DEBIT", JdlTaxSemantic.PURCHASE_10_INTERNAL.value),
     ),
 }
+
+
+# 輸出売上（0009 往復 2026-12-10、Reo の例外決定で1回だけ。tests/evidence/mf_jdl_0009_mixed_sales_export #3）。
+# 一致したのは 借方 対象外（1311）／貸方 6121 輸出売（税区・方法 空欄、消費税 0）の 1対1、補助・取引先なしだけ。
+# 複合・補助・取引先・ほかの科目は確かめていないので止める。MF の移行の画面でこの根拠つきで確認した対応のときだけ。
+EXPORT_EVIDENCE_ID = MIXED_SALES_EVIDENCE_ID
+EXPORT_CAPABILITIES = {
+    ("CREDIT", JdlTaxSemantic.EXPORT_SALES.value): TaxLineCapability(
+        "CREDIT", JdlTaxSemantic.EXPORT_SALES.value, frozenset({"6121"}), (EXPORT_EVIDENCE_ID,),
+    ),
+}
+
+
+def is_mf_export_line(line: JournalLine, profile) -> bool:
+    """MF の移行の画面で、輸出売上の往復の根拠つきで人が確認した対応の行か."""
+    category = line.tax_info.category if line.tax_info else ""
+    mapping = profile.tax_mappings.get(category) if profile is not None and category else None
+    return bool(
+        category == MF_EXPORT_SALES
+        and mapping is not None
+        and mapping.status is MappingStatus.USER_CONFIRMED
+        and mapping.metadata.get("jdl_evidence_id") == EXPORT_EVIDENCE_ID
+    )
 
 
 def is_mf_reduced8_line(line: JournalLine, profile) -> bool:
@@ -836,10 +863,12 @@ def compose_capabilities(
             gaps.append("TAX_MAPPING_UNCONFIRMED")
             continue
         reduced8 = tax in REDUCED8_SEMANTICS and is_mf_reduced8_line(line, profile)
-        if tax not in COMPOSABLE_TAX_IDENTITIES and not reduced8:
+        export = tax == JdlTaxSemantic.EXPORT_SALES.value and is_mf_export_line(line, profile)
+        if tax not in COMPOSABLE_TAX_IDENTITIES and not reduced8 and not export:
             gaps.append("TAX_IDENTITY_NOT_COMPOSABLE")
             continue
-        capability = (REDUCED8_CAPABILITIES if reduced8 else LINE_CAPABILITIES).get((side, tax))
+        capabilities = REDUCED8_CAPABILITIES if reduced8 else EXPORT_CAPABILITIES if export else LINE_CAPABILITIES
+        capability = capabilities.get((side, tax))
         if capability is None:
             gaps.append("TAX_SIDE_UNVERIFIED")
             continue
@@ -854,6 +883,18 @@ def compose_capabilities(
             support.append(MANUFACTURING_ROUNDING_EVIDENCE_ID)
         if reduced8:
             gaps.extend(reduced8_tax_gaps(line, side, tax, account, context))
+            continue
+        if export:
+            # 往復したのは 1対1・補助なし・取引先なし・消費税 0（または空欄）だけ
+            if shape != (1, 1):
+                gaps.append("EXPORT_SHAPE_UNVERIFIED")
+            if subaccount not in {"", PARENT_ONLY_CANONICAL_SUBACCOUNT}:
+                gaps.append("TAX_SIDE_SUBACCOUNT_UNVERIFIED")
+            if has_partner:
+                gaps.append("EXPORT_PARTNER_UNVERIFIED")
+            explicit = line.tax_info.tax_amount if line.tax_info else None
+            if explicit not in {None, Decimal("0")}:
+                gaps.append("EXPLICIT_TAX_AMOUNT_UNVERIFIED")
             continue
         explicit = line.tax_info.tax_amount if line.tax_info else None
         if explicit is not None:
@@ -1287,8 +1328,11 @@ def apply_tax_literals(
             JdlTaxSemantic.EXPORT_SALES.value,
         }:
             # 0870/0876 literal: 課区 only; 税区, 税入力方法 and tax amount blank.
+            # MF の輸出売上は、0009 で往復したとおり消費税 0 を書く（空欄では確かめていない）
+            mf_export = semantic == JdlTaxSemantic.EXPORT_SALES.value and is_mf_export_line(source_line, profile)
             info = TaxInfo(
                 category="",
+                tax_amount=Decimal("0") if mf_export else None,
                 metadata={
                     "jdl_tax_scope": JDL_TAX_LITERALS[JdlTaxSemantic(semantic)].scope,
                     "jdl_evidence_id": evidence_id,

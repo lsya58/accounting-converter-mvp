@@ -158,8 +158,25 @@ class AfterMixedSalesPassTest(unittest.TestCase):
         with self.subTest("partner"):
             self.assertIsNone(_run((tuple(partner), MF_ROWS[1])).output)
 
-    def test_export_still_stops(self) -> None:
-        self.assertIsNone(_run(MF_ROWS[4:]).output)
+    def test_export_writes_the_round_tripped_row(self) -> None:
+        # 0009 #3 で往復した行と1文字も違わない（課区 輸出売、税区・方法 空欄、消費税 0）
+        run = _run(MF_ROWS[4:])
+        self.assertIsNotNone(run.output)
+        self.assertEqual([JDL_ROWS[-1]], _rows_from(run.output))
+
+    def test_export_other_shapes_still_stop(self) -> None:
+        accounts = dict(ACCOUNTS, **{"9251": ("雑収入", "雑収入", "雑収入")})
+        other_account = (_row("3", "2027/03/28", "普通預金", N, 50000, "雑収入", "輸出売上", 50000, "架空"),)
+        partner = list(MF_ROWS[4])
+        partner[5] = "架空商事"
+        compound = (
+            _row("3", "2027/03/28", "普通預金", N, 60000, "売上高", "輸出売上", 50000, "架空"),
+            _row("3", "2027/03/28", "", "", "", "売上高", S10, 10000, "架空"),
+        )
+        for name, rows, kwargs in (("account", other_account, {"accounts": accounts}),
+                                   ("partner", (tuple(partner),), {}), ("compound", compound, {})):
+            with self.subTest(name):
+                self.assertIsNone(_run(rows, **kwargs).output)
 
 
 def _rows_from(output: bytes):
