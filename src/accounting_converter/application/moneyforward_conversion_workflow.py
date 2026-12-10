@@ -232,6 +232,34 @@ TAX_ROUNDING_UNCONFIRMED_REASON = (
 )
 
 
+# JDL の製造原価の区分（0009 の科目一覧 PDF、2026-12-10: 7231 期首材料棚卸高〜7931 他勘定振替高）。どのエビデンス会社でも
+# 往復していないので、課税仕入を入れる仕訳は止める（0009 の往復が済むまで。製造原価を使わない会社にはこのコードはない）
+MANUFACTURING_COST_CODES = range(7231, 7932)
+MANUFACTURING_COST_PURCHASE_REASON = (
+    "JDL の製造原価の科目（主要材料費・外注加工費など、7231〜7931）に、消費税のある仕入を入れる仕訳は、"
+    "まだ確かめていないため止めています。確かめが済むまでお待ちいただくか、お問い合わせ窓口にご連絡ください。"
+)
+
+
+def _manufacturing_cost_purchase(entry, mapped_entry, context, profile) -> bool:
+    """課税仕入（10%・軽減8%）を、製造原価の区分の科目に入れる行があるか."""
+    from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
+
+    for source, mapped in zip(entry.lines, mapped_entry.lines, strict=True):
+        name = _route_tax_name(source.tax_info.category or "") if source.tax_info is not None else ""
+        if not name.startswith("課税仕入"):
+            continue
+        identity = ev.canonical_target_identity(
+            source_account=source.account, source_subaccount=source.sub_account, side=mapped.side.value,
+            mapped_account=mapped.account, mapped_subaccount=mapped.sub_account,
+            context=context, profile=profile,
+        )
+        code = identity.account_code or ""
+        if code.isdigit() and int(code) in MANUFACTURING_COST_CODES:
+            return True
+    return False
+
+
 def _ten_percent_rounding_unconfirmed(entry, context) -> bool:
     """MF の 10% の行（税額なし）で端数が出て、その側の会社の端数処理が未確認か."""
     from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
@@ -676,6 +704,10 @@ class MoneyForwardConversionWorkflow:
             JdlTargetContextLoader().to_json_text(context).encode("utf-8")
         ).hexdigest()
         for entry, mapped_entry in zip(entries, mapped_entries, strict=True):
+            if _manufacturing_cost_purchase(entry, mapped_entry, context, profile):
+                reasons.append(MANUFACTURING_COST_PURCHASE_REASON)
+                unsupported.add(entry.id)
+                continue
             if tax_excluded_proportional_context_verified(context) and _ten_percent_rounding_unconfirmed(entry, context):
                 reasons.append(TAX_ROUNDING_UNCONFIRMED_REASON)
                 unsupported.add(entry.id)
