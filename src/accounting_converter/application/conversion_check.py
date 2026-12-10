@@ -95,7 +95,9 @@ def _plans(request: jc.ConversionRequest, entries, mapping) -> Sequence:
                                 simplified_category=request.jdl_simplified_category,
                                 individual_confirmed=request.jdl_individual_confirmed)
     if request.target == "yayoi":
-        return yif.plan_entries(entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=True)
+        return yif.plan_entries(entries, vendor, mapping, accounting=request.yayoi_accounting or "",
+                                tax_system=request.yayoi_tax_system or "",
+                                simplified_category=request.yayoi_simplified_category, probe=True)
     return mfi.plan_entries(entries, vendor, mapping, rounding=request.mf_rounding or "")
 
 
@@ -110,6 +112,8 @@ def check(request: jc.ConversionRequest, decided: "Mapping[ft.AccountKey, ft.Fre
     if request.target == "yayoi" and request.yayoi_accounting not in jc.YAYOI_ACCOUNTINGS:
         raise jc.JournalConversionError(
             f"変換先が弥生のときは、経理方式を選んでください（対応: {'、'.join(jc.YAYOI_ACCOUNTINGS)}）")
+    if request.target == "yayoi":
+        jc._check_yayoi_tax_system(request)
     if request.target == "jdl" and request.jdl_rounding not in jc.JDL_ROUNDINGS:
         raise jc.JournalConversionError(
             f"変換先が JDL のときは、JDL の会社の消費税の端数処理を選んでください（確認済み: {'、'.join(jc.JDL_ROUNDINGS)}）")

@@ -16,7 +16,9 @@ from accounting_converter.adapters.input.yayoi.import_format_parser import (
     LINE_COUNTERPARTY_SAME_AS_SUB_KEY,
     YayoiImportFormatParser,
 )
+from accounting_converter.application import journal_conversion as jc
 from accounting_converter.application.yayoi_target_check import check
+from accounting_converter.domain import canonical_tax as ct
 from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY
 from accounting_converter.tools import convert_journals as tool
 
@@ -37,7 +39,7 @@ class YayoiNextTargetEvidenceTest(unittest.TestCase):
                     "convert", "--from", "jdl", "--to", "yayoi", str(EVIDENCE / "jdl_source.csv"),
                     "--target-accounts", str(EVIDENCE / "yayoi_accounts.txt"), "--jdl-tax-method", "一括比例配分",
                     "--sheet", str(EVIDENCE / "sheet_filled.csv"), "--out", str(out),
-                    "--yayoi-accounting", "税抜経理", "--probe-unverified-target",
+                    "--yayoi-accounting", "税抜経理", "--yayoi-tax-system", "一般課税", "--probe-unverified-target",
                 ])
             self.assertEqual(0, code, stdout.getvalue() + stderr.getvalue())
             self.assertEqual((EVIDENCE / "yayoi_import.txt").read_bytes(), out.read_bytes())
@@ -228,3 +230,37 @@ class YayoiNextTaxSettingsT4Test(unittest.TestCase):
             result = YayoiImportFormatParser().diagnose(T4 / name)
             self.assertTrue(result.ok, name)
             self.assertEqual(len(result.entries), count, name)
+
+
+def _simplified_request(category: str | None) -> "jc.ConversionRequest":
+    return jc.ConversionRequest(
+        source="jdl", target="yayoi", source_path=EVIDENCE / "jdl_source.csv",
+        target_accounts=jc.read_account_list(EVIDENCE / "yayoi_accounts.txt"), jdl_tax_method="一括比例配分",
+        yayoi_accounting="税抜経理", yayoi_tax_system="簡易課税", yayoi_simplified_category=category, probe=True,
+    )
+
+
+class YayoiSimplifiedTargetTest(unittest.TestCase):
+    """T4: 簡易課税の弥生の事業所へは、利用者が選んだ主たる事業区分を課税売上の税区分名に書く."""
+
+    def test_simplified_needs_a_main_category(self) -> None:
+        with self.assertRaises(jc.JournalConversionError) as caught:
+            jc.convert(_simplified_request(None), (EVIDENCE / "sheet_filled.csv").read_text(encoding="utf-8-sig"))
+        self.assertIn("黙って", str(caught.exception))
+
+    def test_sales_carry_the_chosen_category_and_reduced_purchase_stops(self) -> None:
+        result = jc.convert(_simplified_request("第三種"), (EVIDENCE / "sheet_filled.csv").read_text(encoding="utf-8-sig"))
+        self.assertIsNone(result.output_text)
+        partial = result.partial_text or ""
+        self.assertIn(",課税売上内三10%,", partial)
+        self.assertNotIn(",課税売上内10%,", partial)
+        self.assertNotIn("軽減8%", partial)  # 簡易での課対仕入内軽減8%適格 は未確認なので止まる
+        self.assertIn(",課対仕入内10%適格,", partial)
+
+
+class YayoiNextT2NamesTest(unittest.TestCase):
+    def test_t2_untaxed_names_are_registered_but_not_deduct_80(self) -> None:
+        names = {entry.name for entry in ct.TAX_NAME_TABLES[ct.YAYOI_IMPORT]}
+        self.assertTrue({"非課売上", "非課仕入", "輸出売上"} <= names)
+        # 弥生の区分80% は税額に10%全額を書く形（T2 B6）。JDL 免80 の税額（控除できる額）と意味が違うので登録しない
+        self.assertNotIn("課対仕入内10%区分80%", names)

@@ -43,6 +43,8 @@ TARGETS: dict[str, str] = {"freee": "freee", "mf": "MF", "yayoi": "弥生", "jdl
 VERIFIED_TARGETS = ("freee", "mf", "jdl")
 OUTPUT_ENCODING = {"freee": "utf-8", "mf": "utf-8", "yayoi": "cp932", "jdl": "cp932"}
 YAYOI_ACCOUNTINGS = yif.ACCEPTED_ACCOUNTING
+YAYOI_TAX_SYSTEMS = yif.ACCEPTED_TAX_SYSTEMS
+YAYOI_SIMPLIFIED_CATEGORIES = yif.SIMPLIFIED_CATEGORIES
 JDL_TAX_METHODS = ACCEPTED_TAX_METHODS
 MF_ROUNDINGS = mfi.OBSERVED_ROUNDINGS
 JDL_ROUNDINGS = jdi.OBSERVED_ROUNDINGS
@@ -76,6 +78,8 @@ class ConversionRequest:
     mf_rounding: str | None = None
     first_number: int = 1
     yayoi_accounting: str | None = None
+    yayoi_tax_system: str | None = None  # 弥生の事業所の課税方式（yif.ACCEPTED_TAX_SYSTEMS。利用者が確かめた値）
+    yayoi_simplified_category: str | None = None  # 簡易課税の弥生の事業所の主たる事業区分（利用者が選んだ値）
     jdl_rounding: str | None = None
     jdl_company: str | None = None  # 書き出し先の JDL の会社の経理方式・課税方式（jdi.JDL_COMPANIES。利用者が確かめた値）
     jdl_individual_confirmed: bool = False  # 個別対応方式の JDL の会社へ: 元の会社も個別対応方式で、用途区分を元の税区分のまま使うことを利用者が確かめた
@@ -225,6 +229,19 @@ def _check(request: ConversionRequest) -> None:
         raise JournalConversionError(
             f"変換先が JDL のときは、控除方式「{request.jdl_tax_method}」の会社にはまだ書き出せません"
             f"（対応: {'、'.join(jdi.ACCEPTED_TAX_METHODS)}）"
+        )
+
+
+def _check_yayoi_tax_system(request: ConversionRequest) -> None:
+    if request.yayoi_tax_system not in YAYOI_TAX_SYSTEMS:
+        raise JournalConversionError(
+            "変換先が弥生のときは、弥生の事業所の課税方式を確かめて選んでください"
+            f"（対応: {'、'.join(YAYOI_TAX_SYSTEMS)}）"
+        )
+    if request.yayoi_tax_system == yif.SIMPLIFIED and request.yayoi_simplified_category not in YAYOI_SIMPLIFIED_CATEGORIES:
+        raise JournalConversionError(
+            "簡易課税の弥生の事業所に書くときは、主たる事業区分（第一種〜第六種）を選んでください。"
+            "課税売上はすべてその区分で書きます（選ばないと、弥生が事業所の既定の区分を黙って付けます）"
         )
 
 
@@ -399,6 +416,8 @@ def convert(
             "変換先が弥生のときは、弥生の事業所設定の経理方式を確かめて選んでください"
             f"（対応: {'、'.join(YAYOI_ACCOUNTINGS)}）"
         )
+    if request.target == "yayoi":
+        _check_yayoi_tax_system(request)
     if request.target == "jdl" and request.jdl_rounding not in JDL_ROUNDINGS:
         raise JournalConversionError(
             "変換先が JDL のときは、JDL の会社の消費税の端数処理を確かめて選んでください"
@@ -433,7 +452,9 @@ def convert(
         render = jdi.render
     elif request.target == "yayoi":
         plans = yif.plan_entries(
-            entries, vendor, mapping, accounting=request.yayoi_accounting or "", probe=request.probe,
+            entries, vendor, mapping, accounting=request.yayoi_accounting or "",
+            tax_system=request.yayoi_tax_system or "", simplified_category=request.yayoi_simplified_category,
+            probe=request.probe,
             first_voucher_number=request.first_number,
         )
         render = yif.render
