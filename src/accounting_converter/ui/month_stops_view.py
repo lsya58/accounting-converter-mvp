@@ -89,50 +89,6 @@ def render_print_html(stops: MonthStops, *, company: str, source_name: str) -> s
     )
 
 
-def tax_reason(tax: str) -> str:
-    return f"{tax}は、JDLへの書き方をまだ確かめていません"
-
-
-def moneyforward_tax_stops(path, tax_values, *, answerable: int = 0) -> MonthStops:
-    """仮の取り出し口（製品化の month_stops ができるまで）: MF の仕訳帳CSVから、確かめていない税区分を使う仕訳を並べる.
-
-    どの税区分が止まりかは、税区分の確認（tax_review の SYSTEM_EVIDENCE）が決めたものだけを使う。ここでは判定しない.
-    同じ取引Noの行は1つの仕訳としてまとめ、金額は止まりの税区分がある行の金額を出す."""
-    import csv
-    from pathlib import Path
-
-    wanted = set(tax_values)
-    if not wanted:
-        return MonthStops((), answerable, source=path)
-    raw = Path(path).read_bytes()
-    for encoding in ("utf-8-sig", "cp932"):
-        try:
-            text = raw.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            continue
-    else:
-        return MonthStops((), answerable, ("元のファイルを読めなかったため、仕訳の一覧は出せません。",), source=path)
-    rows: list[StopRow] = []
-    for record in csv.DictReader(text.splitlines()):
-        for side, other in (("借方", "貸方"), ("貸方", "借方")):
-            tax = (record.get(f"{side}税区分") or "").strip()
-            if tax in wanted:
-                rows.append(StopRow(
-                    journal_no=(record.get("取引No") or "").strip(),
-                    date=(record.get("取引日") or "").strip(),
-                    debit=(record.get("借方勘定科目") or "").strip(),
-                    credit=(record.get("貸方勘定科目") or "").strip(),
-                    amount=f"{int(record.get(f'{side}金額(円)') or 0):,}" if (record.get(f"{side}金額(円)") or "").strip().lstrip("-").isdigit()
-                    else (record.get(f"{side}金額(円)") or "").strip(),
-                    tax=tax,
-                    description=(record.get("摘要") or "").strip(),
-                    reason=tax_reason(tax),
-                    kind=KIND_TAX,
-                ))
-    return MonthStops(tuple(rows), answerable, source=path)
-
-
 def _date_text(value) -> str:
     text = str(value or "")
     return text.replace("-", "/") if len(text) == 10 else text
@@ -146,6 +102,10 @@ def _amount_text(value) -> str:
     return f"{int(number):,}" if number == int(number) else f"{number:,}"
 
 
+def _joined(value) -> str:
+    return value if isinstance(value, str) else "・".join(str(v) for v in (value or ()))
+
+
 def from_product(stops, *, source=None) -> MonthStops:
     """製品化の controller.month_stops() の結果を、画面の一覧の形に直す（言葉と並べ方だけ。判定はしない）.
 
@@ -154,8 +114,8 @@ def from_product(stops, *, source=None) -> MonthStops:
         StopRow(
             journal_no=str(getattr(row, "number", "")),
             date=_date_text(getattr(row, "date", "")),
-            debit="・".join(getattr(row, "debit_accounts", ()) or ()),
-            credit="・".join(getattr(row, "credit_accounts", ()) or ()),
+            debit=_joined(getattr(row, "debit_accounts", "")),
+            credit=_joined(getattr(row, "credit_accounts", "")),
             amount=_amount_text(getattr(row, "amount", "")),
             tax=str(getattr(row, "tax", "") or ""),
             description=str(getattr(row, "description", "") or ""),

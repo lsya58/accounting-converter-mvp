@@ -729,19 +729,17 @@ class AccountingConverterController:
         )
         return self.state
 
-    @staticmethod
-    def _month_stops(state, tax_review, answerable: int):
-        """この月の止まり一覧（表示だけ）. 製品化の仕訳ごとの理由の口ができたら、そちらに置き換える."""
+    def _month_stops(self, state, tax_review, answerable: int):
+        """この月の止まり一覧（表示だけ）. 製品化の month_stops（仕訳1件ずつを prepare に当てる）を画面の形に直す."""
         from accounting_converter.ui import month_stops_view as msv
 
         if state.file_recognition is None or state.file_recognition.format is not RecognizedFormat.MONEYFORWARD:
             return None
-        evidence = {item.source_value for item in (tax_review.items if tax_review is not None else ())
-                    if item.action_owner == "SYSTEM_EVIDENCE"}
         try:
-            return msv.moneyforward_tax_stops(state.selected_file, evidence, answerable=answerable)
-        except (OSError, ValueError):
+            product = self.month_stops(state.selected_company_setting_id, state.selected_file)
+        except Exception:                   # 会社設定がまだない等: 一覧は出さず、これまで通りの案内にする
             return None
+        return msv.from_product(product, source=state.selected_file)
 
     @staticmethod
     def _jdl_environment_display(resolved) -> tuple[str, str]:
