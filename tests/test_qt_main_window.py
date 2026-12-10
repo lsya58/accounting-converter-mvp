@@ -156,6 +156,20 @@ class MainWindowTest(unittest.TestCase):
             self._click(window.home_page.action_buttons[0])
             self.assertEqual(window.current_page(), target)
 
+    def test_new_client_button_opens_company_add_and_cancel_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env, window = self._window(Path(tmp), select=False)
+            before = list(window.controller.state.companies)
+            opened = []
+            with mock.patch.object(mw.CompanyAddDialog, "exec",
+                                   lambda dialog: (opened.append(type(dialog).__name__), QDialog.DialogCode.Rejected)[-1]), \
+                    mock.patch.object(mw.AccountingConverterMainWindow, "_choose_input") as choose:
+                window.show_page("new_client")
+                QApplication.processEvents()
+            self.assertEqual(opened, ["CompanyAddDialog"])         # 9つのボタンの会社設定を通らない
+            self.assertEqual(list(window.controller.state.companies), before)
+            choose.assert_not_called()                              # やめたら、ファイル選びにも進まない
+
     def test_home_sample_button_opens_the_conversion_with_the_sample(self):
         with tempfile.TemporaryDirectory() as directory:
             env, window = self._window(directory, select=False)   # the samples are for before a file is chosen
