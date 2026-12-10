@@ -347,7 +347,7 @@ class MappingPanelTest(PagesTestBase):
         self.assertIn("控除不可", sign)
         self.assertIn("SIGNOFF", sign)
         self.assertIn("2明細行", sign)
-        self.assertIn("CLI", sign)
+        self.assertIn("開発側で", sign)
         self.assertEqual(panel.accountant_card.findChildren(QPushButton), [])
         # Phase 5B: the summary is shown first, the full text is folded (and nothing is lost)
         card = panel.accountant_card

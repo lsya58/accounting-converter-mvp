@@ -127,7 +127,7 @@ def make_button(text: str, kind: str = "secondary", *, description: str = "", sh
 MODES = {
     "view": "◇ 閲覧のみ（保存しません）",
     "trial": "◆ 試算（承認・保存していません）",
-    "unapproved": "? 未承認（承認は台帳CLIの正式手順で記録します）",
+    "unapproved": "? 未承認（承認は開発側で記録します）",
 }
 
 

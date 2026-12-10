@@ -498,3 +498,19 @@ class WorkStepsTest(unittest.TestCase):
         home = hv.build_home(state(), tax_context_text="JDL税設定: 確認済み")       # Yayoi, diagnosis not back yet
         self.assertEqual(self.statuses(home)[1], "now")
         self.assertIn("点検の前", home.steps[1].hint)
+
+
+class ConvertButtonReasonTest(unittest.TestCase):
+    """D4: ③ のボタンの横の1行は、押せない理由と行き先だけ（押せるかどうかは決めない）."""
+
+    def test_enabled_says_confirm_dialog_comes_first(self) -> None:
+        self.assertIn("確認画面", hv.convert_button_reason(state(), True))
+
+    def test_reasons_follow_work_order(self) -> None:
+        self.assertIn("① ファイルを入れる", hv.convert_button_reason(state(file=False), False))
+        self.assertIn("保存先", hv.convert_button_reason(state(), False))
+        out = Path("/data/out.csv")
+        pending = state(selected_output_file=out, pending_account_confirmations=2, pending_tax_confirmations=1)
+        self.assertIn("② 科目を合わせる", hv.convert_button_reason(pending, False))
+        self.assertIn("3件", hv.convert_button_reason(pending, False))
+        self.assertIn("詳しい点検", hv.convert_button_reason(state(selected_output_file=out), False))

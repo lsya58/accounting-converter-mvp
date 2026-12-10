@@ -462,3 +462,25 @@ def _ordered(actions: list[NextAction]) -> tuple[NextAction, ...]:
         else:
             merged[key] = action
     return tuple(merged.values())
+
+
+def convert_button_reason(state: AppState, conversion_enabled: bool) -> str:
+    """③ のボタンの横に出す1行: 押せないときの理由と、次にどこへ行くか.
+
+    表示だけ。押せるかどうかは今まで通り conversion_enabled が決める（ここでは判定しない）."""
+    if conversion_enabled:
+        return "押すと確認画面が出ます（まだ保存はしません）。"
+    if state.result_presentation is not None and state.result_presentation.successful:
+        return "作成しました。下の「変換結果」をご覧ください。"
+    if state.selected_file is None:
+        return "先に「① ファイルを入れる」で仕訳のファイルを選んでください。"
+    if state.selected_output_file is None:
+        return "先に上の「保存先を選ぶ…」で保存先を決めてください。"
+    pending = (state.pending_account_confirmations + state.pending_subaccount_confirmations
+               + state.pending_tax_confirmations)
+    if pending:
+        return f"「② 科目を合わせる」でまだ決めていないものが {pending:,}件あります。"
+    queue = state.review_work_queue
+    if queue is not None and queue.awaiting_tax_context and queue.source_path == state.selected_file:
+        return "「顧問先の設定」で JDL の税の設定を選んでください。"
+    return "まだ作れません。理由は「詳しい点検」で見られます。"

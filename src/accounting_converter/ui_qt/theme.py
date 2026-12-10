@@ -116,6 +116,7 @@ QLabel#title {{ font-size: 22px; font-weight: 600; }}
 QLabel#subtitle, QLabel#muted {{ color: {COLORS['muted']}; }}
 QLabel:disabled {{ color: {COLORS['disabled_text']}; }}
 QLabel#sectionTitle {{ font-size: 16px; font-weight: 600; }}
+QLabel#stepHeading {{ font-size: 14px; font-weight: 600; color: {COLORS['accent']}; margin-top: 4px; }}
 QLabel#statusTitle {{ font-size: 20px; font-weight: 700; }}
 QLabel#stepBadge {{
     color: {COLORS['accent']};
