@@ -8,8 +8,10 @@ from __future__ import annotations
 import dataclasses
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
 from accounting_converter.adapters.output.jdl import JdlTaxRounding
+from accounting_converter.adapters.output.jdl.tax_semantics import JdlTaxSemantic
 from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
 from accounting_converter.application.moneyforward_conversion_workflow import (
     REDUCED8_ROUNDING_REASON,
@@ -44,9 +46,13 @@ class Reduced8OpenTest(unittest.TestCase):
         line = run.output.decode("cp932").splitlines()[1].split(",")
         self.assertEqual(("8571", "仕　入", "軽減8%", "内税", "80"), (line[3], line[8], line[9], line[10], line[12]))
 
-    def test_purchase_with_subaccount_on_the_taxed_side_stops(self) -> None:
+    def test_purchase_with_subaccount_on_the_taxed_side_stops_except_8621(self) -> None:
+        # 税のある側の補助は 8621 だけ往復で一致（2026-12-09、tests/evidence/mf_jdl_batch_20261209 の a）
         run = _run(_row("1", "2027/03/01", "消耗品費", P8, 1080, "現金", "対象外", 1080, "架空", debit_sub="テスト補助01"),
                    subaccounts=PURCHASE_SUB)
+        self.assertEqual((), run.blocking_reasons)
+        run = _run(_row("1", "2027/03/01", "保険料", P8, 1080, "現金", "対象外", 1080, "架空", debit_sub="テスト補助01"),
+                   subaccounts=(("保険料", "テスト補助01", "0001"),))
         self.assertIsNone(run.output)
 
     def test_sales_only_on_the_round_tripped_accounts(self) -> None:
@@ -111,6 +117,22 @@ class Reduced8OpenTest(unittest.TestCase):
         line = JournalLine(side=Side.DEBIT, account="会議費", amount=Decimal("1080"), source_reference=SourceReference("synthetic.csv"),
                            tax_info=TaxInfo(category="課対仕入8%（軽）"))
         self.assertFalse(ev.is_mf_reduced8_line(line, None))
+        # 軽減8%の税区分は、MF の移行の画面で確認した行（is_mf_reduced8_line）でなければ組み立てに入らない
+        self.assertNotIn(JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value, ev.COMPOSABLE_TAX_IDENTITIES)
+        self.assertNotIn(JdlTaxSemantic.SALES_REDUCED_8_EXTERNAL.value, ev.COMPOSABLE_TAX_IDENTITIES)
+        # 税のある側の補助を許すプロフィールは、MF の根拠の表（と定義・出力前の検査）からしか使わない
+        src = Path(__file__).resolve().parents[1] / "src" / "accounting_converter"
+        users = {
+            path.relative_to(src).as_posix()
+            for path in src.rglob("*.py")
+            for name in ("MF_REDUCED8_PURCHASE_EXCLUDED_PROPORTIONAL_1111", "MF_REDUCED8_SALES_EXCLUDED_PROPORTIONAL_1111")
+            if name in path.read_text(encoding="utf-8")
+        }
+        self.assertEqual({
+            "adapters/output/jdl/models.py",
+            "adapters/output/jdl/preflight.py",
+            "application/moneyforward_tax_excluded_evidence.py",
+        }, users)
 
 
 if __name__ == "__main__":
