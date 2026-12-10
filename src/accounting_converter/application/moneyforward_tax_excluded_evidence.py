@@ -479,6 +479,25 @@ def reduced8_tax_gaps(line: JournalLine, side: str, tax: str, account: str, cont
     return tuple(gaps)
 
 
+def implicit_ten_percent_rounding_gap(amount: Decimal, side: str, tax: str, context: JdlTargetContext) -> str | None:
+    """元の CSV に税額がない 10% の行（MF の仕訳帳）は、出力側が 10/110 の切捨てで税額を書く.
+
+    JDL は送った税額をそのまま保つ（0877、6121 で切捨て 33132 が残った）。会社の端数処理で計算した値が切捨てと
+    違うと、黙って違う税額が入るので止める（端数が出ない金額と、切捨ての会社はそのまま）。"""
+    if tax not in {JdlTaxSemantic.PURCHASE_10_INTERNAL.value, JdlTaxSemantic.SALES_10_EXTERNAL.value}:
+        return None
+    floor = ten_percent_tax_amount(amount)
+    if {company_rounded_tax(amount, item) for item in _ROUNDING} == {floor}:
+        return None
+    rounding = context.purchase_tax_rounding if side == "DEBIT" else context.sales_tax_rounding
+    if rounding is JdlTaxRounding.UNCONFIRMED:
+        # 端数処理を記録していない会社（482件の実データの会社など）は今までどおり。画面の税設定では必ず選ぶ
+        return None
+    if company_rounded_tax(amount, rounding) != floor:
+        return "TAX10_COMPANY_ROUNDING_UNVERIFIED"
+    return None
+
+
 def context_is_verified(context: JdlTargetContext) -> bool:
     return bool(
         context.product == "JDL IBEX 出納帳"
@@ -749,6 +768,10 @@ def compose_capabilities(
             gap = explicit_tax_gap(explicit, line.amount, tax, context)
             if gap is not None:
                 gaps.append(gap)
+        else:
+            gap = implicit_ten_percent_rounding_gap(line.amount, side, tax, context)
+            if gap is not None:
+                gaps.append(gap)
         if (
             tax == JdlTaxSemantic.SALES_10_EXTERNAL.value
             and not _tax_rounding_is_unambiguous(line.amount)
@@ -835,10 +858,14 @@ def tax_amount_gaps(source: JournalEntry, signature, context: JdlTargetContext) 
     and half-up differ are verified only on SALES10_ROUNDING_VERIFIED_ACCOUNTS.
     """
     gaps = []
-    for line, (_, account, _, tax) in zip(source.lines, signature, strict=True):
+    for line, (side, account, _, tax) in zip(source.lines, signature, strict=True):
         explicit = line.tax_info.tax_amount if line.tax_info else None
         if explicit is not None:
             gap = explicit_tax_gap(explicit, line.amount, tax, context)
+            if gap is not None:
+                gaps.append(gap)
+        else:
+            gap = implicit_ten_percent_rounding_gap(line.amount, side, tax, context)
             if gap is not None:
                 gaps.append(gap)
         if (

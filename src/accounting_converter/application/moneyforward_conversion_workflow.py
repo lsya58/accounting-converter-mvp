@@ -218,6 +218,42 @@ REDUCED8_ROUNDING_REASON = (
     "「JDLの税設定」で端数処理を確かめてください。切捨て以外の会社では止めます。"
 )
 
+# MF の仕訳帳には税額がなく、10% の税額は切捨てで書く。会社の端数処理（四捨五入・切上げ）で計算すると違う額になる
+# 仕訳は、JDL に違う税額が黙って入るので止める（2026-12-10、パイロットの顧問先 B の設定で見つかった）
+TAX10_ROUNDING_REASON = (
+    "消費税に端数が出る仕訳です。JDL の会社の端数処理（四捨五入・切上げ）で計算した税額と、このソフトが書く税額（切捨て）が"
+    "1円違うため、確かめが済むまで止めています。端数が出ない仕訳は、そのまま取り込めます。お問い合わせ窓口にご連絡ください。"
+)
+
+# 画面の道では、端数処理を選んでいない会社に、端数の出る 10% の仕訳を書かない（全体レビュー 2026-12-10）。
+# 端数処理を記録していない古い会社設定（482件の実データの会社など）もここで止まり、「JDLの税設定」で選べば進む
+TAX_ROUNDING_UNCONFIRMED_REASON = (
+    "消費税に端数が出る仕訳があります。「JDLの税設定」で、JDL の会社の端数処理（売上・仕入）を選んでください。"
+)
+
+
+def _ten_percent_rounding_unconfirmed(entry, context) -> bool:
+    """MF の 10% の行（税額なし）で端数が出て、その側の会社の端数処理が未確認か."""
+    from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
+
+    from accounting_converter.adapters.output.jdl import JdlTaxRounding
+
+    for line in entry.lines:
+        info = line.tax_info
+        if info is None or info.tax_amount is not None:
+            continue
+        name = _route_tax_name(info.category or "")
+        if name not in {"課税仕入 10%", "課税売上 10%"}:
+            continue
+        raw = line.amount * Decimal(10) / Decimal(110)
+        if len({raw.quantize(Decimal("1"), rounding=item) for item in (ROUND_DOWN, ROUND_HALF_UP, ROUND_UP)}) == 1:
+            continue
+        rounding = context.purchase_tax_rounding if line.side is Side.DEBIT else context.sales_tax_rounding
+        if rounding is JdlTaxRounding.UNCONFIRMED:
+            return True
+    return False
+
+
 # 税込の会社で、補助のある科目に売上を入れる形は確かめていない（0003・0008 の往復は補助なし。補助つきの売上の
 # 往復は売上の課区が「売一種」だった元の会社だけ）。理由を示して止める
 INCLUDED_SALES_SUBACCOUNT_REASON = (
@@ -640,6 +676,10 @@ class MoneyForwardConversionWorkflow:
             JdlTargetContextLoader().to_json_text(context).encode("utf-8")
         ).hexdigest()
         for entry, mapped_entry in zip(entries, mapped_entries, strict=True):
+            if tax_excluded_proportional_context_verified(context) and _ten_percent_rounding_unconfirmed(entry, context):
+                reasons.append(TAX_ROUNDING_UNCONFIRMED_REASON)
+                unsupported.add(entry.id)
+                continue
             proportional_match = match_tax_excluded_proportional_evidence(
                 entry, mapped_entry, context, profile
             )
@@ -1043,6 +1083,8 @@ class MoneyForwardConversionWorkflow:
         )
         if reduced8 and {"JDL_TAX_ROUNDING_UNCONFIRMED", "EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED"} & set(fields):
             return REDUCED8_ROUNDING_REASON
+        if "TAX10_COMPANY_ROUNDING_UNVERIFIED" in fields:
+            return TAX10_ROUNDING_REASON
         return None
 
     @staticmethod
