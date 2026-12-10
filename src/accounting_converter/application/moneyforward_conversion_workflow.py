@@ -214,15 +214,15 @@ REDUCED8_SHAPE_REASON = (
     "この仕訳はその形ではないため止めています。1対1の仕訳に分けるか、お問い合わせ窓口にご連絡ください。"
 )
 REDUCED8_ROUNDING_REASON = (
-    "軽減8%の消費税に端数が出る仕訳は、JDL の会社の端数処理が「切捨て」のときだけ確かめています。"
-    "「JDLの税設定」で端数処理を確かめてください。切捨て以外の会社では止めます。"
+    "軽減8%の消費税に端数が出る仕訳は、JDL の会社の端数処理が「切捨て」「仕入の四捨五入」「売上の切上げ」のときだけ"
+    "確かめています。「JDLの税設定」で端数処理を確かめてください。ほかの端数処理の会社では止めます。"
 )
 
-# MF の仕訳帳には税額がなく、10% の税額は切捨てで書く。会社の端数処理（四捨五入・切上げ）で計算すると違う額になる
+# MF の仕訳帳には税額がなく、10% の税額は切捨て（0009 で確かめた 仕入 四捨五入・売上 切上げ の会社はその端数）で書く
 # 仕訳は、JDL に違う税額が黙って入るので止める（2026-12-10、パイロットの顧問先 B の設定で見つかった）
 TAX10_ROUNDING_REASON = (
-    "消費税に端数が出る仕訳です。JDL の会社の端数処理（四捨五入・切上げ）で計算した税額と、このソフトが書く税額（切捨て）が"
-    "1円違うため、確かめが済むまで止めています。端数が出ない仕訳は、そのまま取り込めます。お問い合わせ窓口にご連絡ください。"
+    "消費税に端数が出る仕訳です。この会社の端数処理（仕入の切上げ、売上の四捨五入）で計算した税額は、まだ確かめていないため"
+    "止めています（確かめ済みは 切捨て、仕入の四捨五入、売上の切上げ）。端数が出ない仕訳は、そのまま取り込めます。お問い合わせ窓口にご連絡ください。"
 )
 
 # 画面の道では、端数処理を選んでいない会社に、端数の出る 10% の仕訳を書かない（全体レビュー 2026-12-10）。
@@ -232,22 +232,21 @@ TAX_ROUNDING_UNCONFIRMED_REASON = (
 )
 
 
-# JDL の製造原価の区分（0009 の科目一覧 PDF、2026-12-10: 7231 期首材料棚卸高〜7931 他勘定振替高）。どのエビデンス会社でも
-# 往復していないので、課税仕入を入れる仕訳は止める（0009 の往復が済むまで。製造原価を使わない会社にはこのコードはない）
-MANUFACTURING_COST_CODES = range(7231, 7932)
+# JDL の製造原価の区分（0009 の科目一覧 PDF: 7231 期首材料棚卸高〜7931 他勘定振替高）。0009 の往復
+# （EVID-MF-JDL-35-5-MANUFACTURING-ROUNDING-0009-ROUNDTRIP-001）で 10% 仕入は区分全体、軽減8% 仕入は 7241 だけ開けた
 MANUFACTURING_COST_PURCHASE_REASON = (
-    "JDL の製造原価の科目（主要材料費・外注加工費など、7231〜7931）に、消費税のある仕入を入れる仕訳は、"
-    "まだ確かめていないため止めています。確かめが済むまでお待ちいただくか、お問い合わせ窓口にご連絡ください。"
+    "JDL の製造原価の科目（主要材料費・外注加工費など、7231〜7931）に軽減税率8%の仕入を入れる仕訳は、"
+    "主要材料費（7241）のほかはまだ確かめていないため止めています。確かめが済むまでお待ちいただくか、お問い合わせ窓口にご連絡ください。"
 )
 
 
 def _manufacturing_cost_purchase(entry, mapped_entry, context, profile) -> bool:
-    """課税仕入（10%・軽減8%）を、製造原価の区分の科目に入れる行があるか."""
+    """軽減8%の課税仕入を、往復で確かめた 7241 以外の製造原価の科目に入れる行があるか（10% の仕入は 0009 で区分全体を開けた）."""
     from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
 
     for source, mapped in zip(entry.lines, mapped_entry.lines, strict=True):
         name = _route_tax_name(source.tax_info.category or "") if source.tax_info is not None else ""
-        if not name.startswith("課税仕入"):
+        if not name.startswith("課税仕入") or "8%" not in name:
             continue
         identity = ev.canonical_target_identity(
             source_account=source.account, source_subaccount=source.sub_account, side=mapped.side.value,
@@ -255,7 +254,7 @@ def _manufacturing_cost_purchase(entry, mapped_entry, context, profile) -> bool:
             context=context, profile=profile,
         )
         code = identity.account_code or ""
-        if code.isdigit() and int(code) in MANUFACTURING_COST_CODES:
+        if ev.is_manufacturing_cost_account(code) and code not in ev.MANUFACTURING_REDUCED8_PURCHASE_VERIFIED_ACCOUNTS:
             return True
     return False
 

@@ -16,7 +16,6 @@ import os
 import unittest
 from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
-from unittest import mock
 
 from accounting_converter.adapters.output.jdl.models import JdlTaxRounding
 from accounting_converter.application import moneyforward_conversion_workflow as wf
@@ -69,9 +68,7 @@ def _tax(amount: Decimal, rate: Decimal, side: str, how: str) -> str:
 
 def _twin_output(rows) -> bytes:
     # 双子: 切捨ての会社（0002 型）で今の経路が書く出力
-    # 製造原価の止まり（PASS 前の安全側）はパック作成のときだけ外す。本番の判定は変えない。
-    with mock.patch.object(wf, "MANUFACTURING_COST_CODES", range(0)):
-        run = table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=rows, rounding=JdlTaxRounding.FLOOR)
+    run = table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=rows, rounding=JdlTaxRounding.FLOOR)
     if run.blocking_reasons:
         raise AssertionError(f"双子の形でも今の経路で変換できません: {run.blocking_reasons}")
     return run.output
@@ -127,26 +124,44 @@ class Pack0009Test(unittest.TestCase):
                          [(r[9], r[DEBIT_TAX], r[19], r[CREDIT_TAX]) for r in part2])
 
 
-class ManufacturingCostStopTest(unittest.TestCase):
-    """PASS までは製造原価（7231〜7931）への課税仕入を理由つきで止める."""
+B_ROUNDING = (JdlTaxRounding.CEILING, JdlTaxRounding.HALF_UP)  # (売上, 仕入) = 0009・顧問先 B
 
-    def _run(self, rows):
-        return table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=rows, rounding=JdlTaxRounding.FLOOR)
 
-    def test_manufacturing_purchases_stop_with_reason(self) -> None:
-        for row, _side, _how in PART1[6:]:
+class After0009PassTest(unittest.TestCase):
+    """0009 の PASS（2026-12-10）のあと: 一致した範囲だけ書く."""
+
+    def _run(self, rows, rounding=B_ROUNDING):
+        return table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=rows, rounding=rounding)
+
+    def test_b_company_writes_what_jdl_kept(self) -> None:
+        # 送る税額が会社の端数どおり（part1 の PASS 行）なら、パックと同じ税額を書く
+        expected = {"1": "101", "3": "101", "5": "247", "6": "247", "7": "101", "8": "100", "9": "80", "10": "100"}
+        for row, side, _how in PART1:
+            if row[0] not in expected:
+                continue
             with self.subTest(row[0]):
                 run = self._run((row,))
-                self.assertIn(wf.MANUFACTURING_COST_PURCHASE_REASON, run.blocking_reasons)
+                self.assertEqual((), tuple(run.blocking_reasons))
+                data = [r for r in csv.reader(io.StringIO(run.output.decode("cp932"), newline="")) if r and not r[0].startswith("//")]
+                self.assertEqual(expected[row[0]], data[0][DEBIT_TAX if side == "D" else CREDIT_TAX])
+
+    def test_manufacturing_reduced8_other_than_7241_stops(self) -> None:
+        row = _row("1", "2027/03/25", "外注加工費", P8, 1080, "現金", "対象外", 1080, "架空")
+        run = self._run((row,), JdlTaxRounding.FLOOR)
+        self.assertIsNone(run.output)
+        self.assertIn(wf.MANUFACTURING_COST_PURCHASE_REASON, run.blocking_reasons)
+
+    def test_manufacturing_ten_percent_opens_section_wide(self) -> None:
+        for name in ("主要材料費", "外注加工費", "消耗品費"):
+            row = _row("1", "2027/03/25", name, P10, 1100, "現金", "対象外", 1100, "架空")
+            with self.subTest(name):
+                self.assertEqual((), tuple(self._run((row,), JdlTaxRounding.FLOOR).blocking_reasons))
 
     def test_existing_accounts_still_write(self) -> None:
-        # 0002 型の 8661 仕入・6121 売上は止まる科目が増えない
+        # 0002 型の 8661 仕入・6121 売上は切捨ての会社で今までどおり
         for row, _side, _how in (PART1[1], PART1[3]):
             with self.subTest(row[0]):
-                run = self._run((row,))
-                self.assertNotIn(wf.MANUFACTURING_COST_PURCHASE_REASON, run.blocking_reasons)
-                self.assertEqual((), tuple(run.blocking_reasons))
-
+                self.assertEqual((), tuple(self._run((row,), JdlTaxRounding.FLOOR).blocking_reasons))
 
 if __name__ == "__main__":
     unittest.main()

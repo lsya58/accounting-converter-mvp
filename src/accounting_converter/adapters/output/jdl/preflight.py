@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import ROUND_DOWN, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Sequence
 
 from accounting_converter.domain.journal import JournalEntry, JournalLine, Side, TaxInfo
@@ -36,6 +36,7 @@ from .models import (
     JdlSubaccountIdentity,
     JdlTargetContext,
     JdlTaxationMethod,
+    JdlTaxRounding,
 )
 
 
@@ -1452,10 +1453,8 @@ class JdlOutputPreflight:
         elif info.tax_amount < 0 or info.tax_amount != info.tax_amount.to_integral_value():
             errors.append(self._error("JDL-OUT-TAX-AMOUNT", "消費税額は0以上の整数円で指定してください。", "tax", entry))
         else:
-            rate = expected_rate
-            observed_tax_amount = (tax_line.amount * rate / (Decimal("100") + rate)).quantize(
-                Decimal("1"),
-                rounding=ROUND_DOWN,
+            observed_tax_amount = self._verified_explicit_tax(
+                tax_line.amount, expected_rate, purchase=tax_side is Side.DEBIT
             )
             if info.tax_amount != observed_tax_amount:
                 errors.append(
@@ -1466,6 +1465,23 @@ class JdlOutputPreflight:
                         entry,
                     )
                 )
+
+    def _verified_explicit_tax(self, amount: Decimal, rate: Decimal, purchase: bool) -> Decimal:
+        """税抜の明示消費税額として通す値: 切捨て。ただし税抜・原則・一括比例で、仕入 四捨五入・売上 切上げの会社は
+        会社の端数で計算した値（EVID-MF-JDL-35-5-MANUFACTURING-ROUNDING-0009-ROUNDTRIP-001。ほかの組は切捨てのまま）."""
+        raw = amount * rate / (Decimal("100") + rate)
+        rounding = ROUND_DOWN
+        context = self.context
+        if (
+            context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED
+            and context.standard_taxation_confirmed
+            and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.PROPORTIONAL
+        ):
+            if purchase and context.purchase_tax_rounding is JdlTaxRounding.HALF_UP:
+                rounding = ROUND_HALF_UP
+            elif not purchase and context.sales_tax_rounding is JdlTaxRounding.CEILING:
+                rounding = ROUND_CEILING
+        return raw.quantize(Decimal("1"), rounding=rounding)
 
     def _validate_excluded_proportional_context(
         self, entry: JournalEntry, errors: list[ValidationResult]
@@ -1509,9 +1525,7 @@ class JdlOutputPreflight:
             return
         if expected[1]:
             rate = Decimal("8") if reduced else Decimal("10")
-            observed = (line.amount * rate / (Decimal("100") + rate)).quantize(
-                Decimal("1"), rounding=ROUND_DOWN
-            )
+            observed = self._verified_explicit_tax(line.amount, rate, purchase=line.side is Side.DEBIT)
             if info.tax_amount != observed:
                 errors.append(self._error("JDL-OUT-TAX-AMOUNT-PATTERN", "明示消費税額が検証済み10%・端数切捨てpatternと一致しません。", "tax", entry))
         elif info.tax_amount is not None or info.rate is not None:

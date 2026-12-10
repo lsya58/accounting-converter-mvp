@@ -89,22 +89,34 @@ class Reduced8OpenTest(unittest.TestCase):
                            tax_info=TaxInfo(category=P8))
         semantic = ev.JdlTaxSemantic.PURCHASE_REDUCED_8_INTERNAL.value
         self.assertEqual((), ev.reduced8_tax_gaps(line, "DEBIT", semantic, "8521", context))
+        # 仕入の四捨五入は 0009 で確かめた（会社の端数で書く）。仕入の切上げはまだ
         half_up = dataclasses.replace(context, purchase_tax_rounding=JdlTaxRounding.HALF_UP)
+        self.assertEqual((), ev.reduced8_tax_gaps(line, "DEBIT", semantic, "8521", half_up))
+        ceiling = dataclasses.replace(context, purchase_tax_rounding=JdlTaxRounding.CEILING)
         self.assertEqual(
             ("EXPLICIT_TAX_COMPANY_ROUNDING_UNVERIFIED",),
-            ev.reduced8_tax_gaps(line, "DEBIT", semantic, "8521", half_up),
+            ev.reduced8_tax_gaps(line, "DEBIT", semantic, "8521", ceiling),
         )
         # 端数が出ない金額（1,080 → 80）は、どの端数処理でも同じなので通る
         even = dataclasses.replace(line, amount=Decimal("1080"))
-        self.assertEqual((), ev.reduced8_tax_gaps(even, "DEBIT", semantic, "8521", half_up))
+        self.assertEqual((), ev.reduced8_tax_gaps(even, "DEBIT", semantic, "8521", ceiling))
         self.assertIn("切捨て", REDUCED8_ROUNDING_REASON)
 
     def test_half_up_company_stops_fractional_reduced8_through_the_screen_path(self) -> None:
-        # 画面と同じ道すじ（analyze → 保存 → prepare → execute）で、JDL の会社の端数処理が四捨五入のとき
+        # 画面と同じ道すじ（analyze → 保存 → prepare → execute）で、JDL の会社の端数処理が仕入 切上げ（未確認）のとき
         fractional = _row("1", "2027/03/02", "会議費", P8, 3334, "現金", "対象外", 3334, "架空")  # 246.96
-        run = _run(fractional, rounding=JdlTaxRounding.HALF_UP)
+        run = _run(fractional, rounding=JdlTaxRounding.CEILING)
         self.assertIsNone(run.output)
         self.assertIn(REDUCED8_ROUNDING_REASON, run.blocking_reasons)
+        # 売上の四捨五入（未確認）でも止まる
+        sales = _row("1", "2027/03/02", "普通預金", "対象外", 3334, "売上高", S8, 3334, "架空")  # 246.96
+        run = _run(sales, rounding=JdlTaxRounding.HALF_UP)
+        self.assertIsNone(run.output)
+        self.assertIn(REDUCED8_ROUNDING_REASON, run.blocking_reasons)
+        # 仕入 四捨五入の会社（0009 で確かめた）では 247 を書く
+        run = _run(fractional, rounding=JdlTaxRounding.HALF_UP)
+        self.assertEqual((), run.blocking_reasons)
+        self.assertEqual("247", run.output.decode("cp932").splitlines()[1].split(",")[12])
         # 端数が出ない金額（11,880 → 880）は、四捨五入の会社でも通る
         even = _row("1", "2027/03/04", "普通預金", "対象外", 11880, "雑収入", S8, 11880, "架空")
         run = _run(even, rounding=JdlTaxRounding.HALF_UP)
