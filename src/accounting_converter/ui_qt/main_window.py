@@ -710,6 +710,9 @@ class AccountingConverterMainWindow(QMainWindow):
         if key == "new_client":             # 「新しい顧問先を登録する」: 会社を追加 → JDL税設定 → 今月のファイル を続けて
             self.start_new_client()
             return
+        if key == "questions":              # 「質問に答える」: 1問ずつの質問カード（MF→JDL）
+            self.open_question_flow()
+            return
         if key == "stops":                  # 「作れない仕訳の一覧を見る」: ページではなく一覧の窓を開く
             self.open_month_stops()
             return
@@ -744,8 +747,19 @@ class AccountingConverterMainWindow(QMainWindow):
             JdlTaxContextConfirmationDialog(self.controller, company_id, self).exec()
         self._render(self.controller.state)
         self._prepare_if_complete()
-        self.show_page(hv.NAV_IMPORT)
-        self._choose_input()                # 今月の仕訳のファイルを選ぶ（やめてもよい）
+        self.start_monthly_import()         # 今月の仕訳のファイルを選び、質問カードへ（やめてもよい）
+
+    def open_question_flow(self) -> None:
+        """今月の取込の質問カード（MF→JDL）. 判定・保存・出力は今の口を呼ぶだけ."""
+        from .question_dialog import QuestionFlowDialog
+
+        state = self.controller.state
+        if not state.selected_company_setting_id or state.selected_file is None:
+            return
+        dialog = QuestionFlowDialog(self, labeler=target_label)
+        dialog.exec()
+        self._refresh_current_csv_readiness()
+        self.show_page(hv.NAV_OUTPUT if dialog.made else hv.NAV_HOME)
 
     def open_month_stops(self) -> None:
         """この月の止まり一覧（表示と印刷だけ。判定・保存・出力には触れない）."""
@@ -872,6 +886,9 @@ class AccountingConverterMainWindow(QMainWindow):
         self._render(self.controller.select_output_file(output))
         self._refresh_current_csv_readiness()
         state = self.controller.state
+        if hv.is_moneyforward(state):
+            self.open_question_flow()      # 質問カード: 1問ずつ答えて、最後に「作る」（2026-12-10）
+            return
         pending = (state.pending_account_confirmations + state.pending_subaccount_confirmations
                    + state.pending_tax_confirmations)
         self.show_page(hv.NAV_REVIEW if pending else hv.NAV_OUTPUT)
