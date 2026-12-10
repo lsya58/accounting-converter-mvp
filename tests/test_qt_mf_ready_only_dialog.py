@@ -1,0 +1,88 @@
+"""MF→JDL 止まった仕訳を外して残りだけで作る dialog (skipped where PySide6 is not installed). Synthetic data."""
+from __future__ import annotations
+
+from tests import _appdata_guard  # noqa: F401  (keeps tests away from the real application data)
+
+import os
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from accounting_converter.ui_qt.mf_ready_only_dialog import MfReadyOnlyDialog
+
+    PYSIDE6_AVAILABLE = True
+except ModuleNotFoundError:
+    PYSIDE6_AVAILABLE = False
+
+from accounting_converter.application import mf_jdl_ready_only as ro
+from tests.test_mf_jdl_ready_only import BASE, EXPORT, RETURN, _Fixture, _ok
+
+
+class _Controller:
+    """The real plan / write on a synthetic company (tests.test_mf_jdl_ready_only fixture)."""
+
+    def __init__(self, fx):
+        self.fx = fx
+        self.writes = 0
+
+    def plan_mf_ready_only(self, company_id, source_path):
+        return self.fx.plan()
+
+    def execute_mf_ready_only(self, company_id, source_path, plan, confirmation, output_path, company_name=""):
+        self.writes += 1
+        return ro.execute_ready_only(self.fx.source, self.fx.profile, self.fx.context, plan, confirmation,
+                                     Path(output_path), company_name=company_name)
+
+
+@unittest.skipUnless(PYSIDE6_AVAILABLE, "PySide6 is not installed")
+class MfReadyOnlyDialogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def _dialog(self, rows=BASE):
+        fx = _Fixture(rows)
+        self.addCleanup(fx.close)
+        controller = _Controller(fx)
+        dialog = MfReadyOnlyDialog(controller, "company-mf", fx.source)
+        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.close)
+        return dialog, controller, fx
+
+    def test_every_excluded_journal_must_be_ticked_before_writing(self):
+        dialog, controller, fx = self._dialog()
+        self.assertEqual(dialog.table.rowCount(), 2)
+        self.assertIn("14件", dialog.counts.text())
+        self.assertFalse(dialog.write_button.isEnabled())       # nothing pre-ticked
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        self.assertFalse(dialog.write_button.isEnabled())
+        self.assertIn("あと 1件", dialog.status.text())
+        dialog.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        self.assertTrue(dialog.write_button.isEnabled())
+        # the MF original row and 摘要 are on screen
+        texts = [dialog.table.item(r, c).text() for r in range(2) for c in range(dialog.table.columnCount())]
+        self.assertIn("架空 返品", texts)
+        dialog.write(fx.out / "B社.csv")
+        self.assertEqual(controller.writes, 1)
+        self.assertIn("2 件分足りません", dialog.status.text())
+        self.assertFalse(dialog.write_button.isEnabled())
+        self.assertTrue(dialog.result.output_path.exists())
+
+    def test_refused_month_has_no_checkboxes_and_no_write(self):
+        many = tuple(_ok(str(n)) for n in range(1, 4)) + (EXPORT, RETURN)   # 5件 → 上限1件、止まり2件
+        dialog, controller, _fx = self._dialog(many)
+        self.assertFalse(dialog.plan.allowed)
+        self.assertTrue(dialog.refusal.isVisible() or dialog.refusal.text())
+        self.assertFalse(dialog.write_button.isEnabled())
+        flags = dialog.table.item(0, 0).flags()
+        self.assertFalse(flags & Qt.ItemFlag.ItemIsUserCheckable)
+        self.assertEqual(controller.writes, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
