@@ -65,7 +65,7 @@ class RoundTripCard(QFrame):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         intro = QLabel("JDLに取り込んだ後、同じ期間をJDLから再出力したCSVと、このアプリの出力CSV・元データを照合します。"
-                       "既存の照合処理（コマンドラインと同じ判定）を使います。許容・承認はこの画面ではできません。")
+                       "既存の照合処理を使います。許容・承認はこの画面ではできません。")
         intro.setWordWrap(True)
         intro.setObjectName("muted")
         layout.addWidget(intro)

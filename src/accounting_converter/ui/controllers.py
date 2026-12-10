@@ -256,8 +256,7 @@ class AccountingConverterController:
             profiles=profiles,
             selected_profile_id=selected_id,
             user_message=(
-                "変換設定がまだ登録されていません。管理者から受け取った"
-                "変換設定ファイルを「設定を追加」から登録してください。"
+                "まだ顧問先が登録されていません。「会社を追加」から登録してください。"
                 if not profiles
                 else "保存済み変換設定を読み込みました。"
             ),
@@ -545,6 +544,7 @@ class AccountingConverterController:
         account_count = queue.account_settings
         subaccount_count = queue.subaccount_settings
         tax_count = queue.tax_human_settings
+        month_stops = self._month_stops(state, tax_review, account_count + subaccount_count + tax_count)
         guidance: list[str] = []
         if any(
             item.mapping_type == "ACCOUNT" and not item.available_targets
@@ -579,6 +579,7 @@ class AccountingConverterController:
                 unsupported_shape_count=review.unsupported_shape_count,
                 optional_field_blocker_count=review.optional_field_blocker_count,
                 review_work_queue=queue,
+                month_stops=month_stops,
                 messages=tuple(guidance),
                 user_message="確認が必要な項目があります。",
                 developer_error=None,
@@ -595,6 +596,7 @@ class AccountingConverterController:
                 unsupported_shape_count=review.unsupported_shape_count,
                 optional_field_blocker_count=review.optional_field_blocker_count,
                 review_work_queue=queue,
+                month_stops=month_stops,
                 messages=(),
             )
         return self.state
@@ -726,6 +728,18 @@ class AccountingConverterController:
             developer_error=None,
         )
         return self.state
+
+    def _month_stops(self, state, tax_review, answerable: int):
+        """この月の止まり一覧（表示だけ）. 製品化の month_stops（仕訳1件ずつを prepare に当てる）を画面の形に直す."""
+        from accounting_converter.ui import month_stops_view as msv
+
+        if state.file_recognition is None or state.file_recognition.format is not RecognizedFormat.MONEYFORWARD:
+            return None
+        try:
+            product = self.month_stops(state.selected_company_setting_id, state.selected_file)
+        except Exception:                   # 会社設定がまだない等: 一覧は出さず、これまで通りの案内にする
+            return None
+        return msv.from_product(product, source=state.selected_file)
 
     @staticmethod
     def _jdl_environment_display(resolved) -> tuple[str, str]:
