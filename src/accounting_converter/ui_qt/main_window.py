@@ -707,6 +707,9 @@ class AccountingConverterMainWindow(QMainWindow):
 
     def show_page(self, key: str) -> None:
         """Switch the visible page (view only: nothing is read, diagnosed or saved by switching)."""
+        if key == "new_client":             # 「新しい顧問先を登録する」: 会社を追加 → JDL税設定 → 今月のファイル を続けて
+            self.start_new_client()
+            return
         if key == "stops":                  # 「作れない仕訳の一覧を見る」: ページではなく一覧の窓を開く
             self.open_month_stops()
             return
@@ -719,6 +722,30 @@ class AccountingConverterMainWindow(QMainWindow):
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(partial.manual_html_path)))
             return
         self.nav.set_current(key)
+
+    def start_new_client(self) -> None:
+        """初めての顧問先を1本の流れで登録する（疑似体験: 9つのボタンが並ぶ会社設定の窓を通らない）.
+
+        使う窓は今までと同じ（会社を追加・JDL税設定の確認）。保存はそれぞれの窓の確認でだけ行う。どこでやめてもよい."""
+        before = {item.company_setting_id for item in self.controller.state.companies}
+        if CompanyAddDialog(self.controller, self).exec() != QDialog.DialogCode.Accepted:
+            self._render(self.controller.state)
+            return
+        state = self.controller.state
+        company_id = state.selected_company_setting_id
+        if not company_id or company_id in before:
+            self._render(state)
+            return
+        if self.controller.company_tax_context_pending(company_id):
+            QMessageBox.information(
+                self, "続けて JDL の税の設定を選びます",
+                "顧問先を登録しました。続けて、この顧問先の JDL の会社設定（課税方式・税込/税抜・端数処理など）を、"
+                "JDL の画面を見ながら選んでください。あとで「顧問先の設定」から選んでもかまいません。")
+            JdlTaxContextConfirmationDialog(self.controller, company_id, self).exec()
+        self._render(self.controller.state)
+        self._prepare_if_complete()
+        self.show_page(hv.NAV_IMPORT)
+        self._choose_input()                # 今月の仕訳のファイルを選ぶ（やめてもよい）
 
     def open_month_stops(self) -> None:
         """この月の止まり一覧（表示と印刷だけ。判定・保存・出力には触れない）."""
@@ -3192,8 +3219,9 @@ class CompanyMappingUpdateDialog(QDialog):
         if kind == "accounts":
             undecided = len(items) - same_name_count
             triage = QLabel(
-                f"決めてください {undecided}件（上に並べています）　／　名前が同じ {same_name_count}件（中身を見て確認してください。"
-                "「まとめて確認」でも、行ごとに中身を見てチェックします）"
+                f"決めてください {undecided}件（上に並べています）　／　名前が同じ {same_name_count}件"
+                + ("（1件ずつチェックしなくても、左上の青いボタン「候補のある科目をまとめて確認」で"
+                   "一覧にして、中身を見ながらまとめて確認できます）" if same_name_count else "")
             )
             triage.setObjectName("triageLine")
             triage.setWordWrap(True)

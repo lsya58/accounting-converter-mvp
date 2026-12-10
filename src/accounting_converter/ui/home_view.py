@@ -373,9 +373,12 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
     notes: list[str] = []
     review_journals: int | None = None
 
-    if company is None:
-        actions.append(NextAction("会社を選んでください（画面上部の「会社」）。会社がない場合は設定で追加します。",
-                                  "settings", "顧問先の設定へ（会社）", 1))
+    if company is None and not state.companies:
+        actions.append(NextAction("最初に、顧問先を登録します（名前・入力元・JDLの科目一覧PDF・JDLの税の設定を続けて選びます）。",
+                                  "new_client", "新しい顧問先を登録する", 1))
+    elif company is None:
+        actions.append(NextAction("顧問先を選んでください（画面上部の「会社」）。初めての顧問先は「新しい顧問先を登録する」から。",
+                                  "new_client", "新しい顧問先を登録する", 1))
     if state.selected_file is None:
         actions.append(NextAction("変換する仕訳データ（CSV / TXT）を選んでください。", "import", "① ファイルを入れる", 1))
         metrics = (
