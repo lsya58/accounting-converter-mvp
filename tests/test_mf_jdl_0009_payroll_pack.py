@@ -170,6 +170,15 @@ class After0009PayrollPassTest(unittest.TestCase):
         with self.subTest("credit_taxed"):
             self._stops(rows)
 
+    def test_partner_on_narrow_shapes_stops(self) -> None:
+        # 取引先つきは TRADE_PARTNER_DESCRIPTION_EVIDENCE に (1,2)・(1,3) がないため止まる（摘要の書き方を確かめていない）
+        for no in ("1", "3"):
+            rows = tuple(r for r in ROWS if r[0] == no)
+            first = list(rows[0])
+            first[5] = "架空商事"
+            with self.subTest(no):
+                self._stops((tuple(first), *rows[1:]))
+
     def test_nontaxable_purchase_opens_only_9261(self) -> None:
         accounts = dict(ACCOUNTS, **{"9271": ("手形売却損", "手形売却", "手形売却損")})
         row = _row("4", "2027/03/31", "手形売却損", NTP, 5000, "普通預金", N, 5000, "架空")
