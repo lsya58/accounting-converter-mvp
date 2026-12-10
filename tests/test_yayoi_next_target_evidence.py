@@ -168,3 +168,63 @@ class YayoiNextPartnerExactMatchTest(unittest.TestCase):
         credit = result.entries[13].lines[1]
         self.assertEqual("架空商店C ", credit.metadata.get(LINE_COUNTERPARTY_KEY))
         self.assertNotIn(LINE_COUNTERPARTY_SAME_AS_SUB_KEY, credit.metadata)
+
+
+T4 = Path(__file__).resolve().parent / "evidence" / "yayoi_next_target_t4"
+
+
+def _t4_rows(name: str) -> list[list[str]]:
+    text = (T4 / name).read_bytes().decode("cp932")
+    return [line.split(",") for line in text.split("\r\n") if line]
+
+
+def _t4_row(name: str, memo: str) -> list[str]:
+    return next(row for row in _t4_rows(name) if row[16] == memo)
+
+
+class YayoiNextTaxSettingsT4Test(unittest.TestCase):
+    """T4: 消費税設定を変えたときの Next の書き出し（架空データ, 2026-12-10）."""
+
+    def test_hashes(self) -> None:
+        expected = {
+            "probe_d.txt": "1b1b205e0a5a5634e45e481588d68d60e97324b5b904975709a6b7eec5aeb5c8",
+            "probe_e.txt": "86d4cae03f0c2e55938070ce0f65eff224ed65c731833836a544f325c98ae7de",
+            "next_online27_simplified.csv": "8ac478a79b62bdad3984daf14523b5ff5c83b63169b3bff9db5a1e042426094e",
+            "next_online27_taxincl_individual.csv": "c49bd3101088cde1633fa577d974a93d4c1a9eaaebd63bf55ae368b4a5b47bfc",
+            "next_online27_restored.csv": "9fb4a9a25c5bb550616db5288c443088c4b0bf5e24ac8952a220db2cfc132ddf",
+        }
+        for name, digest in expected.items():
+            self.assertEqual(sha256(T4 / name), digest, name)
+
+    def test_simplified_assigns_business_category_without_being_asked(self) -> None:
+        name = "next_online27_simplified.csv"
+        # 本則で入れてあった売上は第一種、種別なしで送った売上は事業所の既定（第五種）になる
+        self.assertEqual(_t4_row(name, "架空 売上")[13], "課税売上内一10%")
+        self.assertEqual(_t4_row(name, "架空D3 簡易 種別なし")[13], "課税売上内五10%")
+
+    def test_tax_included_export_has_no_tax_amounts(self) -> None:
+        rows = _t4_rows("next_online27_taxincl_individual.csv")
+        self.assertEqual(len(rows), 32)  # 28 仕訳・32 行
+        for row in rows:
+            self.assertEqual((row[9], row[15]), ("0", "0"))
+            self.assertNotIn("内", row[7] + row[13])
+        self.assertEqual(_t4_row("next_online27_taxincl_individual.csv", "架空D1 簡易一種")[13], "課税売上込10%")
+
+    def test_blank_tax_imported_while_tax_included_stays_zero(self) -> None:
+        name = "next_online27_restored.csv"
+        # 税込のときに税額空欄で入れた課税仕入は、税抜に戻しても 0 のまま
+        self.assertEqual(_t4_row(name, "架空E1 共対 税額空欄")[7:10], ["共対仕入内10%適格", "1106", "0"])
+        self.assertEqual(_t4_row(name, "架空E5 課対 税額空欄")[7:10], ["課対仕入内10%適格", "1106", "0"])
+        # 税額を書いた行は書いた値のまま、簡易の種別は一般に戻すと消える
+        self.assertEqual(_t4_row(name, "架空E3 税額切捨て値")[15], "100")
+        self.assertEqual(_t4_row(name, "架空D1 簡易一種")[13], "課税売上内10%")
+
+    def test_parser_reads_all_t4_exports(self) -> None:
+        for name, count in (
+            ("next_online27_simplified.csv", 23),
+            ("next_online27_taxincl_individual.csv", 28),
+            ("next_online27_restored.csv", 28),
+        ):
+            result = YayoiImportFormatParser().diagnose(T4 / name)
+            self.assertTrue(result.ok, name)
+            self.assertEqual(len(result.entries), count, name)
