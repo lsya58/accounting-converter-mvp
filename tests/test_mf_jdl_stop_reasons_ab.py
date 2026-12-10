@@ -62,11 +62,24 @@ class StopReasonsTest(unittest.TestCase):
     def test_account_not_verified_for_the_tax_is_named(self) -> None:
         text = self._reasons(_one("支払利息", "非課税仕入", 5000, "普通預金", N))
         self.assertIn("JDL の「支払利息」（9711）に非課税仕入を入れる形", text)
+        self.assertNotIn("科目を合わせる", text)  # 通すためだけに別の科目を選ばせない
 
     def test_fractional_sales_on_other_accounts_in_b_company(self) -> None:
         text = self._reasons(_one("普通預金", N, 1105, "雑収入", S10), B)
         self.assertIn("「雑収入」（9251）", text)
         self.assertIn("端数", text)
+        self.assertNotIn("6121", text)
+
+    def test_reason_falls_back_to_generic_text_when_building_it_fails(self) -> None:
+        from unittest import mock
+
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        rows = _one("支払利息", "非課税仕入", 5000, "普通預金", N)
+        with mock.patch.object(wf, "_unverified_shape_reason", side_effect=RuntimeError("boom")):
+            run = table.run_mf_journals(SETTING, (), accounts=ACCOUNTS, mf_rows=rows, rounding=R.FLOOR)
+        self.assertIsNone(run.output)  # 止まる判定はそのまま
+        self.assertIn(wf.UNVERIFIED_GENERIC_REASON, run.blocking_reasons)
 
     def test_common_shapes_still_write(self) -> None:
         for rows in (

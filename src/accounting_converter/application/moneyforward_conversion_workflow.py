@@ -401,7 +401,16 @@ _SEMANTIC_LABELS = {
 
 
 def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
-    """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）."""
+    """確かめた範囲の外で止まる仕訳の理由を、利用者が見て分かる言葉で返す（判定は変えない）.
+
+    理由を作る途中で例外が出ても画面を落とさず、一般の文に戻す（止まる判定はそのまま）。"""
+    try:
+        return _unverified_shape_reason(entry, mapped_entry, profile, context)
+    except Exception:  # noqa: BLE001 - 理由の文を作れないだけで、止める判定は呼び出し側に残る
+        return UNVERIFIED_GENERIC_REASON
+
+
+def _unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
     from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
 
     names = [
@@ -451,13 +460,12 @@ def unverified_shape_reason(entry, mapped_entry, profile, context) -> str:
         if capability is not None and code and not capability.covers(code):
             return (
                 f"JDL の「{mapped.account}」（{code}）に{label}を入れる形は、まだ JDL への取込を確かめていないため止めています。"
-                "「② 科目を合わせる」で確かめた科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+                "お問い合わせ窓口にご連絡ください。"
             )
         if ev.implicit_ten_percent_rounding_gap(source.amount, mapped.side.value, semantic, context, code):
             return (
                 f"消費税に端数が出る{label}を「{mapped.account}」（{code}）に入れる形は、この会社の端数処理では"
-                "まだ確かめていないため止めています（端数の出る売上は 売上高 6121 で確かめています）。"
-                "お問い合わせ窓口にご連絡ください。"
+                "まだ確かめていないため止めています。お問い合わせ窓口にご連絡ください。"
             )
     return UNVERIFIED_GENERIC_REASON
 
