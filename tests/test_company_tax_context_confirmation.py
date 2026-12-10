@@ -235,6 +235,10 @@ class CompanyTaxContextConfirmationTests(unittest.TestCase):
             subaccount_context_mappings=restamp(base.subaccount_context_mappings)))
         self.companies.create(company_setting_id="company-2", display_name="架空会社2",
                               conversion_profile_id="profile-2", context_source=dup_draft)
+        # 下書きの科目一覧でも、名前が重なる科目は「コード 名前」のキー、正式名は元の名前（JDL→JDL の確認画面が使う）
+        draft_accounts, _subs, _disabled = self.companies.target_master_inventory("company-2")
+        draft_keyed = {item.target_master_code: (item.mapping_value, item.target_formal_name) for item in draft_accounts}
+        self.assertEqual(("5001 重複名", "重複名"), draft_keyed["5001"])
         self.service.confirm_taxable_included("company-2", confirmed=True)
         CompanyVoucherRowLimitService(self.companies, self.profiles).set("company-2", 16, confirmed=True)
         added_source = self.root / "dup-added.pdf"
