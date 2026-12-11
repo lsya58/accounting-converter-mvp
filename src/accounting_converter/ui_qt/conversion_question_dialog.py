@@ -192,7 +192,7 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
 
     def _card_source_software(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._two_buttons(layout, question, ("はい、弥生会計 Next から書き出しました", {"from_yayoi_next": True}),
-                          ("いいえ、デスクトップ版です", {"from_yayoi_next": False}))
+                          ("いいえ・分からない", {"from_yayoi_next": False}))
 
     def _card_description_option(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._two_buttons(layout, question, ("摘要に入れる", {"carry_description": True}),
@@ -284,33 +284,48 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
             return
         result = self.result
         partial = not result.complete
-        if result.ready == 0:
+        self.exclusion = ccv.exclusion_plan(self._request(), result) if partial else None
+        if result.ready == 0 or (self.exclusion is not None and not self.exclusion.allowed):
             layout.addWidget(_label("まだ作れません。", "pageTitle"))
-            layout.addWidget(_label(result.summary() + "\n\n" + result.report))
+            layout.addWidget(_label(self.exclusion.refusal() if self.exclusion is not None else result.summary()))
+            self._option_rows(layout)
             return
         layout.addWidget(_label(qf.make_title(self.client, self.facts.first_date, self.facts.last_date, result.ready),
                                 "pageTitle"))
-        self.output = mi.new_output_path(self.output_folder, self.client, self.today, ccv.related_paths)
+        if partial:
+            self.output = ccv.excluded_output_path(self.output_folder, self.client, self.today, result.stopped)
+            layout.addWidget(_label(
+                f"作れない {result.stopped:,}仕訳は、1件ずつ確かめてから外します（あとで JDL に手で入力します）。"
+                + ccv.shortage_text(result.stopped)))
+        else:
+            self.output = mi.new_output_path(self.output_folder, self.client, self.today, ccv.related_paths)
         place = _label(f"作る場所: {self.output.parent}\nファイル名: {self.output.name}（同じ名前のファイルは上書きしません）",
                        "detailText")
         layout.addWidget(place)
-        for line in qf.option_lines(self.source, self.answers, self.facts):
-            row = QHBoxLayout()
-            row.addWidget(_label(line, "detailText"), 1)
-            change = QPushButton("変える")
-            field = "carry_description" if line.startswith("摘要") else "drop_reference"
-            change.clicked.connect(lambda _checked=False, field=field: self._change_option(field))
-            row.addWidget(change)
-            layout.addLayout(row)
+        self._option_rows(layout)
+        if not self.setup.row_limit_known:
+            layout.addWidget(_label(
+                f"JDL の振替伝票の行数が分からないので、{self.setup.row_limit}行として扱っています"
+                "（顧問先の設定で JDL の伝票の行数を入れると、外す仕訳が減ることがあります）。", "detailText"))
         if result.business_category_note:       # 事業区分・用途区分は税務の判断に関わるので、作る前に見せる
             layout.addWidget(_label(result.business_category_note, "detailText"))
-        make_text = (f"作れない仕訳 {result.stopped:,}件を外して、{result.ready:,}仕訳で作る" if partial
+        make_text = (f"外す {result.stopped:,}仕訳を1件ずつ確かめる（{result.ready:,}仕訳で作る）" if partial
                      else f"{result.ready:,}仕訳の取込ファイルを作る")
         self.make_button = self._primary(make_text, lambda: self._make(partial))
         layout.addWidget(self.make_button, 0, Qt.AlignmentFlag.AlignLeft)
         move = QPushButton("場所を変える…")
         move.clicked.connect(self._choose_folder)
         layout.addWidget(move, 0, Qt.AlignmentFlag.AlignLeft)
+
+    def _option_rows(self, layout: QVBoxLayout) -> None:
+        """覚えた答え（2か月目からは聞かない）を1行ずつ出し、そこから変えられるようにする."""
+        for line, field in qf.option_lines(self.source, self.answers, self.facts):
+            row = QHBoxLayout()
+            row.addWidget(_label(line, "detailText"), 1)
+            change = QPushButton("変える")
+            change.clicked.connect(lambda _checked=False, field=field: self._change_option(field))
+            row.addWidget(change)
+            layout.addLayout(row)
 
     def _change_option(self, field: str) -> None:
         from dataclasses import replace
@@ -328,11 +343,17 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
         result = self.result
         if result is None:
             return
-        path = mi.new_output_path(self.output_folder, self.client, self.today, ccv.related_paths)
         try:
             if partial:
-                jc.write_partial(path, result)
+                plan = self.exclusion
+                confirm = ExcludeConfirmDialog(plan, self)
+                if confirm.exec() != QDialog.DialogCode.Accepted:
+                    return
+                path = ccv.excluded_output_path(self.output_folder, self.client, self.today, len(plan.items))
+                self.manual_path = ccv.write_excluded(path, result, plan, confirm.confirmed(), client=self.client,
+                                                      source_name=ccv.SOURCE_NAMES[self.source])
             else:
+                path = mi.new_output_path(self.output_folder, self.client, self.today, ccv.related_paths)
                 jc.write_output(path, result)
             self.store.save_sheet(self.client, self.source, self.sheet)
         except (ValueError, OSError) as error:
@@ -351,8 +372,10 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
                  "2. 取り込んだ件数が合っているか確かめる",
                  "3. 下の「JDLと見比べる確認表を作る（印刷用）」で、JDL の仕訳と見比べる"]
         if partial:
-            steps.append(f"4. 外した仕訳は「{jc.stopped_list_path(path).name}」を見て、JDL に手で入れる")
+            steps.append(f"4. 外した仕訳は「{ccv.manual_html_path(path).name}」（印刷用）を見て、JDL に手で入れる")
         layout.addWidget(_label("\n".join(steps)))
+        if partial and self.result is not None:
+            layout.addWidget(_label(ccv.shortage_text(self.result.stopped), "sectionTitle"))
         if self.result is not None and self.result.business_category_note:
             layout.addWidget(_label(self.result.business_category_note, "detailText"))
         buttons = QHBoxLayout()
@@ -374,12 +397,65 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
         result = self.result
         data = ics.CheckSheetInput(
             self.saved_path, f"{ccv.SOURCE_NAMES[self.source]} → JDL", client=self.client,
-            stopped=ics.stopped_reasons(result.stopped_csv) if partial and result is not None else (),
             notes=(result.business_category_note,) if result is not None and result.business_category_note else (),
-            partial=f"作れない {result.stopped:,}仕訳を外して作ったファイルです。" if partial and result is not None else "")
+            partial=(f"作れない {result.stopped:,}仕訳を外して作ったファイルです（数は出した仕訳で数えています）。"
+                     + ccv.shortage_text(result.stopped)) if partial and result is not None else "")
         try:
             path = ics.write_sheet(data)
         except (OSError, ValueError, UnicodeDecodeError) as error:
             QMessageBox.warning(self, "確認表を作れませんでした", str(error))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+class ExcludeConfirmDialog(QDialog):
+    """外す仕訳を1件ずつ確かめる（MF の「外して残りで作る」と同じ決まり。全部にチェックしたときだけ作れる）."""
+
+    def __init__(self, plan: ccv.ExclusionPlan, parent=None) -> None:
+        super().__init__(parent)
+        self.plan = plan
+        self.setWindowTitle("外す仕訳を1件ずつ確かめる")
+        self.resize(980, 520)
+        layout = QVBoxLayout(self)
+        layout.addWidget(_label(
+            f"次の {len(plan.items)}仕訳は、このアプリではまだ作れません。1件ずつ見て、JDL に手で入力するものにチェックしてください。"
+            "すべてにチェックすると、残りの仕訳で取込ファイルを作ります。", "sectionTitle"))
+        layout.addWidget(_label(ccv.shortage_text(len(plan.items))))
+        headers = ["確かめた", *ccv.MANUAL_HEADER]
+        self.table = QTableWidget(len(plan.items), len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        for row, item in enumerate(plan.items):
+            tick = QTableWidgetItem()
+            tick.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            tick.setCheckState(Qt.CheckState.Unchecked)       # 最初は空（確かめるのは人）
+            self.table.setItem(row, 0, tick)
+            for column, value in enumerate((item.source_row, item.date, item.debit, item.credit, item.amount, item.taxes,
+                                            item.description, "・".join(item.reasons)), start=1):
+                self.table.setItem(row, column, QTableWidgetItem(value))
+        self.table.resizeColumnsToContents()
+        layout.addWidget(self.table, 1)
+        buttons = QHBoxLayout()
+        self.ok_button = QPushButton()
+        self.ok_button.setObjectName("primaryButton")
+        self.ok_button.setMinimumHeight(40)
+        self.ok_button.clicked.connect(self.accept)
+        buttons.addWidget(self.ok_button)
+        cancel = QPushButton("やめる")
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+        self.table.itemChanged.connect(lambda _item: self._update())
+        self._update()
+
+    def confirmed(self) -> list[str]:
+        return [item.entry_id for row, item in enumerate(self.plan.items)
+                if self.table.item(row, 0).checkState() == Qt.CheckState.Checked]
+
+    def _update(self) -> None:
+        done = len(self.confirmed())
+        total = len(self.plan.items)
+        self.ok_button.setEnabled(done == total)
+        self.ok_button.setText(f"この {total}仕訳を外して、残り {self.plan.ready:,}仕訳で作る（確かめた {done} / {total}）")

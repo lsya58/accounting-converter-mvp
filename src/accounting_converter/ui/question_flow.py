@@ -239,11 +239,15 @@ def build_conversion_questions(rows, setup, *, source: str, answers, facts, labe
     return QuestionPlan(tuple(questions))
 
 
-def option_lines(source: str, answers, facts) -> tuple[str, ...]:
-    """作るカードに出す、覚えた答え（2か月目からは聞かずに、ここから変えられるようにする）."""
+def option_lines(source: str, answers, facts) -> tuple[tuple[str, str], ...]:
+    """作るカードに出す、覚えた答え（2か月目からは聞かずに、ここから変えられるようにする）. (文, 答えの名前)."""
     lines = []
+    if source == "yayoi_next" and answers.from_yayoi_next:
+        lines.append(("元のファイル: 弥生会計 Next から書き出したファイル（前回の答え）", "from_yayoi_next"))
     if source == "freee" and facts.has_descriptions and answers.carry_description is not None:
-        lines.append("摘要: " + ("取引先・取引内容を入れる" if answers.carry_description else "取引先・取引内容は入れない") + "（前回どおり）")
+        lines.append(("摘要: " + ("取引先・取引内容を入れる" if answers.carry_description else "取引先・取引内容は入れない")
+                      + "（前回どおり）", "carry_description"))
     if source == "freee" and facts.has_reference_numbers and answers.drop_reference is not None:
-        lines.append("管理番号: " + ("外す（外した番号は一覧に残す）" if answers.drop_reference else "外さない") + "（前回どおり）")
+        lines.append(("管理番号: " + ("外す（外した番号は一覧に残す）" if answers.drop_reference else "外さない") + "（前回どおり）",
+                      "drop_reference"))
     return tuple(lines)

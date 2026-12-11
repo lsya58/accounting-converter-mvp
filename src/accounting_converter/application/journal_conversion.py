@@ -115,6 +115,8 @@ class ConversionResult:
     format_changes: tuple = ()             # 利用者の選択で直した摘要（format_fixes.FormatChange）
     dropped_references: tuple = ()         # 利用者の選択で外した freee の管理番号（(仕訳, 管理番号)）
     carried_descriptions: int = 0          # 利用者の選択で取引先名・明細の文言を摘要に入れた freee の仕訳の数
+    # 止まった仕訳と、その止まりのコード（(仕訳ID, (コード, …))）。外して作るかの確認に使う（判定は変えない・読むだけ）
+    blocked: tuple[tuple[str, tuple[str, ...]], ...] = ()
     business_category_note: str = ""       # JDL の会社で、簡易課税の事業区分（売N種）・個別対応方式の用途区分の書き方のお知らせ（税務の判断に関わる）
 
     @property
@@ -535,6 +537,7 @@ def convert(
         dropped_references=dropped_references,
         carried_descriptions=carried_count,
         business_category_note=category_note,
+        blocked=tuple((plan.entry_id, tuple(plan.blockers)) for plan in plans if not plan.ready),
     )
 
 

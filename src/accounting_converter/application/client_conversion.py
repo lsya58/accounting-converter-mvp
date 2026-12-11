@@ -86,6 +86,7 @@ class ClientJdlSetup:
     jdl_rounding: str | None = None
     simplified_category: str | None = None
     row_limit: int = DEFAULT_ROW_LIMIT
+    row_limit_known: bool = False           # JDL の振替伝票入力行数を人が入れたか（入れていなければ 16 として扱う）
     problems: tuple[str, ...] = ()          # これがあると作れない（理由は画面にそのまま出す）
 
     @property
@@ -177,7 +178,8 @@ def setup_from_context(context: JdlTargetContext | None) -> ClientJdlSetup:
     return ClientJdlSetup(
         accounts=tuple(dict.fromkeys(accounts)), choosable=tuple(dict.fromkeys(choosable)), unique_names=unique,
         jdl_company=company, jdl_tax_method=method, jdl_rounding=rounding, simplified_category=category,
-        row_limit=context.voucher_row_limit or DEFAULT_ROW_LIMIT, problems=tuple(problems),
+        row_limit=context.voucher_row_limit or DEFAULT_ROW_LIMIT, row_limit_known=context.voucher_row_limit is not None,
+        problems=tuple(problems),
     )
 
 
@@ -355,20 +357,173 @@ def related_paths(output: Path) -> tuple[Path, ...]:
 
 def convert(setup: ClientJdlSetup, request: jc.ConversionRequest, sheet_text: str,
             over_limit: Sequence[str] = ()) -> jc.ConversionResult:
-    """今の journal_conversion.convert をそのまま呼ぶ。行数を超える仕訳は外し、止まった仕訳の一覧に足す."""
+    """今の journal_conversion.convert をそのまま呼ぶ。行数を超える仕訳は、作れない仕訳として扱う
+    （出力には入れない。外して作るかは、本人が1件ずつ確かめる。exclusion_plan を見ること）."""
     if not over_limit:
         return jc.convert(request, sheet_text)
     result = jc.convert(request, sheet_text, already_output=over_limit)
-    reason = f"1つの仕訳の行数が、JDL の振替伝票の {setup.row_limit}行を超えています"
-    buffer = io.StringIO()
-    writer = csv.writer(buffer, lineterminator="\r\n")
-    for entry_id in over_limit:
-        writer.writerow([entry_id, reason, "事務所", "JDL で伝票を分けて手で入力してください"])
-    stopped_csv = result.stopped_csv or ",".join(jc.STOPPED_LIST_HEADER) + "\r\n"
     total = result.total + len(over_limit)
     partial = result.partial_text if result.partial_text is not None else result.output_text
     return replace(
         result, total=total, output_text=None, partial_text=partial if result.ready else None,
-        stopped_csv=stopped_csv.rstrip("\r\n") + "\r\n" + buffer.getvalue(),
         excluded_already_output=0,
+        blocked=result.blocked + tuple((entry_id, (ROW_LIMIT_CODE,)) for entry_id in over_limit),
     )
+
+
+# ---------------------------------------------------------------------------------------------- 外して作る（MF と同じ決まり）
+# PR 164（MF→JDL）と同じ: 外せるのは、まだ JDL で確かめていない形・税区分で止まった仕訳だけ。本人が1件ずつ確かめたときだけ。
+# 上限は全体の1割（切り上げ）、最大10件、最低1件。人が答えれば消える止まりが1件でもあれば、月全体を止める。
+ROW_LIMIT_CODE = "SYSTEM_EVIDENCE:JDL_VOUCHER_ROW_LIMIT"
+EXCLUDABLE_PREFIX = "SYSTEM_EVIDENCE:"
+MANUAL_HEADER = ("元の行", "日付", "借方科目", "貸方科目", "金額（借方合計）", "税区分", "摘要", "止まった理由")
+
+
+def exclusion_limit(total: int) -> int:
+    from accounting_converter.application.mf_jdl_ready_only import exclusion_limit as mf_limit
+
+    return mf_limit(total)
+
+
+def shortage_text(count: int) -> str:
+    from accounting_converter.application.mf_jdl_ready_only import SHORTAGE_TEXT
+
+    return SHORTAGE_TEXT.format(n=count)
+
+
+@dataclass(frozen=True)
+class StoppedItem:
+    entry_id: str
+    source_row: str
+    date: str
+    debit: str
+    credit: str
+    amount: str
+    taxes: str
+    description: str
+    reasons: tuple[str, ...]
+    excludable: bool
+
+
+@dataclass(frozen=True)
+class ExclusionPlan:
+    total: int
+    ready: int
+    items: tuple[StoppedItem, ...]
+    limit: int
+
+    @property
+    def answerable(self) -> tuple[StoppedItem, ...]:
+        return tuple(item for item in self.items if not item.excludable)
+
+    @property
+    def allowed(self) -> bool:
+        return bool(self.items) and self.ready > 0 and not self.answerable and len(self.items) <= self.limit
+
+    def refusal(self) -> str:
+        if self.answerable:
+            reasons = "、".join(dict.fromkeys(reason for item in self.answerable for reason in item.reasons))
+            return (f"{len(self.answerable)}仕訳は、元のファイルを直せば作れる理由で止まっています（{reasons}）。"
+                    "元のソフトで直して書き出し直すと、全件で作れます。")
+        if len(self.items) > self.limit:
+            return (f"作れない仕訳が {len(self.items)}件あり、外して作れる上限（{self.limit}件。全体の1割・最大10件）を超えています。"
+                    "この月は、このアプリでは作れません（JDL で手入力するか、ご相談ください）。")
+        return "作れる仕訳がありません。"
+
+
+def _side(entry, side: str) -> str:
+    return "／".join(dict.fromkeys(
+        (line.account or "") + (f"（{line.sub_account}）" if line.sub_account else "")
+        for line in entry.lines if getattr(line.side, "value", str(line.side)).lower().startswith(side)))
+
+
+def _description(entry) -> str:
+    """書き出しと同じ読み方の摘要（行ごとの摘要があればそれを並べる）."""
+    rows = journal_physical_rows(entry)
+    texts = [row.description for row in rows if row.description] if rows is not None else []
+    return "／".join(dict.fromkeys(texts)) or (entry.description or "")
+
+
+def exclusion_plan(request: jc.ConversionRequest, result: jc.ConversionResult) -> ExclusionPlan:
+    from accounting_converter.application import freee_target as ft
+
+    entries = {entry.id: entry for entry in jc.load_entries(request)}
+    items = []
+    for entry_id, codes in result.blocked:
+        entry = entries.get(entry_id)
+        reasons = tuple(dict.fromkeys(
+            "1つの仕訳の行数が、JDL の振替伝票の行数を超えています" if code == ROW_LIMIT_CODE
+            else ft.describe_blocker(code, "JDL").reason for code in codes))
+        excludable = bool(codes) and all(code.startswith(EXCLUDABLE_PREFIX) for code in codes)
+        if entry is None:
+            items.append(StoppedItem(entry_id, "", "", "", "", "", "", "", reasons, excludable))
+            continue
+        debit_total = sum((line.amount for line in entry.lines
+                           if getattr(line.side, "value", str(line.side)).lower().startswith("d")), start=0)
+        taxes = "／".join(dict.fromkeys(line.tax_info.category for line in entry.lines
+                                         if line.tax_info and line.tax_info.category))
+        items.append(StoppedItem(
+            entry_id, str(entry.source_reference.row_number or ""), entry.date.isoformat() if entry.date else "",
+            _side(entry, "d"), _side(entry, "c"), f"{debit_total:,}", taxes, _description(entry), reasons, excludable))
+    return ExclusionPlan(result.total, result.ready, tuple(items), exclusion_limit(result.total))
+
+
+def manual_csv(plan: ExclusionPlan) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    writer.writerow(MANUAL_HEADER)
+    for item in plan.items:
+        writer.writerow((item.source_row, item.date, item.debit, item.credit, item.amount, item.taxes, item.description,
+                         "・".join(item.reasons)))
+    return buffer.getvalue()
+
+
+def manual_html(plan: ExclusionPlan, client: str, source_name: str, output_name: str) -> str:
+    from html import escape
+
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{escape(value)}</td>" for value in (
+            item.source_row, item.date, item.debit, item.credit, item.amount, item.taxes, item.description,
+            "・".join(item.reasons))) + "</tr>"
+        for item in plan.items)
+    head = "".join(f"<th>{escape(name)}</th>" for name in MANUAL_HEADER)
+    return (
+        "<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><title>手入力の一覧</title>"
+        "<style>body{font-family:sans-serif;margin:24px}table{border-collapse:collapse;font-size:12px}"
+        "td,th{border:1px solid #999;padding:4px 6px;text-align:left}</style></head><body>"
+        f"<h1>JDL に手で入力する仕訳（{escape(client)}）</h1>"
+        f"<p>{escape(source_name)} のファイルから作った「{escape(output_name)}」に入れなかった仕訳です。"
+        f"<strong>{escape(shortage_text(len(plan.items)))}</strong></p>"
+        f"<table><tr>{head}</tr>{rows}</table></body></html>")
+
+
+def excluded_output_path(folder: Path, client: str, today, count: int) -> Path:
+    """MF と同じく、名前に「_一部_外したN件」を付ける（全件ではないことが名前で分かる）."""
+    from accounting_converter.application import monthly_import as mi
+
+    base = Path(mi.output_name(client, today))
+    for index in range(1, 1000):
+        suffix = "" if index == 1 else f"_{index}"
+        candidate = folder / f"{base.stem}_一部_外した{count}件{suffix}{base.suffix}"
+        if not any(path.exists() for path in related_paths(candidate) + (manual_html_path(candidate),)):
+            return candidate
+    raise FileExistsError("保存先の名前を決められませんでした。")
+
+
+def manual_html_path(output: Path) -> Path:
+    return output.with_name(output.stem + "_手入力の一覧.html")
+
+
+def write_excluded(path: Path, result: jc.ConversionResult, plan: ExclusionPlan, confirmed: Sequence[str],
+                   *, client: str, source_name: str) -> Path:
+    """本人が1件ずつ確かめた仕訳だけを外して書く。確かめていない仕訳が残っていれば何も書かない."""
+    if not plan.allowed:
+        raise jc.JournalConversionError(plan.refusal())
+    if set(confirmed) != {item.entry_id for item in plan.items}:
+        raise jc.JournalConversionError("外す仕訳を、1件ずつすべて確かめてください。")
+    html_path = manual_html_path(path)
+    if html_path.exists():
+        raise FileExistsError(f"同じ名前のファイルがあるため上書きしません: {html_path.name}")
+    jc.write_partial(path, replace(result, stopped_csv=manual_csv(plan)))
+    html_path.write_text(manual_html(plan, client, source_name, path.name), encoding="utf-8")
+    return html_path
