@@ -32,7 +32,7 @@ from accounting_converter.ui import question_flow as qf
 from accounting_converter.infrastructure.local_diagnostic_log import log_local_exception
 
 from .components import MessageBar
-from .flow_parts import FlowFooter, show_notice
+from .flow_parts import FlowFooter, help_button, show_notice
 from .resolution_center import report_company_name
 
 
@@ -587,7 +587,11 @@ class QuestionFlowDialog(QDialog):
         sheet = QPushButton("JDLと見比べる確認表を作る（印刷用）")
         sheet.setMinimumHeight(40)
         sheet.clicked.connect(lambda: self._make_check_sheet(partial))
-        layout.addWidget(sheet, 0, Qt.AlignmentFlag.AlignLeft)
+        row = QHBoxLayout()
+        row.addWidget(sheet)
+        row.addWidget(help_button(self))        # JDL での取込の手順（CSV入力・退避）
+        row.addStretch(1)
+        layout.addLayout(row)
         self.sheet_button = sheet
         self.footer.set_back(None)
         self.stop_button.setVisible(False)

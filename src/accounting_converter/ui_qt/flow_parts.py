@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QPushButton, QTextBrowser, QVBoxLayout, QWidget
+
+from accounting_converter.ui import jdl_help
 
 from .components import MessageBar
 
@@ -98,3 +100,32 @@ def show_notice(bar: MessageBar, level: str, what: str, why: str = "", how: str 
     """3行の知らせ（MessageBar の見た目のまま）. level は info / success / warning / error."""
     bar.show_message(level, notice_html(what, why, how), html=True)
     bar.setAccessibleDescription(" ".join(filter(None, (what, why, how))))
+
+
+HELP_BUTTON_TEXT = "JDL での手順を見る"
+
+
+class JdlHelpDialog(QDialog):
+    """JDL での操作手順（仕訳の取込・売掛先/買掛先の取込・科目一覧PDF）. 読むだけ."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(jdl_help.TITLE)
+        self.resize(820, 680)
+        layout = QVBoxLayout(self)
+        self.browser = QTextBrowser()
+        self.browser.setOpenExternalLinks(False)
+        self.browser.setMarkdown(jdl_help.MARKDOWN)
+        layout.addWidget(self.browser, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+def help_button(parent) -> QPushButton:
+    """どの画面からでも同じ手順を開くボタン."""
+    button = QPushButton(HELP_BUTTON_TEXT)
+    button.setObjectName("subtleButton")
+    button.setAccessibleName(HELP_BUTTON_TEXT)
+    button.clicked.connect(lambda _checked=False: JdlHelpDialog(parent).exec())
+    return button
