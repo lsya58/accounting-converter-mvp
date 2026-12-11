@@ -5,7 +5,10 @@ The page shows a ui.home_view.HomePresentation; it computes nothing itself and w
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+)
 
 from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation
 
@@ -23,13 +26,15 @@ class HomePage(QWidget):
     sample_mf_jdl_requested = Signal()
     readiness_requested = Signal()
     monthly_requested = Signal()
+    client_month_requested = Signal(str)      # 顧問先の一覧の「今月分を取り込む」（company_setting_id）
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        scroll, layout = scroll_page("今日の作業", "いまどの段階か、次に何をするかを表示します（この画面では何も保存しません）。",
-                                     name="homeContent")
+        scroll, layout = scroll_page(
+            "今月の取込", "顧問先を選んで、今月のファイルを入れてください。聞きたいことがあれば、1問ずつお聞きします。",
+            name="homeContent")
         outer.addWidget(scroll)
         self.scroll = scroll
         # 「閲覧のみ」の帯はホームでは出さない（アプリ全体で保存できないように読めるため）
@@ -38,6 +43,51 @@ class HomePage(QWidget):
         layout.addWidget(self.mode_banner)
         self.message = ui.MessageBar()
         layout.addWidget(self.message)
+        self.notice = ui.MessageBar()       # 取込の知らせ（何が・なぜ・どうすれば）。ホームの再描画では消さない
+        self.notice.setObjectName("messageBar")
+        layout.addWidget(self.notice)
+
+        # 顧問先の一覧（R1 2026-12-11）: 行ごとに「今月分を取り込む」。押すとその顧問先を選んで、今月のファイルを選ぶ
+        # （選んだあとは今までと同じ毎月の取込の口。ここでは何も読まず、何も保存しない）
+        self.clients_card = QFrame()
+        self.clients_card.setObjectName("card")
+        clients = QVBoxLayout(self.clients_card)
+        clients.setContentsMargins(20, 16, 20, 16)
+        clients.setSpacing(10)
+        clients_head = QHBoxLayout()
+        clients_title = QLabel("顧問先")
+        clients_title.setObjectName("sectionTitle")
+        clients_head.addWidget(clients_title)
+        self.clients_count = QLabel("")
+        self.clients_count.setObjectName("muted")
+        clients_head.addWidget(self.clients_count)
+        clients_head.addStretch(1)
+        self.new_client_button = ui.make_button(
+            "＋ 新しい顧問先を登録する", "secondary",
+            description="顧問先の名前・入力元・JDL の科目一覧PDF → JDL の税の設定 → 今月のファイル、の順に進みます")
+        self.new_client_button.clicked.connect(lambda _checked=False: self.navigate.emit("new_client"))
+        clients_head.addWidget(self.new_client_button)
+        clients.addLayout(clients_head)
+        self.clients_table = QTableWidget(0, 4)
+        self.clients_table.setObjectName("clientsTable")
+        self.clients_table.setAccessibleName("顧問先の一覧")
+        self.clients_table.setHorizontalHeaderLabels(["顧問先", "入力元", "設定", ""])
+        self.clients_table.verticalHeader().setVisible(False)
+        self.clients_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.clients_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.clients_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.clients_table.setShowGrid(False)
+        header = self.clients_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in (1, 2, 3):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        clients.addWidget(self.clients_table)
+        self.clients_empty = QLabel("まだ顧問先がありません。「＋ 新しい顧問先を登録する」から始めてください。")
+        self.clients_empty.setObjectName("muted")
+        self.clients_empty.setWordWrap(True)
+        clients.addWidget(self.clients_empty)
+        self.client_buttons: dict[str, QPushButton] = {}
+        layout.addWidget(self.clients_card)
 
         # 3つのステップ（いまどこか）と、次にやること（大きいボタンは1つだけ）。表示だけで、判定は今の仕組みのまま
         self.steps_bar = QFrame()
@@ -196,6 +246,38 @@ class HomePage(QWidget):
         self.action_buttons: list = []
         self.actions_widget: QWidget | None = None
         self.presentation: HomePresentation | None = None
+
+    def render_clients(self, companies, selected_id: str | None = None) -> None:
+        """顧問先の一覧（CompanyOption の並びをそのまま出すだけ）. 選んでいる顧問先の行のボタンを主ボタンにする."""
+        table = self.clients_table
+        table.setRowCount(len(companies))
+        self.client_buttons = {}
+        for row, company in enumerate(companies):
+            name = QTableWidgetItem(company.display_name)
+            font = name.font()
+            font.setBold(True)
+            name.setFont(font)
+            table.setItem(row, 0, name)
+            table.setItem(row, 1, QTableWidgetItem(f"{company.source_label} → JDL" if company.source_label else ""))
+            table.setItem(row, 2, QTableWidgetItem(company.status_label))
+            selected = company.company_setting_id == selected_id
+            button = QPushButton("今月分を取り込む")
+            button.setObjectName("primaryButton" if selected else "")
+            button.setAccessibleName(f"{company.display_name} の今月分を取り込む")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _checked=False, cid=company.company_setting_id: self.client_month_requested.emit(cid))
+            cell = QWidget()
+            cell_row = QHBoxLayout(cell)
+            cell_row.setContentsMargins(6, 4, 6, 4)
+            cell_row.addWidget(button)
+            table.setCellWidget(row, 3, cell)
+            self.client_buttons[company.company_setting_id] = button
+        table.resizeRowsToContents()
+        table.setVisible(bool(companies))
+        self.clients_empty.setVisible(not companies)
+        self.clients_count.setText(f"{len(companies)}件" if companies else "")
+        height = table.horizontalHeader().height() + sum(table.rowHeight(r) for r in range(table.rowCount())) + 4
+        table.setFixedHeight(min(max(height, 60), 420))
 
     def render(self, presentation: HomePresentation, *, busy: bool = False) -> None:
         """Re-rendering (e.g. when the background diagnosis arrives) keeps the reader's scroll position."""

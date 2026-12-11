@@ -91,6 +91,7 @@ from .freee_trial_dialog import FreeeTrialDiagnosisDialog
 from .jdl_account_registration_dialog import JdlAccountRegistrationDialog
 from .sample_mf_jdl_dialog import SampleMfJdlDialog
 from .journal_conversion_dialog import JournalConversionDialog
+from .flow_parts import show_notice
 from .navigation import NavigationRail
 from .pages import scroll_page
 from .pages.home import HomePage
@@ -274,7 +275,8 @@ class AccountingConverterMainWindow(QMainWindow):
         row = QHBoxLayout(root)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        self.nav = NavigationRail(hv.NAV_ITEMS, self, compact_items=hv.NAV_COMPACT, pending_mark=hv.NAV_PENDING_MARK)
+        self.nav = NavigationRail(hv.NAV_ITEMS, self, compact_items=hv.NAV_COMPACT, pending_mark=hv.NAV_PENDING_MARK,
+                                  sections=hv.NAV_SECTIONS)
         row.addWidget(self.nav)
         right = QWidget()
         right.setObjectName("page")
@@ -327,6 +329,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.home_page.sample_mf_jdl_requested.connect(self.open_sample_mf_jdl)
         self.home_page.readiness_requested.connect(self.open_client_readiness)
         self.home_page.monthly_requested.connect(self.start_monthly_import)
+        self.home_page.client_month_requested.connect(self.start_client_month)
         self.home_page.refresh_requested.connect(lambda: self._start_home_overview(force=True))
         self._add_page(hv.NAV_HOME, self.home_page)
 
@@ -726,6 +729,17 @@ class AccountingConverterMainWindow(QMainWindow):
             return
         self.nav.set_current(key)
 
+    def start_client_month(self, company_id: str) -> None:
+        """顧問先の一覧の「今月分を取り込む」: その顧問先を選んでから、今までの毎月の取込（ファイルを選ぶ）へ."""
+        if self.controller.state.selected_company_setting_id != company_id:
+            index = self.company_combo.findData(company_id)
+            if index < 0:
+                return
+            self.company_combo.setCurrentIndex(index)       # 今の選び方（_select_company）と同じ口
+            if self.controller.state.selected_company_setting_id != company_id:
+                return
+        self.start_monthly_import()
+
     def start_new_client(self) -> None:
         """初めての顧問先を1本の流れで登録する（疑似体験: 9つのボタンが並ぶ会社設定の窓を通らない）.
 
@@ -858,9 +872,10 @@ class AccountingConverterMainWindow(QMainWindow):
 
         company_id = self.controller.state.selected_company_setting_id
         if not company_id:
-            QMessageBox.information(
-                self, "今月分のファイルを選ぶ",
-                "先に、画面上の「会社」で顧問先を選んでください。初めての顧問先は「会社を追加」から登録します。")
+            self.show_page(hv.NAV_HOME)
+            show_notice(self.home_page.notice, "warning", "顧問先が選ばれていません",
+                        "どの顧問先のファイルか分からないと、科目の対応を使えないためです。",
+                        "下の一覧で、顧問先の行の「今月分を取り込む」を押してください。初めての顧問先は「＋ 新しい顧問先を登録する」から。")
             return
         settings = app_settings()
         if path is None:
@@ -882,7 +897,14 @@ class AccountingConverterMainWindow(QMainWindow):
         self._select_input(path)
         state = self.controller.state
         if state.selected_file is None or state.selected_company_setting_id != company_id:
-            return    # 読めない形式など: 画面に出ている理由のまま
+            # 読めない形式など: 理由はホームの知らせにも出す（① の画面に出るだけだと、ホームでは何も起きないように見える）
+            self.show_page(hv.NAV_HOME)
+            show_notice(self.home_page.notice, "error", f"{path.name} を読めませんでした",
+                        state.user_message or "仕訳のファイルの形が、このアプリで読める形ではありませんでした。",
+                        "顧問先の会計ソフトから「仕訳帳」の CSV を出し直して、もう一度「今月分を取り込む」を押してください。"
+                        "元のファイルは変えていません。")
+            return
+        self.home_page.notice.clear_message()
         folder = Path(str(settings.value(mi.settings_key(company_id, "output"), "") or path.parent))
         if not folder.is_dir():
             folder = path.parent
@@ -942,7 +964,7 @@ class AccountingConverterMainWindow(QMainWindow):
         ):
             self.recognition_label.setText(
                 self.recognition_label.text()
-                + "\nfreeeの仕訳帳CSVのようです。JDL へ変換するときは、「今日の作業」で顧問先を選び、"
+                + "\nfreeeの仕訳帳CSVのようです。JDL へ変換するときは、「今月の取込」で顧問先の行の「今月分を取り込む」を押し、"
                 "「今月分のファイルを選ぶ…」からこのファイルを選んでください（質問に答えると JDL 取込ファイルを作れます）。"
             )
 
@@ -1810,6 +1832,8 @@ class AccountingConverterMainWindow(QMainWindow):
         )
         self.company_combo.setCurrentIndex(selected_index)
         self.company_combo.blockSignals(False)
+        if hasattr(self, "home_page"):
+            self.home_page.render_clients(state.companies, state.selected_company_setting_id)
         self.file_name_label.setText(state.selected_file.name if state.selected_file else "")
         self.recognition_label.setText(presentation.recognition_text)
         self.recognition_card.setVisible(state.selected_file is not None)
