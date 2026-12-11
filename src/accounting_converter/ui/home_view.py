@@ -564,3 +564,27 @@ def convert_button_reason(state: AppState, conversion_enabled: bool) -> str:
     if blocked:
         return f"このアプリでは作れないものが {blocked:,}{unit} あるため、全件は作れません（「作れない仕訳の一覧を見る」）。"
     return "まだ作れません。理由は「詳しい点検」で見られます。"
+
+
+def month_status_text(status) -> tuple[str, str]:
+    """顧問先の一覧の「前回の作業」（今月の記録をそのまま言うだけ。ファイルを読み直した結果ではない）.
+
+    返すのは（文、状態）。状態は components.STATUSES のキー（READY / BLOCK / PENDING / NOT_STARTED）."""
+    state = getattr(status, "state", "NOT_STARTED") or "NOT_STARTED"
+    when = ""
+    recorded = getattr(status, "recorded_at", "") or ""
+    if recorded:
+        from datetime import datetime
+
+        try:
+            local = datetime.fromisoformat(recorded.replace("Z", "+00:00")).astimezone()
+            when = f"{local.month}/{local.day} "
+        except ValueError:
+            when = ""
+    if state == "DONE":
+        return f"{when}作りました（{status.made:,}仕訳）", "READY"
+    if state == "DONE_WITH_EXCLUDED":
+        return f"{when}作りました（{status.made:,}仕訳・手入力 {status.excluded:,}）", "BLOCK"
+    if state == "QUESTIONS_LEFT":
+        return f"{when}途中です（聞きたいことが あと{status.questions_left:,}問）", "PENDING"
+    return "今月はまだです", "NOT_STARTED"

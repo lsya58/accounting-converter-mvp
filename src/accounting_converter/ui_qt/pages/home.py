@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
-from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation
+from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation, month_status_text
 
 from .. import components as ui
 from . import scroll_page
@@ -242,7 +242,7 @@ class HomePage(QWidget):
         self.actions_widget: QWidget | None = None
         self.presentation: HomePresentation | None = None
 
-    def render_clients(self, companies, selected_id: str | None = None) -> None:
+    def render_clients(self, companies, selected_id: str | None = None, statuses: dict | None = None) -> None:
         """顧問先の一覧（CompanyOption の並びをそのまま出すだけ）. 選んでいる顧問先の行のボタンを主ボタンにする."""
         grid = self.clients_grid
         while grid.count():
@@ -253,8 +253,9 @@ class HomePage(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self.client_buttons = {}
-        self.client_rows: list[tuple[str, str, str]] = []
-        for column, text in enumerate(("顧問先", "入力元", "設定")):
+        self.client_rows: list[tuple[str, str, str, str]] = []
+        statuses = statuses or {}
+        for column, text in enumerate(("顧問先", "入力元", "前回の作業（今月）", "設定")):
             head = QLabel(text)
             head.setObjectName("muted")
             grid.addWidget(head, 0, column)
@@ -263,6 +264,9 @@ class HomePage(QWidget):
             name.setObjectName("clientName")
             name.setWordWrap(True)
             source = QLabel(f"{company.source_label} → JDL" if company.source_label else "")
+            work_text, work_key = month_status_text(statuses.get(company.company_setting_id))
+            work = ui.StatusBadge(work_key, work_text)
+            work.setToolTip("この PC で前回この顧問先の作業をしたときの記録です（ファイルを読み直した結果ではありません）")
             status = QLabel(company.status_label)
             status.setObjectName("muted")
             button = QPushButton("今月分を取り込む")
@@ -272,10 +276,10 @@ class HomePage(QWidget):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(
                 lambda _checked=False, cid=company.company_setting_id: self.client_month_requested.emit(cid))
-            for column, widget in enumerate((name, source, status, button)):
-                grid.addWidget(widget, row, column)
+            for column, widget in enumerate((name, source, work, status, button)):
+                grid.addWidget(widget, row, column, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.client_buttons[company.company_setting_id] = button
-            self.client_rows.append((company.display_name, source.text(), company.status_label))
+            self.client_rows.append((company.display_name, source.text(), company.status_label, work_text))
         self.clients_table.setVisible(bool(companies))
         self.clients_empty.setVisible(not companies)
         self.clients_count.setText(f"{len(companies)}件" if companies else "")

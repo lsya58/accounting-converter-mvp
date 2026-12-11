@@ -729,6 +729,17 @@ class AccountingConverterMainWindow(QMainWindow):
             return
         self.nav.set_current(key)
 
+    def _month_statuses(self, state) -> dict:
+        """顧問先の一覧の「前回の作業」: 今月の記録を読むだけ（表示にだけ使う。判定には使わない）."""
+        reader = getattr(self.controller, "read_month_status", None)
+        statuses = {}
+        for company in state.companies:
+            try:
+                statuses[company.company_setting_id] = reader(company.company_setting_id) if reader else None
+            except Exception as exc:      # 記録が読めなくても一覧は出す
+                log_local_exception("month_status_read", exc)
+        return statuses
+
     def start_client_month(self, company_id: str) -> None:
         """顧問先の一覧の「今月分を取り込む」: その顧問先を選んでから、今までの毎月の取込（ファイルを選ぶ）へ."""
         if self.controller.state.selected_company_setting_id != company_id:
@@ -778,7 +789,10 @@ class AccountingConverterMainWindow(QMainWindow):
                 self.controller.record_month_status(
                     state.selected_company_setting_id, "QUESTIONS_LEFT", questions_left=left)
         self._refresh_current_csv_readiness()
-        self.show_page(hv.NAV_OUTPUT if dialog.made else hv.NAV_HOME)
+        # 全件作った: 結果の画面（確認表のボタンがある）。外して作った・やめた: ホームの一覧（前回の作業が出る）
+        # （外して作ったあとに ③ を開くと「変換できません」と出て、作れなかったように見えた）
+        full = dialog.made and hv.partial_output(self.controller.state) is None
+        self.show_page(hv.NAV_OUTPUT if full else hv.NAV_HOME)
 
     def open_month_stops(self) -> None:
         """この月の止まり一覧（表示と印刷だけ。判定・保存・出力には触れない）."""
@@ -1851,7 +1865,7 @@ class AccountingConverterMainWindow(QMainWindow):
         self.company_combo.setCurrentIndex(selected_index)
         self.company_combo.blockSignals(False)
         if hasattr(self, "home_page"):
-            self.home_page.render_clients(state.companies, state.selected_company_setting_id)
+            self.home_page.render_clients(state.companies, state.selected_company_setting_id, self._month_statuses(state))
         self.file_name_label.setText(state.selected_file.name if state.selected_file else "")
         self.recognition_label.setText(presentation.recognition_text)
         self.recognition_card.setVisible(state.selected_file is not None)
