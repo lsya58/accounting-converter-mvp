@@ -758,6 +758,11 @@ class AccountingConverterMainWindow(QMainWindow):
             return
         dialog = QuestionFlowDialog(self, labeler=target_label)
         dialog.exec()
+        if not dialog.made:
+            left = len(dialog.plan.questions)      # 「あとで」にした問いも残りに数える
+            if left:      # 質問を残して閉じた: ホームの一覧に「前回の作業: 聞きたいことが残っています」
+                self.controller.record_month_status(
+                    state.selected_company_setting_id, "QUESTIONS_LEFT", questions_left=left)
         self._refresh_current_csv_readiness()
         self.show_page(hv.NAV_OUTPUT if dialog.made else hv.NAV_HOME)
 
