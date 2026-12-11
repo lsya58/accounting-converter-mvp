@@ -158,9 +158,11 @@ def setup_from_context(context: JdlTargetContext | None) -> ClientJdlSetup:
     for item in context.account_master:
         if not item.target_master_code:
             continue
-        line = f"{item.target_master_code} {item.target_name}"
+        # target_name は JDL の略名称（「事務用品」）。名前は正式名（「事務用品費」）で出し、名前でも正式名で比べる
+        name = item.target_formal_name or item.target_name
+        line = f"{item.target_master_code} {name}"
         accounts.append(line)
-        key = normalize(item.target_name)
+        key = normalize(name)
         names[key] += 1
         if item.target_master_code not in parents_with_subs:
             choosable.append(line)

@@ -34,7 +34,7 @@ def context(**changes) -> JdlTargetContext:
     values = dict(
         product="JDL", version="35.5", accounts=frozenset(name for _, name in accounts),
         tax_processing_mode=JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED,
-        account_master=tuple(JdlAccountIdentity(name, code, name, name) for code, name in accounts),
+        account_master=tuple(JdlAccountIdentity(name, code, name[:4], name) for code, name in accounts),
         subaccounts=(JdlSubaccountIdentity("普通預金", "架空銀行", "0001", "0001", "架空銀行", True, "1131", "架空銀行"),),
         standard_taxation_confirmed=True, taxation_method=JdlTaxationMethod.STANDARD,
         input_tax_credit_method=JdlInputTaxCreditMethod.PROPORTIONAL,
@@ -103,6 +103,17 @@ class QuestionsTest(unittest.TestCase):
         plan = qf.build_conversion_questions([], setup, source="yayoi_next", answers=ccv.ClientAnswers(),
                                              facts=ccv.FileFacts(1))
         self.assertEqual([q.kind for q in plan.questions], [qf.SOURCE_SOFTWARE])
+
+
+class KeepNameTest(unittest.TestCase):
+    def test_same_name_jdl_account_with_code_does_not_add_the_name_to_the_description(self):
+        from accounting_converter.application import sheet_choices as sc
+
+        sheet = "\ufeff" + ",".join(["h"] * 14) + "\r\n" + "雑収入,,1" + "," * 11 + "\r\n" + "架空費,,1" + "," * 11 + "\r\n"
+        out = sc.apply_choices(sheet, {0: sc.Choice("9251 雑収入", keep_name=True), 1: sc.Choice("8681 支払手数料", keep_name=True)},
+                               ("9251 雑収入", "8681 支払手数料"))
+        rows = sc.read_rows(out)
+        self.assertEqual([row.keep_name for row in rows], [False, True])
 
 
 class ConversionTest(unittest.TestCase):

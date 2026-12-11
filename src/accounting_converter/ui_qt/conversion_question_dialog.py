@@ -65,16 +65,25 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
             self.blocked = f"このファイルを読めませんでした。何も作っていません。\n{error}"
         self.setup = ccv.setup_from_context(self.controller.company_tax_context(company_id)) if company_id else \
             ccv.setup_from_context(None)
-        self.setWindowTitle(f"{client} ・ 今月の取込（{self.SOURCE_NAME}）" if client else "今月の取込")
 
     def _file_journals(self) -> int | None:
         return self.facts.journals or None
+
+    def next_step_title(self) -> str:
+        return f"{self.client} ・ 今月の取込（{self.SOURCE_NAME}）" if self.client else f"今月の取込（{self.SOURCE_NAME}）"
 
     def _request(self) -> jc.ConversionRequest:
         return ccv.request_for(self.setup, self.source, self.path, self.answers)
 
     def _reload(self) -> None:
         self.answers = self.store.load_answers(self.client, self.source)
+        # 摘要・管理番号などの答えで、ファイルの読み方が変わる（freee は答える前に読むとファイル全体が止まる）。先に聞く
+        options = qf.build_conversion_questions(
+            (), self.setup, source=self.source, answers=self.answers, facts=self.facts, labeler=self.labeler)
+        if any(self._id(q) not in self.skipped for q in options.questions):
+            self.rows = {}
+            self.plan = options
+            return
         request = self._request()
         if self.sheet is None:
             self.sheet, self.carried_over = ccv.build_sheet(request, self.store.load_sheet(self.client, self.source))
@@ -94,6 +103,7 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
 
     # ------------------------------------------------------------------ flow
     def next_step(self) -> None:
+        self.setWindowTitle(self.next_step_title())
         if self.blocked or self.setup.problems:
             self._show_blocked()
             return
@@ -129,9 +139,13 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
         if getattr(self, "answers", None) is not None and self.answers.individual_confirmed is False:
             reasons = ["元の会社が個別対応方式でないときは、JDL の個別対応方式の会社へは、まだ作れません"
                        "（用途区分を自動では振り分けないため）。"]
+        answers = getattr(self, "answers", None)
         layout.addWidget(_label("\n".join(reasons), "pageTitle"))
         layout.addWidget(_label("あなたの操作が足りないわけではありません。何も作っていません。", "detailText"))
-        answers = getattr(self, "answers", None)
+        if self.blocked and answers is not None and False in (answers.carry_description, answers.drop_reference):
+            fix = QPushButton("摘要・管理番号の答えを直す")
+            fix.clicked.connect(self._reset_freee_options)
+            layout.addWidget(fix, 0, Qt.AlignmentFlag.AlignLeft)
         if answers is not None and False in (answers.from_yayoi_next, answers.individual_confirmed) and not self.blocked:
             field = "from_yayoi_next" if answers.from_yayoi_next is False else "individual_confirmed"
             fix = QPushButton("答えを直す")
@@ -140,6 +154,13 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
         if self.setup.problems and self.company_id and self.controller.company_tax_context_pending(self.company_id):
             layout.addWidget(self._primary("JDL の税の設定を選ぶ →", self._open_tax_context_then_retry), 0,
                              Qt.AlignmentFlag.AlignLeft)
+
+    def _reset_freee_options(self) -> None:
+        from dataclasses import replace
+
+        self.store.save_answers(self.client, self.source, replace(self.answers, carry_description=None, drop_reference=None))
+        self.blocked = ""
+        self.next_step()
 
     def _open_tax_context_then_retry(self) -> None:
         from .main_window import JdlTaxContextConfirmationDialog

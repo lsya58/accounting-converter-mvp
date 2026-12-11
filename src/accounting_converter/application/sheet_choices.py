@@ -98,7 +98,10 @@ def apply_choices(
         row[TARGET_SUB] = row[TARGET_SUB] if target and not choice.create_new else ""
         row[ALLOW_NEW] = new
         # 元の名前を残すのは、別の名前の科目にまとめたときだけ（同じ名前なら摘要に何も足さない）
-        merged = bool(target) and not choice.create_new and target != new_account_name(row[0])
+        # JDL の科目は「9251 雑収入」のようにコードつきなので、コード（と補助の「-0001」）を外した名前で比べる
+        merged = (bool(target) and not choice.create_new
+                  and new_account_name(target.split(" ", 1)[-1] if re.match(r"^\d+(-\d+)? ", target) else target)
+                  != new_account_name(row[0]))
         row[KEEP] = YES if (merged and choice.keep_name) else ""
         body[index] = row
     buffer = io.StringIO()
