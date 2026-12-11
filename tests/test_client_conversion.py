@@ -91,6 +91,9 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(text, "この顧問先は MF で登録しています。選んだファイルは freee のようです。ファイルを選び直してください。")
         self.assertIn("弥生会計 Next", ccv.route("freee", "yayoi_next")[1])
         self.assertIn("freee のファイルではない", ccv.route("freee", None)[1])
+        route, text = ccv.route("弥生会計 Next", None)                       # Next で登録 × MF のファイル → 止まる
+        self.assertIsNone(route)
+        self.assertIn("弥生会計 Next で登録しています", text)
 
 
 class QuestionsTest(unittest.TestCase):
