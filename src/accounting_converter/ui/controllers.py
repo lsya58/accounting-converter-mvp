@@ -118,6 +118,7 @@ from accounting_converter.infrastructure.application_preferences import (
     default_preferences_path,
 )
 from accounting_converter.profiles.known_formats import (
+    freee_client_registration_source_identity,
     jdl_ibex_cashbook_35_5_observed_schema_definition,
     jdl_ibex_cashbook_migration_input_schema_definition,
     jdl_ibex_cashbook_official_journal_import_schema_definition,
@@ -125,6 +126,7 @@ from accounting_converter.profiles.known_formats import (
     yayoi_ae19_direct_export_observed_schema,
     yayoi_journal_report_generic_identity,
     yayoi_desktop_import_25_documented_schema,
+    yayoi_next_client_registration_source_identity,
 )
 
 from .view_models import (
@@ -900,6 +902,42 @@ class AccountingConverterController:
             notes=(
                 "JDL→JDL migration用の未確認会社設定。Human mapping、target税Context、"
                 "tax Evidence、description policyが揃うまでformal output不可。"
+            ),
+        )
+        self.profile_store.create(profile)
+        self.load_profiles()
+        return profile
+
+    # 科目・税区分の対応を持たず、JDL の科目一覧と税の設定だけを持つ顧問先の入力元（画面の名前 → 名札）
+    CONTEXT_ONLY_SOURCES = {
+        "freee": freee_client_registration_source_identity,
+        "弥生会計 Next": yayoi_next_client_registration_source_identity,
+    }
+
+    def create_context_only_company_draft_profile(
+        self, company_display_name: str, source_label: str
+    ) -> ConversionProfile:
+        """freee・弥生会計 Next の顧問先用: 対応を何も持たない対応設定を作る（2026-12-11）.
+
+        変換は client_conversion がファイルの形式で見分け、顧問先からは確認済みの JDL 設定だけを読む。
+        ここでは何も承認しない（科目・税区分・補助の対応は空のまま）。"""
+        import uuid
+        from datetime import datetime, timezone
+
+        identity = self.CONTEXT_ONLY_SOURCES[source_label]()
+        now = datetime.now(timezone.utc)
+        profile = ConversionProfile(
+            profile_id=f"client-context-{uuid.uuid4().hex}",
+            profile_name=f"{company_display_name.strip()} {source_label} → JDL",
+            source_format_identity=identity,
+            target_format_identity=(
+                jdl_ibex_cashbook_official_journal_import_schema_definition().identity
+            ),
+            created_at=now,
+            updated_at=now,
+            notes=(
+                f"{source_label}→JDL 顧問先の登録用。JDL の科目一覧と税の設定だけを持ち、"
+                "科目・税区分の対応は持たない。"
             ),
         )
         self.profile_store.create(profile)
@@ -2380,7 +2418,8 @@ class AccountingConverterController:
                 company_setting_id, "", errors=("会社設定を読み込めませんでした",))
         setting, profile, context = resolved.setting, resolved.profile, resolved.context
         label = self._source_label(setting.expected_source_format_key)
-        kind = {"弥生": sv.YAYOI, "Money Forward": sv.MONEYFORWARD, "JDL": sv.JDL}.get(label, sv.UNSUPPORTED)
+        kind = {"弥生": sv.YAYOI, "Money Forward": sv.MONEYFORWARD, "JDL": sv.JDL,
+                "freee": sv.FREEE, "弥生会計 Next": sv.YAYOI_NEXT}.get(label, sv.UNSUPPORTED)
 
         def stamp(value) -> str:
             return value.astimezone().strftime("%Y/%m/%d %H:%M")
@@ -2527,6 +2566,10 @@ class AccountingConverterController:
             return "Money Forward"
         if source_key == jdl_ibex_cashbook_migration_input_schema_definition().identity.stable_key:
             return "JDL"
+        if source_key == freee_client_registration_source_identity().stable_key:
+            return "freee"
+        if source_key == yayoi_next_client_registration_source_identity().stable_key:
+            return "弥生会計 Next"
         return "未対応"
 
     @staticmethod

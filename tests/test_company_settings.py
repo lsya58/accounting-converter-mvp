@@ -447,3 +447,97 @@ class ApplicationPreferencesStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ContextOnlyClientRegistrationTest(unittest.TestCase):
+    """freee・弥生会計 Next の顧問先: JDL の科目一覧と税の設定だけを登録する（2026-12-11）."""
+
+    def setUp(self) -> None:
+        base = CompanySettingStoreTests()
+        base.setUp()
+        self.addCleanup(base.tearDown)
+        self.base = base
+        self.controller = AccountingConverterController(
+            profile_store=base.profile_store,
+            company_store=base.company_store,
+            preferences_store=ApplicationPreferencesStore(base.root / "preferences.json"),
+        )
+        self.controller.load_profiles()
+
+    def _register(self, label: str):
+        profile = self.controller.create_context_only_company_draft_profile("架空商事", label)
+        state = self.controller.add_company_setting(
+            display_name="架空商事",
+            source_label=label,
+            conversion_profile_id=profile.profile_id,
+            context_source=self.base.context_source,
+        )
+        return profile, state
+
+    def test_freee_and_yayoi_next_register_without_any_mapping(self) -> None:
+        from accounting_converter.ui import settings_view as sv
+
+        for label, kind in (("freee", sv.FREEE), ("弥生会計 Next", sv.YAYOI_NEXT)):
+            with self.subTest(label=label):
+                profile, state = self._register(label)
+                company_id = state.selected_company_setting_id
+                self.assertIsNotNone(company_id)
+                self.assertEqual(profile.account_mappings, {})
+                self.assertEqual(profile.tax_mappings, {})
+                self.assertEqual(profile.subaccount_context_mappings, {})
+                option = next(item for item in state.companies if item.company_setting_id == company_id)
+                self.assertEqual(option.source_label, label)
+                facts = self.controller.company_settings_facts(company_id)
+                self.assertEqual(facts.source_kind, kind)
+                self.assertIn(label, sv.SOURCE_NAMES[kind])
+                self.assertIsNotNone(self.controller.company_tax_context(company_id))
+
+    def test_source_labels_do_not_collide_with_existing_sources(self) -> None:
+        freee, _ = self._register("freee")
+        nxt, _ = self._register("弥生会計 Next")
+        keys = {
+            freee.source_format_identity.stable_key,
+            nxt.source_format_identity.stable_key,
+            moneyforward_cloud_journal_export_observed_schema().identity.stable_key,
+            jdl_ibex_cashbook_migration_input_schema_definition().identity.stable_key,
+            yayoi_ae19_direct_export_observed_schema().identity.stable_key,
+        }
+        self.assertEqual(len(keys), 5)
+        self.assertEqual(
+            [item.profile_id for item in self.controller.profiles_for_source("freee")], [freee.profile_id])
+
+    def test_mismatched_label_is_refused(self) -> None:
+        profile = self.controller.create_context_only_company_draft_profile("架空商事", "freee")
+        state = self.controller.add_company_setting(
+            display_name="架空商事",
+            source_label="Money Forward",
+            conversion_profile_id=profile.profile_id,
+            context_source=self.base.context_source,
+        )
+        self.assertIsNone(state.selected_company_setting_id)
+
+    def test_money_forward_file_does_not_convert_on_freee_client(self) -> None:
+        _, state = self._register("freee")
+        state = self.controller.select_file(Path("tests/fixtures/moneyforward/mf_six_tax_cases.csv"))
+        self.assertFalse(state.conversion_available)
+
+
+class RegistrationIdentityIsNotARouteTest(unittest.TestCase):
+    """登録専用の名札は「確かめた経路」ではない: 経路表・30秒チェック・読み方の一覧のどれにも出てこない（全体レビュー 2026-12-11）."""
+
+    def test_route_table_and_readiness_never_read_the_registration_identities(self) -> None:
+        from accounting_converter.application import client_readiness
+        from accounting_converter.profiles import known_formats as kf
+        from accounting_converter.tools import jdl_company_route_table
+
+        keys = {
+            kf.freee_client_registration_source_identity().stable_key,
+            kf.yayoi_next_client_registration_source_identity().stable_key,
+        }
+        for module in (jdl_company_route_table, client_readiness):
+            text = Path(module.__file__).read_text(encoding="utf-8")
+            self.assertNotIn("client_registration_source_identity", text, module.__name__)
+            for key in keys:
+                self.assertNotIn(key, text, module.__name__)
+        registered = {schema.identity.stable_key for schema in kf.default_format_schemas()}
+        self.assertFalse(keys & registered)

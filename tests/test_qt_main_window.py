@@ -170,6 +170,35 @@ class MainWindowTest(unittest.TestCase):
             self.assertEqual(list(window.controller.state.companies), before)
             choose.assert_not_called()                              # やめたら、ファイル選びにも進まない
 
+    def test_company_add_dialog_registers_freee_and_yayoi_next_with_context_only(self):
+        """freee・弥生会計 Next の顧問先は、JDL の科目一覧だけで登録でき、一覧に入力元の名前が出る（2026-12-11）."""
+        with tempfile.TemporaryDirectory() as directory:
+            env, window = self._window(directory, select=False)
+            controller = window.controller
+            context = controller.company_store.context_path(controller.company_store.get(COMPANY))
+            for label in ("freee", "弥生会計 Next"):
+                with self.subTest(label=label):
+                    dialog = mw.CompanyAddDialog(controller, window)
+                    self.addCleanup(dialog.deleteLater)
+                    items = [dialog.source_combo.itemText(i) for i in range(dialog.source_combo.count())]
+                    self.assertIn(label, items)
+                    dialog.name_edit.setText(f"架空商事 {label}")
+                    dialog._next()
+                    dialog.source_combo.setCurrentText(label)
+                    self.assertFalse(dialog.yayoi_sample_button.isVisibleTo(dialog))
+                    dialog._next()
+                    self.assertTrue(dialog.profile_combo.isHidden())
+                    dialog.context_path = context
+                    dialog._next()
+                    self.assertIn("質問に答えて確かめます", dialog.confirmation_label.text())
+                    dialog._next()
+                    self.assertEqual(dialog.error_label.text(), "")
+                    company_id = controller.state.selected_company_setting_id
+                    option = next(c for c in controller.state.companies if c.company_setting_id == company_id)
+                    self.assertEqual((option.display_name, option.source_label), (f"架空商事 {label}", label))
+                    profile = controller.profile_store.get(controller.company_store.get(company_id).conversion_profile_id)
+                    self.assertEqual((profile.account_mappings, profile.tax_mappings), ({}, {}))
+
     def test_home_sample_button_opens_the_conversion_with_the_sample(self):
         with tempfile.TemporaryDirectory() as directory:
             env, window = self._window(directory, select=False)   # the samples are for before a file is chosen

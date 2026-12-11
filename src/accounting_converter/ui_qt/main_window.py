@@ -4853,7 +4853,8 @@ class CompanyAddDialog(QDialog):
         )
         layout.addWidget(QLabel("入力元"))
         self.source_combo = QComboBox()
-        self.source_combo.addItems(("Money Forward", "弥生", "JDL"))
+        # freee・弥生会計 Next は JDL の科目一覧と税の設定だけを登録する（変換はファイルの形式で見分ける）
+        self.source_combo.addItems(("Money Forward", "弥生", "JDL", "freee", "弥生会計 Next"))
         layout.addWidget(self.source_combo)
         # 弥生: one sample CSV decides which export the company uses
         # (仕訳日記帳 汎用形式 / インポート形式). It is only read, never changed.
@@ -4972,7 +4973,7 @@ class CompanyAddDialog(QDialog):
             if self.source_combo.currentText() == "弥生" and self.yayoi_sample_path is None:
                 self.error_label.setText("形式の判定に使う弥生のCSVを選んでください。")
                 return
-            if self.source_combo.currentText() in {"Money Forward", "JDL", "弥生"}:
+            if self.source_combo.currentText() in {"Money Forward", "JDL", "弥生", "freee", "弥生会計 Next"}:
                 self.profile_ids = []
                 self.profile_combo.clear()
                 self.profile_combo.hide()
@@ -5006,7 +5007,7 @@ class CompanyAddDialog(QDialog):
                 self.create_profile_button.setText("新しい対応設定を作成")
         if index == 2:
             if (
-                self.source_combo.currentText() not in {"Money Forward", "JDL", "弥生"}
+                self.source_combo.currentText() not in {"Money Forward", "JDL", "弥生", "freee", "弥生会計 Next"}
                 and self.profile_combo.currentIndex() < 0
             ):
                 self.error_label.setText("対応設定を選択してください。")
@@ -5046,6 +5047,8 @@ class CompanyAddDialog(QDialog):
         setup_summary = (
             "CSV読込後に必要な対応だけ確認します"
             if self.source_combo.currentText() in {"Money Forward", "JDL"}
+            else "毎月のファイルを選んだあと、質問に答えて確かめます"
+            if self.source_combo.currentText() in self.controller.CONTEXT_ONLY_SOURCES
             else self.profile_combo.currentText()
         )
         self.confirmation_label.setText(
@@ -5084,6 +5087,17 @@ class CompanyAddDialog(QDialog):
             except Exception as exc:
                 log_local_exception("yayoi_profile_create", exc)
                 self.error_label.setText("弥生の仕訳データを読み込めませんでした。ファイルを確認してください。")
+                return
+            self.profile_ids = [profile.profile_id]
+            profile_id = profile.profile_id
+        elif source in self.controller.CONTEXT_ONLY_SOURCES and not self.profile_ids:
+            try:
+                profile = self.controller.create_context_only_company_draft_profile(
+                    self.name_edit.text().strip(), source
+                )
+            except Exception as exc:
+                log_local_exception("context_only_profile_create", exc)
+                self.error_label.setText("会社設定を作成できませんでした。科目一覧を確認してください。")
                 return
             self.profile_ids = [profile.profile_id]
             profile_id = profile.profile_id
