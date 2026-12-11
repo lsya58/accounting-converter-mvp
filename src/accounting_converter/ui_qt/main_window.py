@@ -1274,6 +1274,7 @@ class AccountingConverterMainWindow(QMainWindow):
             return
         dialog = MfReadyOnlyDialog(self.controller, state.selected_company_setting_id, state.selected_file, self)
         dialog.exec()
+        self.last_mf_ready_only = dialog       # 質問カードの最後の画面から、同じ確認表を作れるように
         if getattr(dialog, "result", None) is not None:   # 作ったときだけ。全件の取込ではないので「一部」として覚える（表示だけ）
             self.controller.state = replace(self.controller.state, partial_output=(state.selected_file, dialog.result))
         self._after_dialog()

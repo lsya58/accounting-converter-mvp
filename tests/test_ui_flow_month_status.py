@@ -130,8 +130,8 @@ class RealFlowMonthStatusTest(unittest.TestCase):
         d._save()
         return d.result()
 
-    @staticmethod
-    def _answer_all(d):
+    def _answer_all(self, d):
+        self.flow = d
         for _step in range(40):
             QApplication.processEvents()
             if d.progress.text() == "点検の結果":
@@ -159,6 +159,13 @@ class RealFlowMonthStatusTest(unittest.TestCase):
         if getattr(d, "make_button", None) is not None and d.make_button.isEnabled():
             d.make_button.click()
             QApplication.processEvents()
+        if d.made:     # 最後の画面から確認表を作れる（戻り先に確認表のボタンがなくても迷わない）
+            from PySide6.QtGui import QDesktopServices
+
+            with mock.patch.object(QDesktopServices, "openUrl") as opened:
+                d.sheet_button.click()
+            self.sheet_opened = opened.call_count
+            self.close_text = d.footer.primary_button.text()
         return 1
 
     def _ready_only(self, d):
@@ -209,6 +216,8 @@ class RealFlowMonthStatusTest(unittest.TestCase):
         shown = self._shown(window, company_id)
         self.assertIn(f"{status.made}仕訳", shown)
         self.assertIn(f"手入力 {status.excluded}", shown)
+        self.assertEqual(self.sheet_opened, 1)
+        self.assertEqual(self.close_text, "閉じる（今月の取込へ）")
         page = window.home_page                                         # 手入力を忘れないように（全体レビュー）
         self.assertTrue(page.manual_notes[company_id].isVisible())
         self.assertIn(f"JDL の残高は {status.excluded} 件分足りません", page.manual_notes[company_id].text())
@@ -228,6 +237,9 @@ class RealFlowMonthStatusTest(unittest.TestCase):
         status = window.controller.read_month_status(company_id)
         self.assertEqual(status.state, "DONE")
         self.assertEqual(status.excluded, 0)
+        self.assertEqual(self.sheet_opened, 1)
+        self.assertEqual(self.close_text, "閉じる（結果の画面へ）")
+        self.assertTrue(list(self.work.glob("JDLと見比べる確認表_*.html")))
         self.assertIn(f"{status.made}仕訳", self._shown(window, company_id))
 
 
