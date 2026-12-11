@@ -149,6 +149,48 @@ class QuestionDialogTest(unittest.TestCase):
         self.assertFalse(dialog.made)                                # 作るのは「作る」を押したときだけ
 
 
+    def _dialog(self, controller):
+        from unittest import mock
+
+        from PySide6.QtWidgets import QWidget
+
+        window = QWidget()
+        window.controller = controller
+        window._refresh_current_csv_readiness = lambda: None
+        self.addCleanup(window.deleteLater)
+        with mock.patch.object(qd, "report_company_name", return_value="顧問先B"):
+            return qd.QuestionFlowDialog(window)
+
+    def test_back_shows_the_previous_answer_and_only_the_new_answer_is_kept(self):
+        """全体レビューの条件: A と答える → 戻る → B に変える → 覚えているのは B だけ."""
+        controller = FakeController()
+        dialog = self._dialog(controller)
+        self.assertFalse(dialog.footer.back_button.isEnabled())       # 最初の質問からは戻れない
+        dialog.other_combo.setCurrentIndex(dialog.other_combo.findData("8411 広告宣伝費"))
+        dialog.answer_button.click()
+        self.assertEqual(controller.confirmed, {"A": "8411 広告宣伝費"})
+        self.assertTrue(dialog.footer.back_button.isEnabled())
+        dialog.footer.back_button.click()
+        self.assertIn("質問 1 / 2", dialog.progress.text())
+        self.assertTrue(dialog.other_radio.isChecked())                 # 前の答えを選んだ状態で出す
+        self.assertEqual(dialog.other_combo.currentData(), "8411 広告宣伝費")
+        self.assertFalse(dialog.footer.later_button.isVisible())        # 戻ったときは「あとで」を出さない
+        self.assertEqual(controller.confirmed, {"A": "8411 広告宣伝費"})  # 戻るだけでは何も変えない
+        dialog.other_combo.setCurrentIndex(dialog.other_combo.findData("普通預金"))
+        dialog.answer_button.click()
+        self.assertEqual(controller.confirmed, {"A": "普通預金"})
+        self.assertIn("質問 2 / 2", dialog.progress.text())
+
+    def test_later_saves_nothing_and_asks_again_at_the_end(self):
+        controller = FakeController()
+        dialog = self._dialog(controller)
+        dialog.footer.later_button.click()
+        self.assertEqual(controller.confirmed, {})
+        dialog.list_button.click()                                      # 税区分の一覧
+        self.assertEqual(dialog.progress.text(), "残りは「あとで」にした質問です")
+        self.assertEqual(dialog.footer.primary_button.text(), "「あとで」にした質問に戻る →")
+
+
 class DeclinedTest(unittest.TestCase):
     def test_rows_unticked_in_a_list_come_back_one_by_one(self):
         review = NS(items=(account("A1", "普通預金", exact="普通預金", kind="NAME"),), descriptions=())

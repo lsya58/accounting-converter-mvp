@@ -321,7 +321,8 @@ class HomePresentationTest(unittest.TestCase):
 
     def test_navigation_items(self):
         self.assertEqual([label for _, label in hv.NAV_ITEMS],
-                         ["今日の作業", "① ファイルを入れる", "② 科目を合わせる", "③ 取込ファイルを作る", "詳しい点検", "顧問先の設定"])
+                         ["今月の取込", "顧問先", "① ファイルを入れる", "② 科目を合わせる", "③ 取込ファイルを作る", "詳しい点検"])
+        self.assertEqual(hv.NAV_SECTIONS, {hv.NAV_IMPORT: "詳しい画面"})
 
 
 class ControllerOverviewTest(unittest.TestCase):

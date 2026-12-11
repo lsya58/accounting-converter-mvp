@@ -24,7 +24,8 @@ class NavigationRail(QFrame):
     current_changed = Signal(str)
     compact_changed = Signal(bool)
 
-    def __init__(self, items, parent=None, *, compact_items: dict | None = None, pending_mark: str = "●") -> None:
+    def __init__(self, items, parent=None, *, compact_items: dict | None = None, pending_mark: str = "●",
+                 sections: dict | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("navRail")
         self.setAccessibleName("ナビゲーション")
@@ -52,7 +53,14 @@ class NavigationRail(QFrame):
         self.compact_items = dict(compact_items or {})
         self.pending_mark = pending_mark
         self.keys: list[str] = []
+        self.section_labels: list[QLabel] = []
         for number, (key, label) in enumerate(items, start=1):
+            if sections and key in sections:        # 見出し（例「詳しい画面」）: 押せない。縮小表示では隠す
+                heading = QLabel(sections[key])
+                heading.setObjectName("navSection")
+                layout.addSpacing(14)
+                layout.addWidget(heading)
+                self.section_labels.append(heading)
             button = QPushButton(label)
             button.setObjectName("navButton")
             button.setCheckable(True)
@@ -129,6 +137,8 @@ class NavigationRail(QFrame):
             self.setMinimumWidth(EXPANDED_WIDTH[0])
             self.setMaximumWidth(EXPANDED_WIDTH[1])
         self.brand.setVisible(not self.compact)
+        for heading in self.section_labels:
+            heading.setVisible(not self.compact)
         self.toggle.setText("»" if self.compact else "« 縮小")
         name = "ナビゲーションを展開する" if self.compact else "ナビゲーションを縮小する"
         self.toggle.setAccessibleName(name)

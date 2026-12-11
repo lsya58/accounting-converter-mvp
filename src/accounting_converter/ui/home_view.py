@@ -19,16 +19,17 @@ NAV_HOME, NAV_IMPORT, NAV_DIAGNOSIS, NAV_REVIEW, NAV_OUTPUT, NAV_SETTINGS = (
     "home", "import", "diagnosis", "review", "output", "settings")
 # 2026-12-08 (UI/UX renewal plan B, docs/development/ui_ux_plan_b_20261208.md): the menu follows the order of the
 # work and uses the words of the LP's 「利用の流れ」 (① ファイルを入れる → ② 科目を合わせる → ③ 取込ファイルを作る).
-NAV_ITEMS = (
-    (NAV_HOME, "今日の作業"), (NAV_IMPORT, "① ファイルを入れる"), (NAV_REVIEW, "② 科目を合わせる"),
-    (NAV_OUTPUT, "③ 取込ファイルを作る"), (NAV_DIAGNOSIS, "詳しい点検"), (NAV_SETTINGS, "顧問先の設定"),
+NAV_ITEMS = (     # 2026-12-11 R1: ふだん使うのは上の2つ。①②③と点検は「詳しい画面」（質問カードで済まないとき）
+    (NAV_HOME, "今月の取込"), (NAV_SETTINGS, "顧問先"), (NAV_IMPORT, "① ファイルを入れる"),
+    (NAV_REVIEW, "② 科目を合わせる"), (NAV_OUTPUT, "③ 取込ファイルを作る"), (NAV_DIAGNOSIS, "詳しい点検"),
 )
 # The compact navigation (narrow windows): a symbol and a short name per page. The full name is always the
 # accessible name and the tooltip; the symbol alone never carries the meaning.
 NAV_COMPACT = {
-    NAV_HOME: ("⌂", "今日"), NAV_IMPORT: ("①", "入れる"), NAV_DIAGNOSIS: ("✓", "点検"),
-    NAV_REVIEW: ("②", "合わせる"), NAV_OUTPUT: ("③", "作る"), NAV_SETTINGS: ("≡", "設定"),
+    NAV_HOME: ("⌂", "今月"), NAV_IMPORT: ("①", "入れる"), NAV_DIAGNOSIS: ("✓", "点検"),
+    NAV_REVIEW: ("②", "合わせる"), NAV_OUTPUT: ("③", "作る"), NAV_SETTINGS: ("≡", "顧問先"),
 }
+NAV_SECTIONS = {NAV_IMPORT: "詳しい画面"}   # この項目の上に出す見出し（押せない）
 NAV_PENDING_MARK = "●要対応"   # compact: something on the page waits (the counts are in the tooltip / reader)
 
 FORMAT_LABELS = {
@@ -49,7 +50,7 @@ class Metric:
 
 @dataclass(frozen=True)
 class WorkStep:
-    """One of the three steps at the top of 今日の作業. status: done / now / todo. Display only."""
+    """One of the three steps at the top of 今月の取込. status: done / now / todo. Display only."""
     number: int
     label: str
     hint: str
@@ -269,7 +270,7 @@ def run_cards(yayoi: dict | None) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 def build_home(state: AppState, *, tax_context_text: str | None = None,
                yayoi: dict | None = None, yayoi_busy: bool = False, yayoi_error: str | None = None) -> HomePresentation:
-    """build_home_details plus the three work steps and the one-line headline of 今日の作業."""
+    """build_home_details plus the three work steps and the one-line headline of 今月の取込."""
     presentation = build_home_details(state, tax_context_text=tax_context_text, yayoi=yayoi, yayoi_busy=yayoi_busy,
                                       yayoi_error=yayoi_error)
     steps = work_steps(state, tax_context_text=tax_context_text, review_journals=presentation.review_journals)
@@ -563,3 +564,27 @@ def convert_button_reason(state: AppState, conversion_enabled: bool) -> str:
     if blocked:
         return f"このアプリでは作れないものが {blocked:,}{unit} あるため、全件は作れません（「作れない仕訳の一覧を見る」）。"
     return "まだ作れません。理由は「詳しい点検」で見られます。"
+
+
+def month_status_text(status) -> tuple[str, str]:
+    """顧問先の一覧の「前回の作業」（今月の記録をそのまま言うだけ。ファイルを読み直した結果ではない）.
+
+    返すのは（文、状態）。状態は components.STATUSES のキー（READY / BLOCK / PENDING / NOT_STARTED）."""
+    state = getattr(status, "state", "NOT_STARTED") or "NOT_STARTED"
+    when = ""
+    recorded = getattr(status, "recorded_at", "") or ""
+    if recorded:
+        from datetime import datetime
+
+        try:
+            local = datetime.fromisoformat(recorded.replace("Z", "+00:00")).astimezone()
+            when = f"{local.month}/{local.day} "
+        except ValueError:
+            when = ""
+    if state == "DONE":
+        return f"{when}作りました（{status.made:,}仕訳）", "READY"
+    if state == "DONE_WITH_EXCLUDED":
+        return f"{when}作りました（{status.made:,}仕訳・手入力 {status.excluded:,}）", "BLOCK"
+    if state == "QUESTIONS_LEFT":
+        return f"{when}途中です（聞きたいことが あと{status.questions_left:,}問）", "PENDING"
+    return "今月はまだです", "NOT_STARTED"

@@ -124,8 +124,8 @@ class MainWindowTest(unittest.TestCase):
             window.show_page(hv.NAV_HOME)
             window.nav.buttons[hv.NAV_HOME].setFocus()
             QTest.keyClick(window.nav.buttons[hv.NAV_HOME], Qt.Key.Key_Down)
-            self.assertEqual(window.current_page(), hv.NAV_IMPORT)
-            QTest.keyClick(window.nav.buttons[hv.NAV_IMPORT], Qt.Key.Key_Up)
+            self.assertEqual(window.current_page(), hv.NAV_SETTINGS)
+            QTest.keyClick(window.nav.buttons[hv.NAV_SETTINGS], Qt.Key.Key_Up)
             self.assertEqual(window.current_page(), hv.NAV_HOME)
             if window.nav.buttons[hv.NAV_HOME].hasFocus():          # focus follows a page switched by shortcut
                 window.show_page(hv.NAV_OUTPUT)
@@ -281,6 +281,18 @@ class MainWindowTest(unittest.TestCase):
             self.assertFalse(window.work_saved_label.isVisible())
             self.assertEqual(window.convert_button.text(), "③ JDLに取り込むファイルを作る")
 
+    def test_client_list_row_selects_the_client_then_picks_this_months_file(self):
+        """今月の取込の顧問先の一覧: 行の「今月分を取り込む」でその顧問先を選び、今までの毎月の取込へ（R1 2026-12-11）."""
+        with tempfile.TemporaryDirectory() as directory:
+            _env, window = self._window(directory, select=False)
+            page = window.home_page
+            self.assertIn(COMPANY, page.client_buttons)
+            self.assertEqual(page.client_rows[0][0], mw.report_company_name(window.controller, COMPANY))
+            with mock.patch.object(window, "start_monthly_import") as monthly:
+                self._click(page.client_buttons[COMPANY])
+            monthly.assert_called_once_with()
+            self.assertEqual(window.controller.state.selected_company_setting_id, COMPANY)
+
     def test_monthly_import_picks_the_file_sets_a_new_output_and_opens_the_next_page(self):
         """毎月の取込: 顧問先を選んだまま、今月のファイルを選ぶだけ。保存先は上書きしない名前で自動で決める."""
         with tempfile.TemporaryDirectory() as directory:
@@ -316,8 +328,12 @@ class MainWindowTest(unittest.TestCase):
             with mock.patch.object(mw.QMessageBox, "information") as told, \
                     mock.patch.object(mw.QFileDialog, "getOpenFileName") as picker:
                 window.start_monthly_import()
-            told.assert_called_once()
+            told.assert_not_called()                                    # 別窓にしない（画面の中の知らせ）
             picker.assert_not_called()
+            self.assertEqual(window.current_page(), hv.NAV_HOME)
+            self.assertEqual(window.home_page.notice.level, "warning")
+            self.assertIn("顧問先が選ばれていません", window.home_page.notice.text())
+            self.assertIn("どうすれば", window.home_page.notice.text())
 
     def test_check_sheet_is_made_next_to_the_saved_jdl_file(self):
         import shutil

@@ -190,10 +190,7 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
             button.setMinimumHeight(44)
             button.clicked.connect(lambda _checked=False, change=change: self._save_answers(**change))
             buttons.addWidget(button)
-        later = QPushButton("あとで")
-        later.clicked.connect(lambda: self._skip(question))
-        buttons.addWidget(later)
-        buttons.addStretch(1)
+        buttons.addStretch(1)            # 「あとで答える」は下の帯（デザイナー 2026-12-11）
         layout.addLayout(buttons)
 
     def _card_source_software(self, layout: QVBoxLayout, question: qf.Question) -> None:
