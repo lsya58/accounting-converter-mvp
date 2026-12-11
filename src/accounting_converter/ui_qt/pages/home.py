@@ -6,8 +6,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
-    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
 from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation
@@ -68,19 +67,15 @@ class HomePage(QWidget):
         self.new_client_button.clicked.connect(lambda _checked=False: self.navigate.emit("new_client"))
         clients_head.addWidget(self.new_client_button)
         clients.addLayout(clients_head)
-        self.clients_table = QTableWidget(0, 4)
-        self.clients_table.setObjectName("clientsTable")
+        # 表ではなく行の並び（表のセルにボタンを入れると、行の高さで切れることがあった）
+        self.clients_table = QFrame()
+        self.clients_table.setObjectName("clientsList")
         self.clients_table.setAccessibleName("顧問先の一覧")
-        self.clients_table.setHorizontalHeaderLabels(["顧問先", "入力元", "設定", ""])
-        self.clients_table.verticalHeader().setVisible(False)
-        self.clients_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.clients_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.clients_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.clients_table.setShowGrid(False)
-        header = self.clients_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column in (1, 2, 3):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.clients_grid = QGridLayout(self.clients_table)
+        self.clients_grid.setContentsMargins(0, 0, 0, 0)
+        self.clients_grid.setHorizontalSpacing(16)
+        self.clients_grid.setVerticalSpacing(6)
+        self.clients_grid.setColumnStretch(0, 1)
         clients.addWidget(self.clients_table)
         self.clients_empty = QLabel("まだ顧問先がありません。「＋ 新しい顧問先を登録する」から始めてください。")
         self.clients_empty.setObjectName("muted")
@@ -249,35 +244,41 @@ class HomePage(QWidget):
 
     def render_clients(self, companies, selected_id: str | None = None) -> None:
         """顧問先の一覧（CompanyOption の並びをそのまま出すだけ）. 選んでいる顧問先の行のボタンを主ボタンにする."""
-        table = self.clients_table
-        table.setRowCount(len(companies))
+        grid = self.clients_grid
+        while grid.count():
+            item = grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
         self.client_buttons = {}
-        for row, company in enumerate(companies):
-            name = QTableWidgetItem(company.display_name)
-            font = name.font()
-            font.setBold(True)
-            name.setFont(font)
-            table.setItem(row, 0, name)
-            table.setItem(row, 1, QTableWidgetItem(f"{company.source_label} → JDL" if company.source_label else ""))
-            table.setItem(row, 2, QTableWidgetItem(company.status_label))
-            selected = company.company_setting_id == selected_id
+        self.client_rows: list[tuple[str, str, str]] = []
+        for column, text in enumerate(("顧問先", "入力元", "設定")):
+            head = QLabel(text)
+            head.setObjectName("muted")
+            grid.addWidget(head, 0, column)
+        for row, company in enumerate(companies, start=1):
+            name = QLabel(company.display_name)
+            name.setObjectName("clientName")
+            name.setWordWrap(True)
+            source = QLabel(f"{company.source_label} → JDL" if company.source_label else "")
+            status = QLabel(company.status_label)
+            status.setObjectName("muted")
             button = QPushButton("今月分を取り込む")
-            button.setObjectName("primaryButton" if selected else "")
+            button.setObjectName("primaryButton" if company.company_setting_id == selected_id else "")
+            button.setMinimumHeight(36)
             button.setAccessibleName(f"{company.display_name} の今月分を取り込む")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, cid=company.company_setting_id: self.client_month_requested.emit(cid))
-            cell = QWidget()
-            cell_row = QHBoxLayout(cell)
-            cell_row.setContentsMargins(6, 4, 6, 4)
-            cell_row.addWidget(button)
-            table.setCellWidget(row, 3, cell)
+            button.clicked.connect(
+                lambda _checked=False, cid=company.company_setting_id: self.client_month_requested.emit(cid))
+            for column, widget in enumerate((name, source, status, button)):
+                grid.addWidget(widget, row, column)
             self.client_buttons[company.company_setting_id] = button
-        table.resizeRowsToContents()
-        table.setVisible(bool(companies))
+            self.client_rows.append((company.display_name, source.text(), company.status_label))
+        self.clients_table.setVisible(bool(companies))
         self.clients_empty.setVisible(not companies)
         self.clients_count.setText(f"{len(companies)}件" if companies else "")
-        height = table.horizontalHeader().height() + sum(table.rowHeight(r) for r in range(table.rowCount())) + 4
-        table.setFixedHeight(min(max(height, 60), 420))
 
     def render(self, presentation: HomePresentation, *, busy: bool = False) -> None:
         """Re-rendering (e.g. when the background diagnosis arrives) keeps the reader's scroll position."""

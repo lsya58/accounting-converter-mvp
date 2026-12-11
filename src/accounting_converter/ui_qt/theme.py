@@ -403,6 +403,7 @@ QTabWidget#reviewTabs QTabBar::tab {{ padding: 8px 12px; margin-right: 2px; }}
 /* ---- shared components (ui_qt/components.py) ---- */
 QPushButton#dangerButton {{ color: {TOKENS['status.error']}; border: 1px solid {TOKENS['status.error']}; }}
 QPushButton#dangerButton:hover {{ background: {TOKENS['status.error.bg']}; }}
+QLabel#clientName {{ font-weight: 600; }}
 QLabel#navSection {{ color: {TOKENS['text.secondary']}; font-size: 12px; padding: 0 10px 4px 10px; }}
 QPushButton#subtleButton {{ color: {COLORS['accent']}; background: transparent; border: 1px solid transparent; }}
 QPushButton#subtleButton:hover {{ background: {COLORS['accent_soft']}; }}

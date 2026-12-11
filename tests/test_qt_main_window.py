@@ -287,7 +287,7 @@ class MainWindowTest(unittest.TestCase):
             _env, window = self._window(directory, select=False)
             page = window.home_page
             self.assertIn(COMPANY, page.client_buttons)
-            self.assertEqual(page.clients_table.item(0, 0).text(), mw.report_company_name(window.controller, COMPANY))
+            self.assertEqual(page.client_rows[0][0], mw.report_company_name(window.controller, COMPANY))
             with mock.patch.object(window, "start_monthly_import") as monthly:
                 self._click(page.client_buttons[COMPANY])
             monthly.assert_called_once_with()
