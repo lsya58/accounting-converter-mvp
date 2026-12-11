@@ -250,6 +250,8 @@ class FirstReleaseGuiWorkflowTests(unittest.TestCase):
             # メイン画面の「変換結果」カードにも同じ件数を出す（user_message は別画面の表示なので）
             self.assertIn("手で入力せずに済んだ仕訳", completed.result_presentation.work_saved)
             self.assertTrue((Path(store.root_dir).parent / "作業の記録.csv").exists())
+            # 顧問先を選んでいない変換は「今月の記録」を書かない（顧問先ごとの記録なので）
+            self.assertFalse(controller.month_status_root.exists())
 
     def test_valid_selection_enables_formal_conversion_and_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -772,6 +772,11 @@ class AccountingConverterMainWindow(QMainWindow):
             return
         dialog = QuestionFlowDialog(self, labeler=target_label)
         dialog.exec()
+        if not dialog.made:
+            left = len(dialog.plan.questions)      # 「あとで」にした問いも残りに数える
+            if left:      # 質問を残して閉じた: ホームの一覧に「前回の作業: 聞きたいことが残っています」
+                self.controller.record_month_status(
+                    state.selected_company_setting_id, "QUESTIONS_LEFT", questions_left=left)
         self._refresh_current_csv_readiness()
         self.show_page(hv.NAV_OUTPUT if dialog.made else hv.NAV_HOME)
 
@@ -890,7 +895,20 @@ class AccountingConverterMainWindow(QMainWindow):
         settings.setValue(mi.settings_key(company_id, "input"), str(path.parent))
         from accounting_converter.application import client_conversion as ccv
 
-        source = ccv.detect_source(path)
+        registered = next((item.source_label for item in self.controller.state.companies
+                           if item.company_setting_id == company_id), None)
+        source, mismatch = ccv.route(registered, ccv.detect_source(path))
+        if mismatch:                    # 登録と違う種類のファイル: 進まずに選び直してもらう（デザイナー 2026-12-11）
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Information)
+            box.setWindowTitle("ファイルを選び直してください")
+            box.setText(mismatch)
+            again = box.addButton("ファイルを選び直す", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("やめる", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is again:
+                self.start_monthly_import()
+            return
         if source is not None:          # freee・弥生 Next: 同じ質問カードの窓で JDL 取込ファイルまで（2026-12-11）
             self.open_conversion_questions(company_id, path, source)
             return

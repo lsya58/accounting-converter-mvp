@@ -188,18 +188,37 @@ class MfReadyOnlyDialog(QDialog):
             return
         plan = self.plan
         excluded = len(plan.excluded)
+        from datetime import date
+
+        from accounting_converter.application import monthly_import as mi
+
+        def related(p):
+            return tuple(mro.output_paths(p, excluded).values())
+
+        # 最初から空いている名前を出す（同じ日に2回作っても行き止まりにしない・2026-12-11）
+        try:
+            start = str(mi.new_output_path(
+                Path(self.source_path).parent, self.company_name, date.today(), related))
+        except (OSError, TypeError, ValueError):
+            start = ""
         path, existing = choose_new_file(
-            self, "残りだけのJDL取込CSVを保存", "CSV (*.csv)",
-            related_paths=lambda p: tuple(mro.output_paths(p, excluded).values()))
+            self, "残りだけのJDL取込CSVを保存", "CSV (*.csv)", related_paths=related, start=start)
         if path is None:
             self.status.setText("保存先を選ばなかったため、作りませんでした。")
             return
-        if existing:
-            self.status.setText("作っていません: " + refusal_message(existing))
-            return
+        renamed = ""
+        if existing:      # 上書きはしない。名前の後ろに _2, _3 … を付けて、前のファイルはそのまま残す
+            try:
+                shifted = mi.next_free_path(Path(path), related)
+            except FileExistsError:
+                self.status.setText("作っていません: " + refusal_message(existing))
+                return
+            renamed = (f"同じ名前のファイルがあったので、名前を「{mro.output_paths(shifted, excluded)['output'].name}」にします"
+                       "（前のファイルはそのまま残します）。\n\n")
+            path = shifted
         answer = QMessageBox.question(
             self, TITLE,
-            f"全件の取込ではありません。\n\nJDLに入れる仕訳: {len(plan.ready_ids):,}件\n"
+            f"{renamed}全件の取込ではありません。\n\nJDLに入れる仕訳: {len(plan.ready_ids):,}件\n"
             f"外して手で入力する仕訳: {excluded:,}件\n\n"
             f"{mro.SHORTAGE_TEXT.format(n=excluded)}\n\nこの内容で作りますか？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)

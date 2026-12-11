@@ -186,6 +186,10 @@ class AccountingConverterController:
         )
         # 手作業が減った件数の記録は、会社設定（profiles）と同じアプリのフォルダに置く
         self.work_log = WorkLog(Path(self.profile_store.root_dir).parent / WORK_LOG_FILE_NAME)
+        # 顧問先ごとの「今月の記録」（前回の作業の状態だけ。ファイルの判定はしない）
+        from accounting_converter.application.month_status import FOLDER_NAME as MONTH_STATUS_FOLDER
+
+        self.month_status_root = Path(self.profile_store.root_dir).parent / MONTH_STATUS_FOLDER
         self.preflight_service = preflight_service or ConversionPreflightService()
         self.formal_conversion_adapter_registered = formal_conversion_adapter_registered
         self.jdl_analyzer = jdl_analyzer or JdlCsvStructuralAnalyzer()
@@ -1078,12 +1082,54 @@ class AccountingConverterController:
         from accounting_converter.application import mf_jdl_ready_only as mro
 
         source, resolved = self._resolved_for_mf_source(company_id, source_path)
-        return mro.execute_ready_only(
+        result = mro.execute_ready_only(
             source, resolved.profile, resolved.context, plan, confirmation, Path(output_path),
             company_name=company_name,
             opening_balance_acknowledged=self.state.opening_balance_acknowledged,
             workflow=self.moneyforward_conversion_workflow,
         )
+        self.record_month_status(
+            company_id, "DONE_WITH_EXCLUDED" if result.excluded_journals else "DONE",
+            made=result.output_journals, excluded=result.excluded_journals)
+        return result
+
+    @staticmethod
+    def journals_for_account(source_path, account, *, limit=3):
+        """読むだけ: MF の科目を使う仕訳の最初の limit 件と総件数（質問カード用。摘要は表示だけ）."""
+        from accounting_converter.application import mf_journal_lookup as lk
+
+        return lk.journals_for_account(Path(source_path), account, limit=limit)
+
+    @staticmethod
+    def journals_for_tax_category(source_path, category, *, limit=3):
+        """読むだけ: MF の税区分を使う仕訳の最初の limit 件と総件数."""
+        from accounting_converter.application import mf_journal_lookup as lk
+
+        return lk.journals_for_tax_category(Path(source_path), category, limit=limit)
+
+    def record_month_status(self, company_id, state, *, made=0, excluded=0, questions_left=0, today=None) -> None:
+        """顧問先ごとの「今月の記録」を書く（保存の瞬間だけ）. 書けなくても変換には影響しない."""
+        from datetime import date
+
+        from accounting_converter.application import month_status as ms
+
+        if not company_id:
+            return
+        try:
+            ms.record_month_status(
+                company_id, (today or date.today()).strftime("%Y-%m"), state, made, excluded, questions_left,
+                root=self.month_status_root)
+        except Exception as error:
+            log_local_exception("month_status_record", error)
+
+    def read_month_status(self, company_id, *, today=None):
+        """前回の作業の記録（記録が無ければ NOT_STARTED）. 読むだけ."""
+        from datetime import date
+
+        from accounting_converter.application import month_status as ms
+
+        return ms.read_month_status(
+            company_id, (today or date.today()).strftime("%Y-%m"), root=self.month_status_root)
 
     def _approval_inputs(self, company_id, source_path, trailing_space_record=None, catalog_path=None):
         """Read-only: (source, resolved, entries, pending items). The two optional private inputs are the 摘要末尾空白
@@ -2164,6 +2210,9 @@ class AccountingConverterController:
             )
         )
         work_saved = self._work_saved_message(result)
+        if getattr(result.status, "value", result.status) == "SUCCESS" and result.output_journal_count:
+            self.record_month_status(
+                self.state.selected_company_setting_id, "DONE", made=result.output_journal_count)
         self.state = replace(
             self.state,
             conversion_available=False,

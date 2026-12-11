@@ -74,6 +74,35 @@ def detect_source(path: Path) -> str | None:
     return None
 
 
+REGISTERED_SOURCE = {"freee": FREEE, "弥生会計 Next": YAYOI_NEXT}
+FILE_NAMES = {FREEE: "freee", YAYOI_NEXT: "弥生会計 Next"}
+
+
+def route(registered_label: str | None, detected: str | None) -> tuple[str | None, str]:
+    """登録した入力元と、選んだファイルの種類から、どの流れに進むか（流れ, 止めるときの文）.
+
+    - freee・弥生会計 Next で登録した顧問先: 同じ種類のファイルだけ、この質問カードへ。違えば止める。
+    - ほか（MF・弥生デスクトップ・JDL）: 今までの流れ。ただし freee のファイルは止める（弥生のインポート形式は、
+      弥生デスクトップの顧問先が使う形でもあるので、今までの流れに渡す）。
+    戻り値の流れ: FREEE / YAYOI_NEXT / None（今までの流れ）。止めるときは文が空でない."""
+    own = REGISTERED_SOURCE.get(registered_label or "")
+    if own is not None:
+        if detected == own:
+            return own, ""
+        found = FILE_NAMES.get(detected or "", "")
+        return None, mismatch_text(registered_label or "", found)
+    if detected == FREEE:
+        return None, mismatch_text(registered_label or "", "freee")
+    return None, ""
+
+
+def mismatch_text(registered_label: str, found: str) -> str:
+    """デザイナーの文の型（2026-12-11）."""
+    label = "MF" if registered_label == "Money Forward" else registered_label
+    seems = f"選んだファイルは {found} のようです。" if found else f"選んだファイルは {label} のファイルではないようです。"
+    return f"この顧問先は {label} で登録しています。{seems}ファイルを選び直してください。"
+
+
 # ---------------------------------------------------------------------------------------------- 顧問先の登録から
 @dataclass(frozen=True)
 class ClientJdlSetup:

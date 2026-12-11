@@ -27,11 +27,18 @@ def new_output_path(
     related_paths: Callable[[Path], Iterable[Path]] = lambda path: (path,),
 ) -> Path:
     """保存先の候補。同じ名前（と一緒に作られる記録ファイル）が既にあれば _2, _3 … を付ける."""
-    base = Path(output_name(client, today))
+    return next_free_path(folder / output_name(client, today), related_paths)
+
+
+def next_free_path(
+    path: Path,
+    related_paths: Callable[[Path], Iterable[Path]] = lambda path: (path,),
+) -> Path:
+    """その名前（と一緒に作られるファイル）が空いていればそのまま、あれば _2, _3 … を付けた空いている名前.
+    既にあるファイルは上書きしない（名前をずらすだけ）."""
     for index in range(1, 1000):
-        name = base.name if index == 1 else f"{base.stem}_{index}{base.suffix}"
-        candidate = folder / name
-        if not any(path.exists() for path in related_paths(candidate)):
+        candidate = path if index == 1 else path.with_name(f"{path.stem}_{index}{path.suffix}")
+        if not any(item.exists() for item in related_paths(candidate)):
             return candidate
     raise FileExistsError("保存先の名前を決められませんでした。保存先を選んでください。")
 
