@@ -582,8 +582,23 @@ class QuestionFlowDialog(QDialog):
         layout.addWidget(_label(
             "1. JDL でこの顧問先を開き、「CSV入力」からこのファイルを選ぶ\n"
             "2. 取り込んだ件数が合っているか確かめる\n"
-            "3. 結果の画面の「JDLと見比べる確認表を作る（印刷用）」で、JDL の仕訳と見比べる"
+            "3. 下の「JDLと見比べる確認表を作る（印刷用）」で、JDL の仕訳と見比べる"
             + ("\n4. 外した仕訳は、手入力の一覧を見て JDL に手で入れる" if partial else "")))
+        sheet = QPushButton("JDLと見比べる確認表を作る（印刷用）")
+        sheet.setMinimumHeight(40)
+        sheet.clicked.connect(lambda: self._make_check_sheet(partial))
+        layout.addWidget(sheet, 0, Qt.AlignmentFlag.AlignLeft)
+        self.sheet_button = sheet
         self.footer.set_back(None)
         self.stop_button.setVisible(False)
-        self.footer.set_primary("閉じる（結果の画面へ）", self.accept)
+        # 外して作ったときはホームへ戻る（③ には確認表のボタンが出ないため、ここで作れるようにした）
+        self.footer.set_primary("閉じる（今月の取込へ）" if partial else "閉じる（結果の画面へ）", self.accept)
+
+    def _make_check_sheet(self, partial: bool) -> None:
+        """確認表は今の口のまま: 全件 = 結果の画面と同じ、外して作った = 外して作る窓と同じ（外した件数つき）."""
+        if partial:
+            dialog = getattr(self.window_, "last_mf_ready_only", None)
+            if dialog is not None and getattr(dialog, "result", None) is not None:
+                dialog.make_check_sheet()
+            return
+        self.window_._make_check_sheet()
