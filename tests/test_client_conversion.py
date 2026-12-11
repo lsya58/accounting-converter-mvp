@@ -325,6 +325,30 @@ class DialogTest(unittest.TestCase):
         self.assertEqual(recorded[1], "DONE_WITH_EXCLUDED")
         self.assertEqual(recorded[2]["excluded"], 1)
 
+    def test_over_the_limit_month_has_no_exclude_card(self):
+        """外す仕訳が上限（1割・最大10件）を超える月: 外す確認のカードは出さず、作れない理由だけを出す."""
+        from unittest import mock
+
+        found = ccv.over_row_limit(ccv.request_for(ccv.setup_from_context(context()), "freee", FREEE_T2,
+                                                   ccv.ClientAnswers()), 0)
+        self.assertGreater(len(found), ccv.exclusion_limit(3))
+        with mock.patch.object(ccv, "over_row_limit", return_value=tuple(found[:2])):
+            dialog = self.dialog()
+            targets = {"合成現金": "1111 現金", "合成仕入": "8661 事務用品費", "合成売上": "6121 売上高"}
+            while dialog.progress.text() != "質問は終わりました":
+                if dialog.progress.text() == "点検の結果":
+                    dialog._stops_ok()
+                    continue
+                q = dialog._remaining()[0]
+                self._answer(dialog, next(v for k, v in targets.items() if k in q.title))
+        self.assertFalse(dialog.exclusion.allowed)
+        self.assertNotEqual(dialog.screen, "make")
+        self.assertTrue(dialog.footer.primary_button.isHidden())       # 作る・外すのボタンなし
+        dialog._show_exclude()                                         # 呼ばれても何も作らない
+        self.assertNotEqual(dialog.progress.text(), "外す仕訳を1件ずつ確かめる")
+        self.assertFalse(dialog.made)
+        self.assertEqual(list(self.folder.glob("*.csv")), [])
+
     def _answer(self, dialog, target):
         dialog.other_combo.setCurrentIndex(dialog.other_combo.findData(target))
         dialog.answer_button.click()

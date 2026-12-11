@@ -404,7 +404,7 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
     def _show_exclude(self) -> None:
         """外す仕訳を1件ずつ確かめるカード（MF の「外して残りで作る」と同じ決まり。全部にチェックしたときだけ作れる）."""
         plan = self.exclusion
-        if plan is None or self.result is None:
+        if plan is None or not plan.allowed or self.result is None:     # 上限を超える月などは出さない
             return
         self.progress.setText("外す仕訳を1件ずつ確かめる")
         layout = self._clear()
@@ -460,7 +460,7 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
             if partial:
                 plan = self.exclusion
                 confirmed = self.exclude_confirmed()
-                if plan is None or len(confirmed) != len(plan.items):
+                if plan is None or not plan.allowed or len(confirmed) != len(plan.items):
                     return
                 path = ccv.excluded_output_path(self.output_folder, self.client, self.today, len(plan.items))
                 self.manual_path = ccv.write_excluded(path, result, plan, confirmed, client=self.client,
