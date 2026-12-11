@@ -194,13 +194,13 @@ def build_conversion_questions(rows, setup, *, source: str, answers, facts, labe
     if source == "freee" and facts.has_descriptions and answers.carry_description is None:
         questions.append(Question(
             DESCRIPTION_OPTION, "freee の「取引先」と「取引内容」を、JDL の摘要に入れますか？",
-            "JDL には取引先の欄がありません。入れると「取引先:名前」を摘要の後ろにつなぎます（備考が空の行は取引内容を摘要にします）。"
-            "入れないと、取引先のある仕訳は作れません。摘要が長すぎる（全角32文字を超える）仕訳は止まります。この顧問先に覚えます。"))
+            "JDL には取引先の欄がないので、摘要の後ろにつなぎます。\n"
+            "例: 入れると「事務用品 / 取引先:架空文具」。この顧問先に覚えます。"))
     if source == "freee" and facts.has_reference_numbers and answers.drop_reference is None:
         questions.append(Question(
             DROP_MANAGEMENT_NO, "freee の「管理番号」を外して作りますか？",
-            "JDL には管理番号の欄がありません。外すと、外した番号を取込ファイルの横に一覧で残します。"
-            "外さないと、管理番号のある仕訳は作れません。この顧問先に覚えます。"))
+            "JDL には管理番号の欄がありません。外した番号は、取込ファイルの横に一覧で残します。\n"
+            "この顧問先に覚えます。"))
     if setup.individual and not answers.individual_confirmed:
         questions.append(Question(
             INDIVIDUAL_METHOD, f"{name} の会社も、個別対応方式で用途区分を付けていますか？",

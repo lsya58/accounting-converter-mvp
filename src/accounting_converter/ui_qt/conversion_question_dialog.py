@@ -26,6 +26,7 @@ from accounting_converter.ui import question_flow as qf
 from .question_dialog import QuestionFlowDialog, _label
 
 OPTION_KINDS = frozenset({qf.SOURCE_SOFTWARE, qf.DESCRIPTION_OPTION, qf.DROP_MANAGEMENT_NO, qf.INDIVIDUAL_METHOD})
+PRELIMINARY_TITLE = "はじめに：このファイルの読み方を1つ決めます（この顧問先で1回だけ）"
 KEEP_DEFAULT_KEY = "journal_conversion/keep_name_default"   # 今の変換の窓と同じ「元の科目名を摘要に残す」の既定
 
 
@@ -174,7 +175,12 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
         from dataclasses import replace
 
         self.store.save_answers(self.client, self.source, replace(self.answers, **changes))
-        self._answered()
+        self.next_step()        # 「はじめに」の答えは質問の数に入れない（デザイナー 2026-12-11）
+
+    def _show_question(self, question: qf.Question, remaining: int) -> None:
+        super()._show_question(question, remaining)
+        if question.kind in OPTION_KINDS:
+            self.progress.setText(PRELIMINARY_TITLE)
 
     def _two_buttons(self, layout: QVBoxLayout, question: qf.Question, first: tuple[str, dict], second: tuple[str, dict]) -> None:
         """どちらも同じ大きさで出す（推奨を付けない）."""
@@ -196,11 +202,11 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
 
     def _card_description_option(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._two_buttons(layout, question, ("摘要に入れる", {"carry_description": True}),
-                          ("入れない", {"carry_description": False}))
+                          ("入れない（取引先のある仕訳は作れません）", {"carry_description": False}))
 
     def _card_drop_management_no(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._two_buttons(layout, question, ("管理番号を外して作る", {"drop_reference": True}),
-                          ("外さない", {"drop_reference": False}))
+                          ("外さない（管理番号のある仕訳は作れません）", {"drop_reference": False}))
 
     def _card_individual_method(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._two_buttons(layout, question, ("はい、個別対応方式です", {"individual_confirmed": True}),
@@ -299,9 +305,13 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
                 + ccv.shortage_text(result.stopped)))
         else:
             self.output = mi.new_output_path(self.output_folder, self.client, self.today, ccv.related_paths)
-        place = _label(f"作る場所: {self.output.parent}\nファイル名: {self.output.name}（同じ名前のファイルは上書きしません）",
-                       "detailText")
-        layout.addWidget(place)
+        place_row = QHBoxLayout()
+        place_row.addWidget(_label(f"作る場所: {self.output.parent}\nファイル名: {self.output.name}（同じ名前のファイルは上書きしません）",
+                                   "detailText"), 1)
+        move = QPushButton("場所を変える…")
+        move.clicked.connect(self._choose_folder)
+        place_row.addWidget(move)
+        layout.addLayout(place_row)
         self._option_rows(layout)
         if not self.setup.row_limit_known:
             layout.addWidget(_label(
@@ -313,9 +323,6 @@ class ConversionQuestionFlowDialog(QuestionFlowDialog):
                      else f"{result.ready:,}仕訳の取込ファイルを作る")
         self.make_button = self._primary(make_text, lambda: self._make(partial))
         layout.addWidget(self.make_button, 0, Qt.AlignmentFlag.AlignLeft)
-        move = QPushButton("場所を変える…")
-        move.clicked.connect(self._choose_folder)
-        layout.addWidget(move, 0, Qt.AlignmentFlag.AlignLeft)
 
     def _option_rows(self, layout: QVBoxLayout) -> None:
         """覚えた答え（2か月目からは聞かない）を1行ずつ出し、そこから変えられるようにする."""
