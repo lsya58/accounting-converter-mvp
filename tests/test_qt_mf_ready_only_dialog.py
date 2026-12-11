@@ -125,6 +125,15 @@ class MfReadyOnlyDialogTest(unittest.TestCase):
         self.assertEqual(written.read_bytes(), before)                   # 前のファイルはそのまま
         self.assertIn("「B社_2_一部_外した2件.csv」にします", questions[0])
         self.assertTrue(starts[0].endswith(".csv"))                        # 最初から空いている名前を出す
+        # 手入力の一覧・控え・manifest も同じ _2 の組でそろい、前の回の組はそのまま
+        second = dialog2.result
+        stem = "B社_2_一部_外した2件"
+        for path in (second.manual_csv_path, second.manual_html_path, second.note_path, second.manifest_path):
+            self.assertTrue(path.name.startswith(stem), path.name)
+            self.assertTrue(path.exists(), path.name)
+        firsts = ro.output_paths(first, 2)
+        self.assertTrue(all(path.exists() for path in firsts.values()))
+        self.assertTrue(all(not path.name.startswith("B社_2") for path in firsts.values()))
 
     def test_refused_month_has_no_checkboxes_and_no_write(self):
         many = tuple(_ok(str(n)) for n in range(1, 4)) + (EXPORT, RETURN)   # 5件 → 上限1件、止まり2件
