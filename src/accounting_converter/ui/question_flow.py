@@ -152,3 +152,98 @@ def make_title(client: str, first: str | None, last: str | None, journals: int) 
     period = f"{first}〜{last}" if first and last and first != last else (first or "")
     parts = [part for part in (client, period, f"{journals:,}仕訳") if part]
     return " ・ ".join(parts) + " の JDL 取込ファイルを作ります"
+
+
+# ---------------------------------------------------------------------------------------------- freee・弥生 Next → JDL
+# 同じ質問カードの窓（QuestionFlowDialog）で、問いの作り元だけを変える（デザイナー・製品化 2026-12-11）。
+# 判定と書き出しは application.journal_conversion のまま。税区分のカードはない（JDL で往復して確かめた対応しか書かず、
+# 確かめていないものは「このアプリではまだ作れない仕訳」に入るため）。
+SOURCE_SOFTWARE = "SOURCE_SOFTWARE"          # 弥生: このファイルは弥生会計 Next の書き出しか（事実の確認）
+DESCRIPTION_OPTION = "DESCRIPTION_OPTION"    # freee: 取引先名・取引内容を摘要に入れるか
+DROP_MANAGEMENT_NO = "DROP_MANAGEMENT_NO"    # freee: 管理番号を外して作るか
+INDIVIDUAL_METHOD = "INDIVIDUAL_METHOD"      # 個別対応方式: 元の会社も個別対応方式か（税の判断。推奨なし）
+
+KIND_TEXT = {
+    NEW_ACCOUNT: "新しい科目（JDL にまだ対応がありません）",
+    SAME_NAME: "名前が同じ科目",
+    TAX: "税理士の判断（1種類ずつお聞きします）",
+    TAX_VERIFIED: "税区分（JDL で確かめた入れ方）",
+    TAX_CONTEXT: "JDL の税の設定（初回だけ）",
+    OTHER_SCREEN: "そのほかの確認",
+    SOURCE_SOFTWARE: "元のファイル（初回だけ）",
+    DESCRIPTION_OPTION: "摘要（初回だけ）",
+    DROP_MANAGEMENT_NO: "管理番号（初回だけ）",
+    INDIVIDUAL_METHOD: "税理士の判断（初回だけ）",
+}
+
+
+def build_conversion_questions(rows, setup, *, source: str, answers, facts, labeler=None,
+                               declined: frozenset[str] = frozenset()) -> QuestionPlan:
+    """freee・弥生 Next → JDL の問い（読むだけ）.
+
+    rows: client_conversion.sheet_rows（前回の対応を引き継いだシートの行）。setup: ClientJdlSetup。
+    answers: ClientAnswers（顧問先に覚えた答え。覚えたものは聞かない）。facts: FileFacts（このファイルに要るときだけ聞く）。
+    並び: 元のファイル（弥生）→ 摘要・管理番号（freee）→ 個別対応方式 → 新しい科目（1つずつ）→ 名前が同じ科目（1枚）."""
+    name = {"freee": "freee", "yayoi_next": "弥生"}.get(source, source)
+    questions: list[Question] = []
+    if source == "yayoi_next" and answers.from_yayoi_next is None:
+        questions.append(Question(
+            SOURCE_SOFTWARE, "このファイルは、弥生会計 Next の「エクスポート」で書き出したものですか？",
+            "弥生会計 Next（クラウド）で確かめた形だけを読みます。デスクトップ版の弥生会計から書き出したファイルは、"
+            "まだ確かめていないため作れません。この顧問先に覚えます。"))
+    if source == "freee" and facts.has_descriptions and answers.carry_description is None:
+        questions.append(Question(
+            DESCRIPTION_OPTION, "freee の「取引先」と「取引内容」を、JDL の摘要に入れますか？",
+            "JDL には取引先の欄がありません。入れると「取引先:名前」を摘要の後ろにつなぎます（備考が空の行は取引内容を摘要にします）。"
+            "入れないと、取引先のある仕訳は作れません。摘要が長すぎる（全角32文字を超える）仕訳は止まります。この顧問先に覚えます。"))
+    if source == "freee" and facts.has_reference_numbers and answers.drop_reference is None:
+        questions.append(Question(
+            DROP_MANAGEMENT_NO, "freee の「管理番号」を外して作りますか？",
+            "JDL には管理番号の欄がありません。外すと、外した番号を取込ファイルの横に一覧で残します。"
+            "外さないと、管理番号のある仕訳は作れません。この顧問先に覚えます。"))
+    if setup.individual and not answers.individual_confirmed:
+        questions.append(Question(
+            INDIVIDUAL_METHOD, f"{name} の会社も、個別対応方式で用途区分を付けていますか？",
+            f"JDL のこの顧問先は個別対応方式です。{name} の税区分の用途（課税売上対応・共通対応・非課税売上対応）を、"
+            "そのまま JDL の「仕　入」「仕共通」「仕非売」で書きます。自動では振り分けません。決めるのは税理士です。"))
+    same_rows: list[tuple[str, str, str, int]] = []
+    choosable = set(setup.choosable)
+    for row in rows:
+        if row.target:
+            continue
+        key = str(row.index)
+        exact = setup.same_name_target(row.source) if not row.source_sub and not row.display_name else None
+        if exact and key not in declined:
+            same_rows.append((key, row.label, _label(exact, labeler), row.journals))
+            continue
+        choices: list[Choice] = []
+        if exact:
+            choices.append(Choice(exact, _label(exact, labeler), "名前が同じ"))
+        for target, basis in row.candidates:
+            if target in choosable and all(c.target != target for c in choices):
+                choices.append(Choice(target, _label(target, labeler), basis))
+            if len(choices) >= 3:
+                break
+        detail = (f"{name} の決算書表示名は「{row.display_name}」です（参考）。" if row.display_name else "")
+        questions.append(Question(
+            NEW_ACCOUNT, f"{name} の「{row.label}」は、JDL のどの科目で入れますか？", detail,
+            keys=(key,), choices=tuple(choices),
+            all_targets=tuple(Choice(t, _label(t, labeler)) for t in setup.choosable),
+            journals=row.journals))
+    if same_rows:
+        questions.append(Question(
+            SAME_NAME, f"この {len(same_rows)}科目は、JDL の同じ名前の科目で入れてよいですか？",
+            "コードを見て、違うものだけチェックを外してください。外した科目は、あとで1つずつお聞きします。",
+            keys=tuple(row[0] for row in same_rows), rows=tuple(same_rows),
+            journals=sum(row[3] for row in same_rows)))
+    return QuestionPlan(tuple(questions))
+
+
+def option_lines(source: str, answers, facts) -> tuple[str, ...]:
+    """作るカードに出す、覚えた答え（2か月目からは聞かずに、ここから変えられるようにする）."""
+    lines = []
+    if source == "freee" and facts.has_descriptions and answers.carry_description is not None:
+        lines.append("摘要: " + ("取引先・取引内容を入れる" if answers.carry_description else "取引先・取引内容は入れない") + "（前回どおり）")
+    if source == "freee" and facts.has_reference_numbers and answers.drop_reference is not None:
+        lines.append("管理番号: " + ("外す（外した番号は一覧に残す）" if answers.drop_reference else "外さない") + "（前回どおり）")
+    return tuple(lines)

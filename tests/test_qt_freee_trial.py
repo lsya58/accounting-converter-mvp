@@ -176,7 +176,7 @@ class FreeeTrialPageTest(unittest.TestCase):
             state = window.controller.state
             self.assertIs(state.file_recognition.format, RecognizedFormat.UNKNOWN)
             self.assertFalse(state.conversion_available)
-            self.assertIn("試験診断する", window.recognition_label.text())
+            self.assertIn("今月分のファイルを選ぶ", window.recognition_label.text())
             self.assertEqual(listing(Path(directory)), before)
 
 

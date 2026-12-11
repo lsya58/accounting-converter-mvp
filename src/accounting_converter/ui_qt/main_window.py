@@ -873,6 +873,12 @@ class AccountingConverterMainWindow(QMainWindow):
                 return
             path = Path(filename)
         settings.setValue(mi.settings_key(company_id, "input"), str(path.parent))
+        from accounting_converter.application import client_conversion as ccv
+
+        source = ccv.detect_source(path)
+        if source is not None:          # freee・弥生 Next: 同じ質問カードの窓で JDL 取込ファイルまで（2026-12-11）
+            self.open_conversion_questions(company_id, path, source)
+            return
         self._select_input(path)
         state = self.controller.state
         if state.selected_file is None or state.selected_company_setting_id != company_id:
@@ -903,6 +909,22 @@ class AccountingConverterMainWindow(QMainWindow):
                 f"今月分の準備ができました。保存先は自動で決めました: {output.name}（{output.parent}）。"
                 "変えるときは「保存先を選ぶ…」。内容を確かめて「③ JDLに取り込むファイルを作る」を押してください。")
 
+    def open_conversion_questions(self, company_id: str, path: Path, source: str) -> None:
+        """freee・弥生 Next の今月のファイル → 質問カード → JDL 取込ファイル（判定・出力は今の変換の口のまま）."""
+        from accounting_converter.application import monthly_import as mi
+        from .conversion_question_dialog import ConversionQuestionFlowDialog
+
+        settings = app_settings()
+        folder = Path(str(settings.value(mi.settings_key(company_id, "output"), "") or path.parent))
+        if not folder.is_dir():
+            folder = path.parent
+        dialog = ConversionQuestionFlowDialog(
+            self, company_id=company_id, client=report_company_name(self.controller, company_id), path=path,
+            source=source, output_folder=folder, labeler=target_label)
+        dialog.exec()
+        if dialog.made and dialog.saved_path is not None:
+            settings.setValue(mi.settings_key(company_id, "output"), str(dialog.saved_path.parent))
+
     def _select_input(self, path: Path) -> None:
         self.output_message.clear_message()
         self._render(self.controller.select_file(path))
@@ -920,8 +942,8 @@ class AccountingConverterMainWindow(QMainWindow):
         ):
             self.recognition_label.setText(
                 self.recognition_label.text()
-                + "\nfreeeの仕訳帳CSVのようです。freeeは試験対応のため、このページの「freeeの仕訳帳CSVを試験診断する…」"
-                "から診断だけができます（変換はできません）。"
+                + "\nfreeeの仕訳帳CSVのようです。JDL へ変換するときは、「今日の作業」で顧問先を選び、"
+                "「今月分のファイルを選ぶ…」からこのファイルを選んでください（質問に答えると JDL 取込ファイルを作れます）。"
             )
 
     def _choose_freee_trial(self) -> None:
