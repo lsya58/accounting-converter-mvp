@@ -520,3 +520,24 @@ class ContextOnlyClientRegistrationTest(unittest.TestCase):
         _, state = self._register("freee")
         state = self.controller.select_file(Path("tests/fixtures/moneyforward/mf_six_tax_cases.csv"))
         self.assertFalse(state.conversion_available)
+
+
+class RegistrationIdentityIsNotARouteTest(unittest.TestCase):
+    """登録専用の名札は「確かめた経路」ではない: 経路表・30秒チェック・読み方の一覧のどれにも出てこない（全体レビュー 2026-12-11）."""
+
+    def test_route_table_and_readiness_never_read_the_registration_identities(self) -> None:
+        from accounting_converter.application import client_readiness
+        from accounting_converter.profiles import known_formats as kf
+        from accounting_converter.tools import jdl_company_route_table
+
+        keys = {
+            kf.freee_client_registration_source_identity().stable_key,
+            kf.yayoi_next_client_registration_source_identity().stable_key,
+        }
+        for module in (jdl_company_route_table, client_readiness):
+            text = Path(module.__file__).read_text(encoding="utf-8")
+            self.assertNotIn("client_registration_source_identity", text, module.__name__)
+            for key in keys:
+                self.assertNotIn(key, text, module.__name__)
+        registered = {schema.identity.stable_key for schema in kf.default_format_schemas()}
+        self.assertFalse(keys & registered)
