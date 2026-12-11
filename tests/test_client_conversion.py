@@ -80,6 +80,22 @@ class SetupTest(unittest.TestCase):
         self.assertTrue(setup.individual)
 
 
+class RouteTest(unittest.TestCase):
+    def test_file_must_match_the_registered_source(self):
+        self.assertEqual(ccv.route("freee", "freee"), ("freee", ""))
+        self.assertEqual(ccv.route("弥生会計 Next", "yayoi_next"), ("yayoi_next", ""))
+        self.assertEqual(ccv.route("Money Forward", None), (None, ""))       # MF のファイル: 今までの流れ
+        self.assertEqual(ccv.route("弥生", "yayoi_next"), (None, ""))        # 弥生デスクトップのインポート形式は今までの流れへ
+        route, text = ccv.route("Money Forward", "freee")
+        self.assertIsNone(route)
+        self.assertEqual(text, "この顧問先は MF で登録しています。選んだファイルは freee のようです。ファイルを選び直してください。")
+        self.assertIn("弥生会計 Next", ccv.route("freee", "yayoi_next")[1])
+        self.assertIn("freee のファイルではない", ccv.route("freee", None)[1])
+        route, text = ccv.route("弥生会計 Next", None)                       # Next で登録 × MF のファイル → 止まる
+        self.assertIsNone(route)
+        self.assertIn("弥生会計 Next で登録しています", text)
+
+
 class QuestionsTest(unittest.TestCase):
     def test_options_are_asked_once_and_accounts_one_by_one(self):
         setup = ccv.setup_from_context(context(input_tax_credit_method=JdlInputTaxCreditMethod.INDIVIDUAL))
