@@ -242,6 +242,10 @@ class FakeController:
     def company_tax_context_pending(self, company_id):
         return False
 
+    def record_month_status(self, company_id, state, **counts):
+        self.recorded = getattr(self, "recorded", [])
+        self.recorded.append((company_id, state, counts))
+
 
 @unittest.skipUnless(PYSIDE6, "PySide6 is not installed")
 class DialogTest(unittest.TestCase):
@@ -253,7 +257,7 @@ class DialogTest(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
 
-    def dialog(self, ctx=None):
+    def dialog(self, ctx=None, *, path=FREEE_T2, source="freee"):
         from accounting_converter.ui_qt.conversion_question_dialog import ConversionQuestionFlowDialog
 
         window = QWidget()
@@ -261,7 +265,7 @@ class DialogTest(unittest.TestCase):
         window._refresh_current_csv_readiness = lambda: None
         self.addCleanup(window.deleteLater)
         return ConversionQuestionFlowDialog(
-            window, company_id="c1", client="架空商事", path=FREEE_T2, source="freee", output_folder=self.folder,
+            window, company_id="c1", client="架空商事", path=path, source=source, output_folder=self.folder,
             store=ccv.ClientStore(self.folder / "memory"), today=date(2027, 2, 10))
 
     def test_answer_three_accounts_and_make(self):
@@ -304,19 +308,59 @@ class DialogTest(unittest.TestCase):
                 dialog.other_combo.setCurrentIndex(dialog.other_combo.findData(target))
                 dialog.answer_button.click()
             self.assertIn("1件ずつ確かめる", dialog.make_button.text())
-            seen = {}
-
-            def tick_all(confirm):
-                seen["before"] = confirm.ok_button.isEnabled()
-                confirm.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
-                seen["after"] = confirm.ok_button.isEnabled()
-                return QDialog.DialogCode.Accepted
-
-            with mock.patch.object(cqd.ExcludeConfirmDialog, "exec", tick_all):
-                dialog.make_button.click()
-        self.assertEqual(seen, {"before": False, "after": True})       # 全部にチェックするまで作れない
+            dialog.make_button.click()                                  # 外す仕訳のカード（同じ窓の中）
+            self.assertEqual(dialog.progress.text(), "外す仕訳を1件ずつ確かめる")
+            self.assertFalse(dialog.made)
+            self.assertFalse(dialog.make_button.isEnabled())           # 全部にチェックするまで作れない
+            dialog.footer.back_button.click()                          # 作るカードへ戻る（何も作らない）
+            self.assertEqual(dialog.progress.text(), "質問は終わりました")
+            self.assertEqual(list(self.folder.glob("*.csv")), [])
+            dialog.make_button.click()
+            dialog.exclude_table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+            self.assertTrue(dialog.make_button.isEnabled())
+            dialog.make_button.click()
         self.assertTrue(dialog.made)
         self.assertIn("_一部_外した1件", dialog.saved_path.name)
+        recorded = dialog.controller.recorded[-1]
+        self.assertEqual(recorded[1], "DONE_WITH_EXCLUDED")
+        self.assertEqual(recorded[2]["excluded"], 1)
+
+    def _answer(self, dialog, target):
+        dialog.other_combo.setCurrentIndex(dialog.other_combo.findData(target))
+        dialog.answer_button.click()
+
+    def test_back_shows_previous_answer_and_saves_only_the_new_one(self):
+        """A と答えて戻り、B にして次へ: 覚えるのは B だけ（保存は「次へ」のときだけ）."""
+        dialog = self.dialog()
+        self.assertFalse(dialog.footer.back_button.isEnabled())       # 最初の問い: 戻れない
+        first = dialog._remaining()[0]
+        self._answer(dialog, "1111 現金")
+        self.assertTrue(dialog.footer.back_button.isEnabled())
+        dialog.footer.back_button.click()
+        self.assertEqual(dialog._id(dialog.current), dialog._id(first))
+        self.assertEqual(dialog._chosen_target(), "1111 現金")         # 前の答えを選んだ状態
+        self._answer(dialog, "8661 事務用品費")
+        rows = {row.source: row for row in ccv.sheet_rows(dialog.store.load_sheet("架空商事", "freee"))}
+        chosen = [row for row in rows.values() if row.target]
+        self.assertEqual(len(chosen), 1)
+        self.assertIn("8661", chosen[0].target)
+
+    def test_back_to_preliminary_question_resets_it(self):
+        source = EVIDENCE / "yayoi_next_target_t2" / "next_reexport_desktop.csv"
+        dialog = self.dialog(path=source, source="yayoi_next")
+        self.assertEqual(dialog.progress.text(), "はじめに：このファイルの読み方を1つ決めます（この顧問先で1回だけ）")
+        self.assertTrue(dialog.footer.primary_button.isHidden())      # 2択のカード: 次へ は出さない
+        dialog._save_answers(from_yayoi_next=True)
+        self.assertNotIn("はじめに", dialog.progress.text())
+        dialog.footer.back_button.click()
+        while dialog.screen == "stops":                                # 点検の結果を通って戻る
+            dialog.footer.back_button.click()
+        self.assertIn("はじめに", dialog.progress.text())
+        self.assertIsNone(dialog.store.load_answers("架空商事", "yayoi_next").from_yayoi_next)
+
+    def test_closing_with_questions_left_counts_them(self):
+        dialog = self.dialog()
+        self.assertEqual(dialog.questions_left(), 3)
 
     def test_unusable_client_setting_shows_the_reason(self):
         dialog = self.dialog(context(sales_tax_rounding=JdlTaxRounding.HALF_UP))

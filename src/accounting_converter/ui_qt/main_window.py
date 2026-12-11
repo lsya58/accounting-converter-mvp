@@ -978,6 +978,9 @@ class AccountingConverterMainWindow(QMainWindow):
         dialog.exec()
         if dialog.made and dialog.saved_path is not None:
             settings.setValue(mi.settings_key(company_id, "output"), str(dialog.saved_path.parent))
+        elif dialog.questions_left():   # 質問を残して閉じた: ホームの一覧に「前回の作業: 聞きたいことが残っています」
+            self.controller.record_month_status(company_id, "QUESTIONS_LEFT", questions_left=dialog.questions_left())
+        self.show_page(hv.NAV_HOME)
 
     def _select_input(self, path: Path) -> None:
         self.output_message.clear_message()
