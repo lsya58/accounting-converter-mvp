@@ -1865,7 +1865,9 @@ class AccountingConverterMainWindow(QMainWindow):
         self.company_combo.setCurrentIndex(selected_index)
         self.company_combo.blockSignals(False)
         if hasattr(self, "home_page"):
-            self.home_page.render_clients(state.companies, state.selected_company_setting_id, self._month_statuses(state))
+            manual_for = state.selected_company_setting_id if hv.partial_output(state) is not None else None
+            self.home_page.render_clients(
+                state.companies, state.selected_company_setting_id, self._month_statuses(state), manual_for)
         self.file_name_label.setText(state.selected_file.name if state.selected_file else "")
         self.recognition_label.setText(presentation.recognition_text)
         self.recognition_card.setVisible(state.selected_file is not None)

@@ -242,7 +242,8 @@ class HomePage(QWidget):
         self.actions_widget: QWidget | None = None
         self.presentation: HomePresentation | None = None
 
-    def render_clients(self, companies, selected_id: str | None = None, statuses: dict | None = None) -> None:
+    def render_clients(self, companies, selected_id: str | None = None, statuses: dict | None = None,
+                       manual_list_for: str | None = None) -> None:
         """顧問先の一覧（CompanyOption の並びをそのまま出すだけ）. 選んでいる顧問先の行のボタンを主ボタンにする."""
         grid = self.clients_grid
         while grid.count():
@@ -259,7 +260,11 @@ class HomePage(QWidget):
             head = QLabel(text)
             head.setObjectName("muted")
             grid.addWidget(head, 0, column)
-        for row, company in enumerate(companies, start=1):
+        self.manual_notes: dict[str, QLabel] = {}
+        self.manual_buttons: dict[str, QPushButton] = {}
+        row = 0
+        for company in companies:
+            row += 1
             name = QLabel(company.display_name)
             name.setObjectName("clientName")
             name.setWordWrap(True)
@@ -279,6 +284,26 @@ class HomePage(QWidget):
             for column, widget in enumerate((name, source, work, status, button)):
                 grid.addWidget(widget, row, column, alignment=Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.client_buttons[company.company_setting_id] = button
+            excluded = getattr(statuses.get(company.company_setting_id), "excluded", 0) or 0
+            if getattr(statuses.get(company.company_setting_id), "state", "") == "DONE_WITH_EXCLUDED" and excluded:
+                # 外して作った月: 手入力を忘れないように、行のすぐ下に残高の不足と一覧のボタンを出す（全体レビュー）
+                row += 1
+                note_row = QHBoxLayout()
+                note = QLabel(f"手入力が終わるまで、JDL の残高は {excluded:,} 件分足りません。")
+                note.setObjectName("manualNote")
+                note.setWordWrap(True)
+                note_row.addWidget(note, 1)
+                self.manual_notes[company.company_setting_id] = note
+                if company.company_setting_id == manual_list_for:
+                    manual = QPushButton("手で入力する仕訳の一覧を開く")
+                    manual.setCursor(Qt.CursorShape.PointingHandCursor)
+                    manual.clicked.connect(lambda _checked=False: self.navigate.emit("manual_list"))
+                    note_row.addWidget(manual)
+                    self.manual_buttons[company.company_setting_id] = manual
+                holder = QWidget()
+                holder.setLayout(note_row)
+                note_row.setContentsMargins(0, 0, 0, 6)
+                grid.addWidget(holder, row, 0, 1, 5)
             self.client_rows.append((company.display_name, source.text(), company.status_label, work_text))
         self.clients_table.setVisible(bool(companies))
         self.clients_empty.setVisible(not companies)

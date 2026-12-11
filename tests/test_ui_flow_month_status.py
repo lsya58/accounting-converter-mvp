@@ -209,6 +209,13 @@ class RealFlowMonthStatusTest(unittest.TestCase):
         shown = self._shown(window, company_id)
         self.assertIn(f"{status.made}仕訳", shown)
         self.assertIn(f"手入力 {status.excluded}", shown)
+        page = window.home_page                                         # 手入力を忘れないように（全体レビュー）
+        self.assertTrue(page.manual_notes[company_id].isVisible())
+        self.assertIn(f"JDL の残高は {status.excluded} 件分足りません", page.manual_notes[company_id].text())
+        self.assertTrue(page.manual_buttons[company_id].isVisible())
+        with mock.patch.object(mw.QDesktopServices, "openUrl") as opened:
+            page.manual_buttons[company_id].click()
+        opened.assert_called_once()
 
     def test_saving_a_conversion_is_recorded_and_shown(self):
         # 外す仕訳がないファイル: まだ作れない形の仕訳（取引No 14: 貸方の仕入＝返品の形）を除いた架空のファイル
