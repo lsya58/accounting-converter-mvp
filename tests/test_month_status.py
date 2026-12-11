@@ -78,3 +78,25 @@ class ControllerMonthStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DisplayOnlyTest(unittest.TestCase):
+    """今月の記録は表示にだけ使う: 判定・保存・出力のコードは読まない（全体レビュー 2026-12-11）."""
+
+    def test_only_the_controller_and_screens_use_it(self) -> None:
+        root = Path("src/accounting_converter")
+        users = sorted(
+            str(path.relative_to(root)) for path in root.rglob("*.py")
+            if "month_status" in path.read_text(encoding="utf-8") and path.name != "month_status.py")
+        self.assertTrue(users)
+        for name in users:
+            self.assertTrue(name.startswith(("ui/", "ui_qt/")), name)
+
+    def test_controller_reads_it_only_in_read_month_status(self) -> None:
+        import inspect
+
+        from accounting_converter.ui.controllers import AccountingConverterController as C
+
+        readers = [name for name, member in inspect.getmembers(C, inspect.isfunction)
+                   if "read_month_status" in inspect.getsource(member)]
+        self.assertEqual(readers, ["read_month_status"])
