@@ -1093,6 +1093,20 @@ class AccountingConverterController:
             made=result.output_journals, excluded=result.excluded_journals)
         return result
 
+    @staticmethod
+    def journals_for_account(source_path, account, *, limit=3):
+        """読むだけ: MF の科目を使う仕訳の最初の limit 件と総件数（質問カード用。摘要は表示だけ）."""
+        from accounting_converter.application import mf_journal_lookup as lk
+
+        return lk.journals_for_account(Path(source_path), account, limit=limit)
+
+    @staticmethod
+    def journals_for_tax_category(source_path, category, *, limit=3):
+        """読むだけ: MF の税区分を使う仕訳の最初の limit 件と総件数."""
+        from accounting_converter.application import mf_journal_lookup as lk
+
+        return lk.journals_for_tax_category(Path(source_path), category, limit=limit)
+
     def record_month_status(self, company_id, state, *, made=0, excluded=0, questions_left=0, today=None) -> None:
         """顧問先ごとの「今月の記録」を書く（保存の瞬間だけ）. 書けなくても変換には影響しない."""
         from datetime import date
