@@ -88,6 +88,44 @@ class MfReadyOnlyDialogTest(unittest.TestCase):
         self.assertIn("外して手で入力する仕訳", text)
         self.assertIn("一部を外して作成", text)
 
+    def test_second_write_the_same_day_shifts_the_name_and_keeps_the_first(self):
+        """同じ日に2回作っても行き止まりにしない: 上書きせずに _2 を付ける（2026-12-11）."""
+        from unittest import mock
+
+        from PySide6.QtWidgets import QMessageBox
+
+        from accounting_converter.ui_qt import mf_ready_only_dialog as mod
+
+        dialog, controller, fx = self._dialog()
+        for row in range(dialog.table.rowCount()):
+            dialog.table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+        first = fx.out / "B社.csv"
+        dialog.write(first)
+        written = dialog.result.output_path
+        before = written.read_bytes()
+        dialog.result = None
+        dialog2, controller2 = dialog, controller
+        starts, questions = [], []
+
+        def choose(parent, caption, file_filter, *, related_paths, start=""):
+            starts.append(start)
+            return first, tuple(p.name for p in related_paths(first) if p.exists())
+
+        def ask(parent, title, text, *args):
+            questions.append(text)
+            return QMessageBox.StandardButton.Yes
+
+        dialog2.plan = controller2.plan_mf_ready_only("company-mf", fx.source)
+        with mock.patch.object(mod, "choose_new_file", choose), \
+                mock.patch.object(mod.QMessageBox, "question", ask), \
+                mock.patch.object(dialog2, "ready_to_write", lambda: True):
+            dialog2._write()
+        self.assertEqual(controller2.writes, 2)
+        self.assertEqual(dialog2.result.output_path.name, "B社_2_一部_外した2件.csv")
+        self.assertEqual(written.read_bytes(), before)                   # 前のファイルはそのまま
+        self.assertIn("「B社_2_一部_外した2件.csv」にします", questions[0])
+        self.assertTrue(starts[0].endswith(".csv"))                        # 最初から空いている名前を出す
+
     def test_refused_month_has_no_checkboxes_and_no_write(self):
         many = tuple(_ok(str(n)) for n in range(1, 4)) + (EXPORT, RETURN)   # 5件 → 上限1件、止まり2件
         dialog, controller, _fx = self._dialog(many)
