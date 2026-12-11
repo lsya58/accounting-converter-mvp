@@ -46,15 +46,14 @@ def _label(text: str, name: str = "", wrap: bool = True) -> QLabel:
 class QuestionFlowDialog(QDialog):
     """window = AccountingConverterMainWindow（今の確認画面・作る処理を借りる）."""
 
+    SOURCE_NAME = "MF"
+
     def __init__(self, window, labeler=None) -> None:
         super().__init__(window)
         self.window_ = window
         self.controller = window.controller
         self.labeler = labeler
-        state = self.controller.state
-        self.company_id = state.selected_company_setting_id
-        self.path = state.selected_file
-        self.client = report_company_name(self.controller, self.company_id) if self.company_id else ""
+        self._init_source()
         self.answered = 0
         self.skipped: set[tuple[str, tuple[str, ...], str]] = set()
         self.stops_seen = False
@@ -84,6 +83,17 @@ class QuestionFlowDialog(QDialog):
         layout.addLayout(footer)
         self.plan = qf.QuestionPlan(())
         self.next_step()
+
+    def _init_source(self) -> None:
+        """どの顧問先・どのファイルの問いか（MF→JDL: 今選んでいる顧問先とファイル）."""
+        state = self.controller.state
+        self.company_id = state.selected_company_setting_id
+        self.path = state.selected_file
+        self.client = report_company_name(self.controller, self.company_id) if self.company_id else ""
+
+    def _file_journals(self) -> int | None:
+        recognition = self.controller.state.file_recognition
+        return recognition.journal_count if recognition is not None else None
 
     # ------------------------------------------------------------------ data
     def _reload(self) -> None:
@@ -185,18 +195,9 @@ class QuestionFlowDialog(QDialog):
 
     def _show_question(self, question: qf.Question, remaining: int) -> None:
         total = self.answered + remaining
-        recognition = self.controller.state.file_recognition
-        self.progress.setText(qf.progress_text(self.answered, total,
-                                               recognition.journal_count if recognition is not None else None))
+        self.progress.setText(qf.progress_text(self.answered, total, self._file_journals()))
         layout = self._clear()
-        kind_text = {
-            qf.NEW_ACCOUNT: "新しい科目（JDL にまだ対応がありません）",
-            qf.SAME_NAME: "名前が同じ科目",
-            qf.TAX: "税理士の判断（1種類ずつお聞きします）",
-            qf.TAX_VERIFIED: "税区分（JDL で確かめた入れ方）",
-            qf.TAX_CONTEXT: "JDL の税の設定（初回だけ）",
-            qf.OTHER_SCREEN: "そのほかの確認",
-        }[question.kind]
+        kind_text = qf.KIND_TEXT[question.kind]
         layout.addWidget(_label(kind_text, "detailText"))
         title = _label(question.title, "pageTitle")
         title.setAccessibleName(question.title)
@@ -236,15 +237,18 @@ class QuestionFlowDialog(QDialog):
         self.other_radio.toggled.connect(self._update_answer_button)
         self.other_combo.currentIndexChanged.connect(self._update_answer_button)
         buttons.addWidget(self.answer_button)
-        register = QPushButton("JDL に新しく作る（手順書を作る画面へ）")
-        register.clicked.connect(lambda: self._open_existing(question, "accounts"))
-        buttons.addWidget(register)
+        self._add_register_button(buttons, question)
         later = QPushButton("あとで")
         later.clicked.connect(lambda: self._skip(question))
         buttons.addWidget(later)
         buttons.addStretch(1)
         layout.addLayout(buttons)
         layout.addWidget(_label("選んだ対応は、この顧問先に覚えます。来月からは聞きません。", "detailText"))
+
+    def _add_register_button(self, buttons: QHBoxLayout, question: qf.Question) -> None:
+        register = QPushButton("JDL に新しく作る（手順書を作る画面へ）")
+        register.clicked.connect(lambda: self._open_existing(question, "accounts"))
+        buttons.addWidget(register)
 
     def _chosen_target(self) -> str | None:
         for radio, target in self.choice_buttons:
@@ -309,11 +313,14 @@ class QuestionFlowDialog(QDialog):
         update()
 
     def _card_same_name(self, layout: QVBoxLayout, question: qf.Question) -> None:
-        targets = {item.key: item.exact_candidate for item in self.review.items}
-        self._checklist(layout, question, ["使う", "MF の科目", "JDL の科目", "今月の仕訳"], "件",
+        targets = self._same_name_targets()
+        self._checklist(layout, question, ["使う", f"{self.SOURCE_NAME} の科目", "JDL の科目", "今月の仕訳"], "件",
                         lambda keys: keys and self._apply({key: targets[key] for key in keys}))
         layout.addWidget(_label("入れているのは、名前が JDL の1つの科目と完全に同じものだけです"
                                 "（前回の対応先・JDL に同じ名前が2つある科目は、1つずつお聞きします）。", "detailText"))
+
+    def _same_name_targets(self) -> dict[str, str]:
+        return {item.key: item.exact_candidate for item in self.review.items}
 
     def _card_tax_verified(self, layout: QVBoxLayout, question: qf.Question) -> None:
         self._checklist(layout, question, ["使う", "MF の税区分", "JDL での入れ方", "今月の行"], "種類",

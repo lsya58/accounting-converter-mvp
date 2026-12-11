@@ -94,7 +94,7 @@ class HomePage(QWidget):
         monthly_row = QHBoxLayout()
         self.monthly_button = ui.make_button(
             "今月分のファイルを選ぶ…", "secondary",
-            description="上で選んでいる顧問先の、今月の仕訳ファイルを選びます。先月までに決めた科目の対応をそのまま使い、"
+            description="上で選んでいる顧問先の、今月の仕訳ファイル（MF・freee・弥生会計 Next）を選びます。先月までに決めた科目の対応をそのまま使い、"
                         "保存先も自動で決めて「③ JDLに取り込むファイルを作る」の手前まで進めます。"
                         "新しく出た科目があれば「② 科目を合わせる」に出します（自動では決めません）")
         self.monthly_button.clicked.connect(lambda _checked=False: self.monthly_requested.emit())
