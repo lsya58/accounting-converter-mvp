@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 from accounting_converter.ui.home_view import PRIORITY_LABELS, HomePresentation, month_status_text
 
 from .. import components as ui
+from ..flow_parts import help_button
 from . import scroll_page
 from ..review_layout import CollapsibleSection
 
@@ -65,6 +66,8 @@ class HomePage(QWidget):
             "＋ 新しい顧問先を登録する", "secondary",
             description="顧問先の名前・入力元・JDL の科目一覧PDF → JDL の税の設定 → 今月のファイル、の順に進みます")
         self.new_client_button.clicked.connect(lambda _checked=False: self.navigate.emit("new_client"))
+        self.jdl_help_button = help_button(self)    # 科目一覧PDF・CSV入力・売掛先の取込（docs/product/JDLの操作手順.md）
+        clients_head.addWidget(self.jdl_help_button)
         clients_head.addWidget(self.new_client_button)
         clients.addLayout(clients_head)
         # 表ではなく行の並び（表のセルにボタンを入れると、行の高さで切れることがあった）
