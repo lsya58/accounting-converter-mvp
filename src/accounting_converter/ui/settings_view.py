@@ -15,7 +15,11 @@ from dataclasses import dataclass, field
 
 # Source kinds (what the company setting expects as its input).
 MONEYFORWARD, YAYOI, JDL, UNSUPPORTED = "MONEYFORWARD", "YAYOI", "JDL", "UNSUPPORTED"
-SOURCE_NAMES = {MONEYFORWARD: "Money Forward", YAYOI: "弥生会計", JDL: "JDL（JDL→JDL移行）", UNSUPPORTED: "未対応の形式"}
+FREEE, YAYOI_NEXT = "FREEE", "YAYOI_NEXT"     # JDL の科目一覧と税の設定だけを持つ顧問先（2026-12-11）
+SOURCE_NAMES = {MONEYFORWARD: "Money Forward", YAYOI: "弥生会計", JDL: "JDL（JDL→JDL移行）",
+                FREEE: "freee", YAYOI_NEXT: "弥生会計 Next", UNSUPPORTED: "未対応の形式"}
+# 行数を入れなくても、16行を超える仕訳だけを外して変換できる入力元
+ROW_LIMIT_OPTIONAL_SOURCES = frozenset({MONEYFORWARD, FREEE, YAYOI_NEXT})
 
 # Item states.
 CONFIRMED, UNCONFIRMED, WAITING_EVIDENCE, NOT_APPLICABLE, UNREADABLE = (
@@ -342,7 +346,7 @@ def _tax(f: SettingsFacts) -> SettingSection:
 def _conditions(f: SettingsFacts) -> SettingSection:
     limit = f.voucher_row_limit
     verified = f.verified_row_limits
-    if limit is None and f.source_kind == MONEYFORWARD:
+    if limit is None and f.source_kind in ROW_LIMIT_OPTIONAL_SOURCES:
         # MF→JDL は行数を入れなくても変換できる（行数を見るのは入力したときだけ）。
         # 「未確認」と出すと、要らない確認をしてもらうことになっていた（パイロット下見 2026-12-07）
         limit_value, limit_state = "16行以下の仕訳だけなら入力しなくても変換できます", NOT_APPLICABLE

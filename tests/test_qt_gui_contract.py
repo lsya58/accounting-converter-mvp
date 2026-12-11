@@ -186,7 +186,7 @@ class QtGuiContractTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn(
-            'self.source_combo.addItems(("Money Forward", "弥生", "JDL"))',
+            'self.source_combo.addItems(("Money Forward", "弥生", "JDL", "freee", "弥生会計 Next"))',
             source,
         )
         self.assertIn('self.target_combo.addItem("JDL")', source)

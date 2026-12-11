@@ -25,6 +25,38 @@ from .jdl_official import jdl_ibex_cashbook_official_journal_import_spec
 from .yayoi_official import yayoi_accounting_05_official_import_spec
 
 
+def freee_client_registration_source_identity() -> FormatIdentity:
+    """顧問先の登録だけに使う入力元 freee（仕訳帳CSV）の名札（2026-12-11）.
+
+    この名札の対応設定は科目・税区分の対応を持たない（JDL の科目一覧と税の設定だけ）。
+    変換は client_conversion がファイルの形式を見分けて行い、この名札で読み方は決めない。
+    adapter registry には入れない。
+    """
+    return FormatIdentity(
+        vendor="freee",
+        product="freee会計",
+        format_name="Client registration source (JDL context only)",
+        direction=FormatDirection.INPUT,
+        evidence_level=EvidenceLevel.OBSERVED,
+        notes="Registration-only identity; carries no account or tax mappings.",
+    )
+
+
+def yayoi_next_client_registration_source_identity() -> FormatIdentity:
+    """顧問先の登録だけに使う入力元 弥生会計 Next（インポート形式の書き出し）の名札（2026-12-11）.
+
+    弥生（デスクトップ）の名札とは別。科目・税区分の対応を持たない。adapter registry には入れない。
+    """
+    return FormatIdentity(
+        vendor="弥生",
+        product="弥生会計 Next",
+        format_name="Client registration source (JDL context only)",
+        direction=FormatDirection.INPUT,
+        evidence_level=EvidenceLevel.OBSERVED,
+        notes="Registration-only identity; carries no account or tax mappings.",
+    )
+
+
 YAYOI_DESKTOP_SOURCE = SourceProvenance(
     title="仕訳データの項目と記述形式（他製品から仕訳データをインポートする場合など）",
     url="https://support.yayoi-kk.co.jp/faq_Subcontents.html?page_id=18545",
