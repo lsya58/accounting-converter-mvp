@@ -118,6 +118,7 @@ class JdlHelpDialog(QDialog):
         self.browser.setMarkdown(jdl_help.MARKDOWN)
         layout.addWidget(self.browser, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("閉じる")
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
