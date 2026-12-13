@@ -545,9 +545,41 @@ E6S_OBSERVATION = FreeeObservation(
     registration_sources=frozenset({("振替伝票", True, False)}),
 )
 
+# G13 (2026-12-13): 返還・貸倒 5 仕訳を個人テスト事業所（税抜経理・個別対応）に取り込み、新CSV で書き出した
+# (Shift_JIS 10,154 B、SHA fe9149d8…be24。作成者の列にメールがあるので原本は入れない。行の写しは
+# tests/evidence/returns_individual_sources_20261213/README.md)。どれも 1D1C＋同じ側の消費税の行、税金額は空、内税。
+# 売上の返還・貸倒の消費税の行は借方の仮受消費税、仕入の返還は貸方の仮払消費税（ふだんの課税の行と逆の側）。
+G13_EVIDENCE_ID = "EVID-FREEE-JOURNAL-CSV-REAL-EXPORT-20261213-G13-001"
+G13_OBSERVATION = FreeeObservation(
+    evidence_id=G13_EVIDENCE_ID,
+    exported="税抜経理・個別対応のテスト事業所。返還（売上・仕入 10%・軽減8%）と貸倒 10% の 5 仕訳（2026-12-13）。新CSV",
+    header_fingerprints=frozenset({header_fingerprint(NEW_CSV_97_HEADER)}),
+    columns_with_values={},
+    value_sets={
+        "内税・外税": frozenset({"内税"}),
+        "税率": frozenset({"0", "8", "10"}),
+        "軽減税率有無": frozenset({"0", "1"}),
+        "消費税経理処理方法": frozenset({"税抜経理"}),
+        "登録した方法": frozenset({"振替伝票"}),
+        "税区分": frozenset({"対象外", "課税売返10%", "課税売返8%（軽）", "課対仕返10%", "課対仕返8%（軽）", "課税売倒10%"}),
+    },
+    row_layouts=frozenset(),
+    registration_sources=frozenset({("振替伝票", True, False)}),
+    tax_line_layouts=frozenset({(_BOTH, _DEBIT_ONLY), (_BOTH, _CREDIT_ONLY)}),
+    tax_line_inclusion_pairs=_SAME_INCLUSIVE,
+)
+# 返還・貸倒の消費税の行の科目（側, 科目, freee のコード）。ふだんの課税の行の科目（_TAX_LINE_ACCOUNTS）とは別に持ち、
+# 返還・貸倒の税区分の行だけに使う（freee_tax_lines）。科目名と側は G13 で観測。コード（181・361）は G13 の写しに
+# 残しておらず、同じ freee アカウントの E5B（_TAX_LINE_ACCOUNTS）と同じ科目なので同じコードとした（推定。全体レビューに明記）。
+RETURN_TAX_LINE_ACCOUNTS: dict[str, tuple[str, str, str]] = {
+    "SALES_RETURN": ("DEBIT", "仮受消費税", "361"),
+    "BAD_DEBT": ("DEBIT", "仮受消費税", "361"),
+    "PURCHASE_RETURN": ("CREDIT", "仮払消費税", "181"),
+}
+
 OBSERVATIONS: tuple[FreeeObservation, ...] = (
     E4_OBSERVATION, E5B1_OBSERVATION, E5B2A_OBSERVATION, E5B2B_OBSERVATION, E5C1_OBSERVATION, E5C2_OBSERVATION,
-    E6R_OBSERVATION, E6S_OBSERVATION,
+    E6R_OBSERVATION, E6S_OBSERVATION, G13_OBSERVATION,
 )
 OBSERVATION_EVIDENCE_IDS: tuple[str, ...] = tuple(o.evidence_id for o in OBSERVATIONS)
 # Kept for existing readers: the Evidence of the observed HEADERS (E5B1 showed the same headers).

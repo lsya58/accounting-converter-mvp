@@ -32,7 +32,7 @@ from typing import Mapping, Sequence
 from accounting_converter.adapters.output.freee.generic_import import AccountKey, FreeeAccount as TargetAccountChoice
 from accounting_converter.application import jdl_company_messages as messages
 from accounting_converter.domain import canonical_tax as ct
-from accounting_converter.domain.journal import JournalEntry, JournalLine
+from accounting_converter.domain.journal import JournalEntry, JournalLine, Side
 from accounting_converter.domain.journal_rows import LINE_COUNTERPARTY_KEY, journal_physical_rows
 from accounting_converter.domain.source_information import ENTRY_CLOSING_ADJUSTMENT_KEY
 from accounting_converter.profiles.jdl_official import (
@@ -106,6 +106,16 @@ _TAX_INCLUSIVE_OBSERVED = (
     ct.purchase("10"), ct.purchase("8", True), ct.sales("10"), ct.sales("8", True),
     ct.CanonicalTax(ct.Direction.PURCHASE, ct.Taxability.NON_TAXABLE),
 )
+
+
+# 返還・貸倒（EVID-JDL-RETURNS-BADDEBT-0002-ROUNDTRIP-001, tests/evidence/jdl_returns_baddebt_0002_t1）: 0002（税抜・
+# 原則・一括比例・切捨て）で、1対1 の仕訳を CSV で取り込み、再Exportで課区・税区・税入力方法・税額が一致した形だけ。
+# （向き, 種類） → （書いた側, 補助が要るか）。売上返は補助のある 6121-0001 でだけ確かめた（補助のない売上の科目は未確認）。
+_ADJUSTMENT_SIDES = {
+    (ct.Direction.SALES, ct.Adjustment.RETURN): (Side.DEBIT, True),
+    (ct.Direction.PURCHASE, ct.Adjustment.RETURN): (Side.CREDIT, False),
+    (ct.Direction.SALES, ct.Adjustment.BAD_DEBT): (Side.DEBIT, False),
+}
 
 
 def description_problem(text: str) -> str | None:
@@ -207,8 +217,11 @@ def _side(
     simplified_category: str | None = None,
     individual: bool = False,
     rounding: str = FLOOR_ROUNDING,
+    adjustment_allowed: bool = False,
 ) -> list[str]:
-    """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
+    """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]
+
+    `adjustment_allowed`: 返還・貸倒を書いてよい会社・仕訳の形か（plan_entries が決める。_ADJUSTMENT_SIDES も参照）."""
     if line is None:
         return ["", "", "", "", "", "", "", "", "0", ""]
     empty = ["", "", "", "", "", "", "", "", "0", "0"]
@@ -246,6 +259,14 @@ def _side(
     if entry is None:
         blockers.append(f"SYSTEM_EVIDENCE:JDL_TAX_NAME_UNVERIFIED:{tax.category}")
         return empty
+    if entry.tax.adjustment is not ct.Adjustment.NONE:
+        shape = _ADJUSTMENT_SIDES.get((entry.tax.direction, entry.tax.adjustment))
+        if not adjustment_allowed:
+            blockers.append(f"SYSTEM_EVIDENCE:JDL_ADJUSTMENT_COMPANY_UNVERIFIED:{tax.category}")
+            return empty
+        if shape is None or line.side is not shape[0] or (shape[1] and not sub):
+            blockers.append(f"SYSTEM_EVIDENCE:JDL_ADJUSTMENT_SHAPE_UNVERIFIED:{tax.category}")
+            return empty
     split = entry.tax.allocation in _INDIVIDUAL_SPLIT
     if split and not individual:
         # 仕共通・仕非売は個別対応方式の会社だけの課区
@@ -372,6 +393,7 @@ def plan_entries(
             "（ほかの会社の設定では、端数処理が切捨てのときだけ書き出せます）"
         )
     plans: list[JdlEntryPlan] = []
+    adjustment_allowed = company == TAX_EXCLUSIVE and tax_method == "一括比例配分" and rounding == FLOOR_ROUNDING
     for entry in entries:
         plan = JdlEntryPlan(entry.id)
         plans.append(plan)
@@ -394,9 +416,9 @@ def plan_entries(
             if problem:
                 plan.blockers.append(problem)
             debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category,
-                          individual, rounding)
+                          individual, rounding, adjustment_allowed and len(rows) == 1)
             credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company, simplified_category,
-                           individual, rounding)
+                           individual, rounding, adjustment_allowed and len(rows) == 1)
             if len(rows) == 1:
                 flag = "1111"
             else:

@@ -41,6 +41,7 @@ from accounting_converter.adapters.input.freee.journal_csv import (
     LINE_SIDE_DESCRIPTION_KEY,
     OBSERVED_TAX_LINE_ACCOUNTS,
     OBSERVED_TAX_LINE_INCLUSION_PAIRS,
+    RETURN_TAX_LINE_ACCOUNTS,
     TAX_ACCOUNTING_METHOD_KEY,
     UNTAXED_TAX_EXCLUSIVE_JOURNAL_OBSERVED,
 )
@@ -112,9 +113,42 @@ def _taxed(line: JournalLine) -> bool:
 
 def _tax_account_line(line: JournalLine) -> bool:
     """Uses an account (side + name) or a freee code that the Evidence showed on a tax row."""
-    accounts = {(side, account) for side, account, _ in OBSERVED_TAX_LINE_ACCOUNTS}
-    codes = {code for _, _, code in OBSERVED_TAX_LINE_ACCOUNTS}
+    observed = (*OBSERVED_TAX_LINE_ACCOUNTS, *RETURN_TAX_LINE_ACCOUNTS.values())
+    accounts = {(side, account) for side, account, _ in observed}
+    codes = {code for _, _, code in observed}
     return (line.side.value, line.account) in accounts or line.metadata.get(LINE_ACCOUNT_CODE_KEY) in codes
+
+
+def _tax_row_checks(tax: JournalLine) -> list[str]:
+    """消費税の行そのものの条件: 側に合った課税の税区分、税金額・備考は空、観測した科目.
+
+    ふだんは 借方＝課税仕入（仮払消費税）・貸方＝課税売上（仮受消費税）。返還・貸倒（G13）は逆の側で、科目は
+    RETURN_TAX_LINE_ACCOUNTS の組だけ（ふだんの課税の行には使わせない）。"""
+    failed: list[str] = []
+    info = tax.tax_info
+    hint = tax_hint(info.category if info is not None else None)
+    actual = (tax.side.value, tax.account, tax.metadata.get(LINE_ACCOUNT_CODE_KEY, ""))
+    adjustment = RETURN_TAX_LINE_ACCOUNTS.get(hint.kind) if info is not None else None
+    if adjustment is not None:
+        kind_ok = actual[0] == adjustment[0]
+        account_ok = actual == adjustment
+    else:
+        expected_kind = "PURCHASE_TAXABLE" if tax.side is Side.DEBIT else "SALES_TAXABLE"
+        kind_ok = info is not None and hint.kind == expected_kind
+        account_ok = actual in OBSERVED_TAX_LINE_ACCOUNTS
+    if not kind_ok:
+        failed.append("TAX_ROW_CATEGORY_NOT_TAXED_FOR_ITS_SIDE")
+    else:
+        meta = info.metadata
+        if info.tax_amount is not None or not meta.get("tax_amount_blank"):
+            failed.append("TAX_ROW_TAX_AMOUNT_NOT_BLANK")
+        if not meta.get("freee_tax_rate_raw") or not meta.get("freee_tax_inclusion_raw"):
+            failed.append("TAX_ROW_RATE_OR_INCLUSION_MISSING")
+    if tax.metadata.get(LINE_SIDE_DESCRIPTION_KEY, "") != "":
+        failed.append("TAX_ROW_DESCRIPTION_NOT_BLANK")
+    if not account_ok:
+        failed.append("TAX_ROW_ACCOUNT_UNOBSERVED")
+    return failed
 
 
 def _last_row_line(entry: JournalEntry, blank_representation: str) -> tuple[int | None, str | None]:
@@ -178,22 +212,7 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
     if index is None:
         return unidentified(failure or "NO_TAX_ROW")
     tax = entry.lines[index]
-    failed: list[str] = []
-    info = tax.tax_info
-    hint = tax_hint(info.category if info is not None else None)
-    expected_kind = "PURCHASE_TAXABLE" if tax.side is Side.DEBIT else "SALES_TAXABLE"
-    if info is None or hint.kind != expected_kind:
-        failed.append("TAX_ROW_CATEGORY_NOT_TAXED_FOR_ITS_SIDE")
-    else:
-        meta = info.metadata
-        if info.tax_amount is not None or not meta.get("tax_amount_blank"):
-            failed.append("TAX_ROW_TAX_AMOUNT_NOT_BLANK")
-        if not meta.get("freee_tax_rate_raw") or not meta.get("freee_tax_inclusion_raw"):
-            failed.append("TAX_ROW_RATE_OR_INCLUSION_MISSING")
-    if tax.metadata.get(LINE_SIDE_DESCRIPTION_KEY, "") != "":
-        failed.append("TAX_ROW_DESCRIPTION_NOT_BLANK")
-    if (tax.side.value, tax.account, tax.metadata.get(LINE_ACCOUNT_CODE_KEY, "")) not in OBSERVED_TAX_LINE_ACCOUNTS:
-        failed.append("TAX_ROW_ACCOUNT_UNOBSERVED")
+    failed: list[str] = _tax_row_checks(tax)
     key = _tax_key(tax)
     base: list[int] = []
     for i, line in enumerate(entry.lines):
@@ -224,22 +243,7 @@ def _tax_exclusive(entry: JournalEntry) -> TaxLineClassification:
 def _tax_row_problems(entry: JournalEntry, index: int) -> list[str]:
     """The single-tax-row conditions 2–4 for the line at `index` (a one-sided row of its own)."""
     tax = entry.lines[index]
-    failed: list[str] = []
-    info = tax.tax_info
-    hint = tax_hint(info.category if info is not None else None)
-    expected_kind = "PURCHASE_TAXABLE" if tax.side is Side.DEBIT else "SALES_TAXABLE"
-    if info is None or hint.kind != expected_kind:
-        failed.append("TAX_ROW_CATEGORY_NOT_TAXED_FOR_ITS_SIDE")
-    else:
-        meta = info.metadata
-        if info.tax_amount is not None or not meta.get("tax_amount_blank"):
-            failed.append("TAX_ROW_TAX_AMOUNT_NOT_BLANK")
-        if not meta.get("freee_tax_rate_raw") or not meta.get("freee_tax_inclusion_raw"):
-            failed.append("TAX_ROW_RATE_OR_INCLUSION_MISSING")
-    if tax.metadata.get(LINE_SIDE_DESCRIPTION_KEY, "") != "":
-        failed.append("TAX_ROW_DESCRIPTION_NOT_BLANK")
-    if (tax.side.value, tax.account, tax.metadata.get(LINE_ACCOUNT_CODE_KEY, "")) not in OBSERVED_TAX_LINE_ACCOUNTS:
-        failed.append("TAX_ROW_ACCOUNT_UNOBSERVED")
+    failed: list[str] = _tax_row_checks(tax)
     return failed
 
 
