@@ -93,7 +93,8 @@ def layout(entry):
 
 class EvidenceBindingTest(unittest.TestCase):
     def test_e5c_ids_and_bindings(self):
-        self.assertEqual(jc.OBSERVATION_EVIDENCE_IDS[-4:], (E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID, jc.E6R_EVIDENCE_ID, jc.E6S_EVIDENCE_ID))
+        self.assertEqual(jc.OBSERVATION_EVIDENCE_IDS[-5:], (E5C1_EVIDENCE_ID, E5C2_EVIDENCE_ID, jc.E6R_EVIDENCE_ID, jc.E6S_EVIDENCE_ID,
+                                                         jc.G13_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("外税", "内税")), (E5C1_EVIDENCE_ID, jc.E6R_EVIDENCE_ID))
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("内税", "外税")), ())
         self.assertEqual(jc.evidence_for_tax_line_inclusion_pair(("外税", "外税")), ())

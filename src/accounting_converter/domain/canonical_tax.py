@@ -49,6 +49,14 @@ class Invoice(str, Enum):
     NOT_APPLICABLE = "NOT_APPLICABLE"
 
 
+class Adjustment(str, Enum):
+    """返還（返品・値引き）と貸倒. NONE はふだんの売上・仕入。返還・貸倒は、同じ税率の売上・仕入とは別の税区分
+    （どのソフトにも別の名前がある）なので、ふだんの売上・仕入の名前には決して当たらない（target_entry は完全一致）。"""
+    NONE = "NONE"
+    RETURN = "RETURN"
+    BAD_DEBT = "BAD_DEBT"
+
+
 class EvidenceLevel(int, Enum):
     """How the name <-> code pair was confirmed. Higher is stronger."""
     PUBLIC_DOC = 1
@@ -64,13 +72,15 @@ class CanonicalTax:
     reduced: bool = False
     allocation: Allocation = Allocation.NOT_APPLICABLE
     invoice: Invoice = Invoice.NOT_APPLICABLE
+    adjustment: Adjustment = Adjustment.NONE
 
     @property
     def code(self) -> str:
         rate = (self.rate or "-") + ("R" if self.reduced else "")
-        return "/".join(
-            (self.direction.value, self.taxability.value, rate, self.allocation.value, self.invoice.value)
-        )
+        parts = (self.direction.value, self.taxability.value, rate, self.allocation.value, self.invoice.value)
+        if self.adjustment is not Adjustment.NONE:
+            parts = (*parts, self.adjustment.value)
+        return "/".join(parts)
 
     @property
     def taxed(self) -> bool:
@@ -91,6 +101,22 @@ def purchase(
     invoice: Invoice = Invoice.QUALIFIED,
 ) -> CanonicalTax:
     return CanonicalTax(Direction.PURCHASE, Taxability.TAXABLE, rate, reduced, allocation, invoice)
+
+
+def sales_return(rate: str, reduced: bool = False) -> CanonicalTax:
+    """売上の返還（返品・値引き）. 売上と同じ向き・税率で、adjustment だけが違う."""
+    return CanonicalTax(Direction.SALES, Taxability.TAXABLE, rate, reduced, adjustment=Adjustment.RETURN)
+
+
+def purchase_return(rate: str, reduced: bool = False) -> CanonicalTax:
+    """仕入の返還. 課税売上対応・適格の仕入と同じ形（一括比例配分の会社で確かめた分だけ）で、adjustment だけが違う."""
+    return CanonicalTax(Direction.PURCHASE, Taxability.TAXABLE, rate, reduced, Allocation.TAXABLE, Invoice.QUALIFIED,
+                        Adjustment.RETURN)
+
+
+def bad_debt(rate: str, reduced: bool = False) -> CanonicalTax:
+    """課税売上の貸倒."""
+    return CanonicalTax(Direction.SALES, Taxability.TAXABLE, rate, reduced, adjustment=Adjustment.BAD_DEBT)
 
 
 @dataclass(frozen=True)
@@ -150,6 +176,11 @@ _JDL_INDIVIDUAL = "tests/evidence/coverage_jdl_pc3_more/0007 (real JDL import + 
 # (tests/evidence/coverage_jdl_pc3 README, 2026-12-06)。免80・免70 の消費税は控除できる額（10%税額の80%・70%）。
 _JDL_0002 = "tests/evidence/coverage_jdl_pc3 (real JDL import + re-export in 0002, 税抜・一括比例, 2026-12-06)"
 # 0002 に 課区「輸出売」（税区・税入力方法 空欄、消費税 0）の架空1仕訳を取り込み、再Exportで同じ値が戻った。
+# 返還・貸倒: freee G13 で取込（マッピング画面で手で選ばずに一致）し、新CSV で同じ名前が戻った。
+_FREEE_RETURNS_G13 = "tests/evidence/returns_individual_sources_20261213 (freee G13 import + 新CSV, 2026-12-13)"
+# 返還・貸倒: JDL 0002（税抜・一括比例・切捨て）に CSV で取り込み、再Exportで課区・税区・税入力方法・税額が一致。
+# 売上返は補助のある 6121-0001 の借方、仕入返は 8661 の貸方、貸倒は 8681 の借方で確かめた（形は journal_import が絞る）。
+_JDL_RETURNS_0002 = "tests/evidence/jdl_returns_baddebt_0002_t1 (real JDL import + re-export in 0002, 2026-12-13)"
 _JDL_0002_EXPORT = "tests/evidence/jdl_export_sales_t1 (real JDL import + re-export in 0002, 2026-12-06)"
 
 # 弥生 support page_id=18111 / 18545 (retrieved 2026-12-05): 税抜経理 writes 内税 as
@@ -212,9 +243,13 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
             FREEE, "非課仕入", CanonicalTax(Direction.PURCHASE, Taxability.NON_TAXABLE),
             EvidenceLevel.OBSERVED_IMPORT, _FREEE_PROBE_20261205,
         ),
-        # Not here on purpose: 課税売返10% / 課対仕返10% / 課税売倒10% matched on import too,
-        # but CanonicalTax has no 返還・貸倒 dimension yet; 非課税売上 did not match (freee
-        # offers 非課売上); freee offered no 輸入消費税 name at all.
+        TaxNameEntry(FREEE, "課税売返10%", sales_return("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_RETURNS_G13),
+        TaxNameEntry(FREEE, "課税売返8%（軽）", sales_return("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_RETURNS_G13),
+        TaxNameEntry(FREEE, "課対仕返10%", purchase_return("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_RETURNS_G13),
+        TaxNameEntry(FREEE, "課対仕返8%（軽）", purchase_return("8", True), EvidenceLevel.OBSERVED_IMPORT, _FREEE_RETURNS_G13),
+        TaxNameEntry(FREEE, "課税売倒10%", bad_debt("10"), EvidenceLevel.OBSERVED_IMPORT, _FREEE_RETURNS_G13),
+        # Not here on purpose: 非課税売上 did not match (freee offers 非課売上); freee offered no
+        # 輸入消費税 name at all; 共対・非対 の返還 and 8% の貸倒 were not imported.
     ),
     YAYOI: (
         TaxNameEntry(YAYOI, "対象外", OUT_OF_SCOPE, EvidenceLevel.OBSERVED_EXPORT, _YAYOI_REPORT),
@@ -326,6 +361,12 @@ TAX_NAME_TABLES: dict[str, tuple[TaxNameEntry, ...]] = {
             JDL, "仕共通｜軽減8%｜内税", purchase("8", True, allocation=Allocation.COMMON),
             EvidenceLevel.OBSERVED_EXPORT, _JDL_INDIVIDUAL,
         ),
+        TaxNameEntry(JDL, "売上返｜10%｜外税", sales_return("10"), EvidenceLevel.OBSERVED_IMPORT, _JDL_RETURNS_0002),
+        TaxNameEntry(JDL, "売上返｜軽減8%｜外税", sales_return("8", True), EvidenceLevel.OBSERVED_IMPORT, _JDL_RETURNS_0002),
+        TaxNameEntry(JDL, "仕入返｜10%｜内税", purchase_return("10"), EvidenceLevel.OBSERVED_IMPORT, _JDL_RETURNS_0002),
+        TaxNameEntry(JDL, "仕入返｜軽減8%｜内税", purchase_return("8", True), EvidenceLevel.OBSERVED_IMPORT, _JDL_RETURNS_0002),
+        # 全角空白つき（「貸倒」は送っていない）
+        TaxNameEntry(JDL, "貸　倒｜10%｜内税", bad_debt("10"), EvidenceLevel.OBSERVED_IMPORT, _JDL_RETURNS_0002),
     ),
 }
 
@@ -377,5 +418,9 @@ def translate(
 ) -> TaxNameEntry | None:
     source = lookup(source_vendor, source_name, source_invoice_column)
     if source is None:
+        return None
+    if source.tax.adjustment is not Adjustment.NONE:
+        # 返還・貸倒は、向き・側・補助の形を書き出し先の実機で確かめた書き出し（いまは JDL の journal_import だけ）
+        # でしか書かない。translate を使う freee・MF への書き出しは止める
         return None
     return target_entry(target_vendor, source.tax)

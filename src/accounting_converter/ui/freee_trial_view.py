@@ -216,6 +216,7 @@ class FreeeTrialView:
 _TAX_KIND_LABELS = {
     "SALES_TAXABLE": "課税売上", "PURCHASE_TAXABLE": "課税仕入", "NON_TAXABLE_SALES": "非課税売上",
     "NON_TAXABLE_PURCHASE": "非課税仕入", "EXPORT_SALES": "輸出売上", "OUT_OF_SCOPE": "対象外",
+    "SALES_RETURN": "売上の返還", "PURCHASE_RETURN": "仕入の返還", "BAD_DEBT": "貸倒",
     "UNKNOWN": "不明",
 }
 
