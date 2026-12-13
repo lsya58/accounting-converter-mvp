@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass, field
-from decimal import ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from typing import Mapping, Sequence
 
 from accounting_converter.adapters.output.freee.generic_import import AccountKey, FreeeAccount as TargetAccountChoice
@@ -52,7 +52,20 @@ _INDIVIDUAL_SPLIT = (ct.Allocation.COMMON, ct.Allocation.NON_TAXABLE)
 _INDIVIDUAL_INCLUSIVE_SPLIT_OBSERVED = (
     ct.purchase("10", allocation=ct.Allocation.COMMON), ct.purchase("10", allocation=ct.Allocation.NON_TAXABLE),
 )
-OBSERVED_ROUNDINGS = ("切捨て",)
+FLOOR_ROUNDING = "切捨て"
+HALF_UP_ROUNDING = "四捨五入"
+CEILING_SALES_HALF_UP_PURCHASE_ROUNDING = "売上切上げ・仕入四捨五入"
+OBSERVED_ROUNDINGS = (FLOOR_ROUNDING, HALF_UP_ROUNDING, CEILING_SALES_HALF_UP_PURCHASE_ROUNDING)
+# JDL の会社の端数処理（売上, 仕入）。JDL は送った消費税をどの端数設定でもそのまま保持する
+# （0005 四捨五入／四捨五入: tests/evidence/coverage_jdl_pc3_settings §4、0009 売上切上げ／仕入四捨五入:
+# tests/evidence/mf_jdl_0009_manufacturing_rounding）。なので書き出しでは、元の税額が会社の端数処理で計算した額と
+# 一致するときだけ書き、違えば止める（黙って JDL と違う税額にしない）。切捨て以外は、実機で確かめた
+# 税抜経理・原則課税・一括比例配分の会社だけ（0005・0009）。JDL の仕入には切上げの選択肢がない。
+_ROUNDING_MODES = {
+    FLOOR_ROUNDING: (ROUND_FLOOR, ROUND_FLOOR),
+    HALF_UP_ROUNDING: (ROUND_HALF_UP, ROUND_HALF_UP),
+    CEILING_SALES_HALF_UP_PURCHASE_ROUNDING: (ROUND_CEILING, ROUND_HALF_UP),
+}
 # 書き出し先の JDL の会社の経理方式・課税方式。この書き出しが実機で確かめたのは 0002（税抜経理・原則課税）だけ。
 # 税込経理の会社は税入力方法が空欄・消費税0、簡易課税の会社は売上の課区が売一種〜売六種でないとファイル全体を
 # 拒否する（0003・0004・0008 の実機、tests/evidence/jdl_taxincl_multigroup・jdl_taxincl_simplified）。
@@ -152,8 +165,17 @@ def _integer(value: Decimal | None) -> int | None:
 
 
 def floor_tax(amount: int, rate: str) -> int:
+    return company_tax(amount, rate, ROUND_FLOOR)
+
+
+def company_tax(amount: int, rate: str, mode: str) -> int:
     r = Decimal(rate)
-    return int((Decimal(amount) * r / (Decimal(100) + r)).to_integral_value(rounding=ROUND_FLOOR))
+    return int((Decimal(amount) * r / (Decimal(100) + r)).to_integral_value(rounding=mode))
+
+
+def rounding_mode(rounding: str, tax: ct.CanonicalTax) -> str:
+    sales, purchase = _ROUNDING_MODES[rounding]
+    return sales if tax.direction is ct.Direction.SALES else purchase
 
 
 # 経過措置（免80・免70）: JDL の消費税欄は控除できる額。0002 では 1,100／80・70 がそのまま戻った。
@@ -161,12 +183,14 @@ def floor_tax(amount: int, rate: str) -> int:
 _TRANSITIONAL_SHARE = {ct.Invoice.DEDUCT_80: Decimal("0.8"), ct.Invoice.DEDUCT_70: Decimal("0.7")}
 
 
-def expected_tax(amount: int, tax: ct.CanonicalTax) -> int | None:
-    """JDL（切捨て）が持つはずの消費税。端数の出し方で値が割れるときは None."""
-    full = floor_tax(amount, tax.rate)
+def expected_tax(amount: int, tax: ct.CanonicalTax, rounding: str = FLOOR_ROUNDING) -> int | None:
+    """JDL の会社の端数処理で計算した消費税。端数の出し方で値が割れるときは None."""
     share = _TRANSITIONAL_SHARE.get(tax.invoice)
     if share is None:
-        return full
+        return company_tax(amount, tax.rate, rounding_mode(rounding, tax))
+    if rounding != FLOOR_ROUNDING:
+        return None  # 経過措置は切捨ての会社でしか確かめていない
+    full = floor_tax(amount, tax.rate)
     stepwise = int((Decimal(full) * share).to_integral_value(rounding=ROUND_FLOOR))
     r = Decimal(tax.rate)
     direct = int((Decimal(amount) * r / (Decimal(100) + r) * share).to_integral_value(rounding=ROUND_FLOOR))
@@ -182,6 +206,7 @@ def _side(
     company: str = TAX_EXCLUSIVE,
     simplified_category: str | None = None,
     individual: bool = False,
+    rounding: str = FLOOR_ROUNDING,
 ) -> list[str]:
     """[科目, 科目名称, 正式名称, 補助, 補助名称, 課区, 税区, 税入力方法, 金額, 消費税]"""
     if line is None:
@@ -252,7 +277,7 @@ def _side(
             # 元は 10% の全額、JDL の免80・免70 は控除できる額。そのまま写すと税額の意味が変わる
             blockers.append(f"SYSTEM_EVIDENCE:TRANSITIONAL_TAX_MEANING_DIFFERS:{tax.category}")
             return empty
-        expected = expected_tax(amount, entry.tax)
+        expected = expected_tax(amount, entry.tax, rounding)
         if expected is None:
             blockers.append("SYSTEM_EVIDENCE:JDL_TRANSITIONAL_TAX_ROUNDING_UNVERIFIED")
             return empty
@@ -341,6 +366,11 @@ def plan_entries(
         raise JdlJournalImportError(
             f"JDL の会社の端数処理「{rounding}」はまだ確認していません（確認済み: {'、'.join(OBSERVED_ROUNDINGS)}）"
         )
+    if rounding != FLOOR_ROUNDING and (company != TAX_EXCLUSIVE or tax_method != "一括比例配分"):
+        raise JdlJournalImportError(
+            f"JDL の端数処理「{rounding}」は、税抜経理・原則課税・一括比例配分の会社でだけ確かめています"
+            "（ほかの会社の設定では、端数処理が切捨てのときだけ書き出せます）"
+        )
     plans: list[JdlEntryPlan] = []
     for entry in entries:
         plan = JdlEntryPlan(entry.id)
@@ -363,9 +393,10 @@ def plan_entries(
             problem = description_problem(row.description)
             if problem:
                 plan.blockers.append(problem)
-            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category, individual)
+            debit = _side(row.debit, source_vendor, accounts, plan.blockers, probe, company, simplified_category,
+                          individual, rounding)
             credit = _side(row.credit, source_vendor, accounts, plan.blockers, probe, company, simplified_category,
-                           individual)
+                           individual, rounding)
             if len(rows) == 1:
                 flag = "1111"
             else:
