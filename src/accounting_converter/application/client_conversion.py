@@ -5,7 +5,7 @@ MF→JDL と同じ入口（今日の作業 → 今月のファイルを選ぶ）
 
 - 変換先の科目一覧と JDL の会社の設定は、顧問先の登録（JDL の科目一覧PDF と JDL の税の設定。人が確かめたもの）
   から作る。毎回の「科目一覧の txt」「控除方式・端数・経理/課税方式・事業区分」を聞かない。
-- 使えない登録（下書き・未確認の項目・部門を使う会社・切捨て以外の端数）は、理由を返して止める（製品化 2026-12-11）。
+- 使えない登録（下書き・未確認の項目・部門を使う会社・確かめていない端数の組み合わせ）は、理由を返して止める（製品化 2026-12-11）。
 - 1つの仕訳が JDL の振替伝票の行数を超えるものは、作れない仕訳として外す（MF→JDL と同じ考え。軽い writer には
   行数の確認がないため、ここで先に外す）。
 - 顧問先ごとの答え（科目の対応・freee の摘要/管理番号の選択・個別対応方式の確認）は、このPCの中だけに覚える
@@ -52,6 +52,12 @@ _CATEGORY_NAMES = {
 _CREDIT_METHODS = {
     JdlInputTaxCreditMethod.PROPORTIONAL: "一括比例配分",
     JdlInputTaxCreditMethod.INDIVIDUAL: jdi.INDIVIDUAL,
+}
+# JDL の会社の端数処理（売上, 仕入）→ 書き出しの名前。実機で確かめた組み合わせだけ（journal_import の説明）
+_ROUNDING_NAMES = {
+    (JdlTaxRounding.FLOOR, JdlTaxRounding.FLOOR): jdi.FLOOR_ROUNDING,
+    (JdlTaxRounding.HALF_UP, JdlTaxRounding.HALF_UP): jdi.HALF_UP_ROUNDING,
+    (JdlTaxRounding.CEILING, JdlTaxRounding.HALF_UP): jdi.CEILING_SALES_HALF_UP_PURCHASE_ROUNDING,
 }
 _CONFIRMED_PROVENANCE = frozenset({
     JdlContextProvenance.USER_CONFIRMED_RUNTIME_SNAPSHOT, JdlContextProvenance.LOCAL_VERIFIED_SNAPSHOT,
@@ -162,15 +168,21 @@ def setup_from_context(context: JdlTargetContext | None) -> ClientJdlSetup:
     if company is not None and company not in jdi.JDL_COMPANIES:
         problems.append(f"JDL の会社「{company}」には、まだ書き出せません。")
         company = None
-    roundings = {context.sales_tax_rounding, context.purchase_tax_rounding}
-    rounding = "切捨て" if roundings == {JdlTaxRounding.FLOOR} else None
-    if rounding is None:
+    roundings = (context.sales_tax_rounding, context.purchase_tax_rounding)
+    rounding = _ROUNDING_NAMES.get(roundings)
+    if rounding is not None and rounding != jdi.FLOOR_ROUNDING and not (
+            company == jdi.TAX_EXCLUSIVE and method == "一括比例配分"):
+        rounding = None
+        problems.append(
+            "この顧問先の JDL の端数処理は切捨て以外です。freee・弥生 Next から JDL へ、切捨て以外の端数処理で書けるのは、"
+            "まだ税抜経理・原則課税・一括比例配分の会社だけです（MF からの変換は使えます）。")
+    elif rounding is None:
         if JdlTaxRounding.UNCONFIRMED in roundings:
             problems.append("JDL の消費税の端数処理（売上・仕入）が、まだ確かめられていません。")
         else:
             problems.append(
-                "この顧問先の JDL の端数処理は、売上か仕入が切捨て以外です。freee・弥生 Next から JDL へは、"
-                "まだ売上・仕入とも切捨ての会社でしか確かめていないため作れません（MF からの変換は使えます）。")
+                "この顧問先の JDL の端数処理の組み合わせは、freee・弥生 Next から JDL へはまだ確かめていないため作れません"
+                f"（確かめた組み合わせ: {'、'.join(jdi.OBSERVED_ROUNDINGS)}。MF からの変換は使えます）。")
     if context.department_processing_enabled:
         problems.append("この顧問先の JDL は部門を使う設定です。freee・弥生 Next からの部門は、まだ JDL で確かめていないため作れません。")
     unusable = {(item.parent_account_code, item.code) for item in context.unusable_subaccounts}
