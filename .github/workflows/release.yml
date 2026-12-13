@@ -2,11 +2,14 @@
 # 事務所のアプリにはまだ出ない。Reo さんが試して「公開」（pre-release を外す）したときだけ、アプリの「新しい版があります」に出る。
 # 手順: docs/operator/app_update.md
 #
-# 動くきっかけ: タグ v<版>（例 v0.2.0）を、マージ済みのコミットに付けたとき。
-# タグの版は src/accounting_converter/__init__.py の __version__ と、docs/release_notes/<版>.md が必要。
+# 動くきっかけ（どちらか）:
+#   - GitHub の Actions → release →「Run workflow」で develop を選んで実行（Reo さん。いつもはこちら）
+#   - タグ v<版>（例 v0.2.0）を、マージ済みのコミットに付けたとき
+# 版は src/accounting_converter/__init__.py の __version__。docs/release_notes/<版>.md が必要。同じ版のリリースがあれば止まる。
 name: release
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
@@ -43,9 +46,14 @@ jobs:
       - name: Check the tag, version and release notes
         id: version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $Version = python -c "import sys; sys.path.insert(0, 'src'); import accounting_converter as a; print(a.__version__)"
-          if ("v$Version" -ne "${{ github.ref_name }}") { throw "タグ ${{ github.ref_name }} と __version__ $Version が違います。" }
+          if ("${{ github.event_name }}" -eq "push" -and "v$Version" -ne "${{ github.ref_name }}") { throw "タグ ${{ github.ref_name }} と __version__ $Version が違います。" }
+          gh release view "v$Version" *> $null
+          if ($LASTEXITCODE -eq 0) { throw "v$Version のリリースはもうあります。版を上げてから実行してください。" }
+          $global:LASTEXITCODE = 0
           if (-not (Test-Path "docs\release_notes\$Version.md")) { throw "docs\release_notes\$Version.md がありません。" }
           "version=$Version" >> $env:GITHUB_OUTPUT
 
@@ -92,6 +100,6 @@ jobs:
             "dist\latest.json" `
             "dist\AccountingConverter_InternalTrial.zip.sha256.txt" `
             --prerelease `
-            --verify-tag `
+            --target "${{ github.sha }}" `
             --title "仕訳コンバーター $Version" `
             --notes-file "docs\release_notes\$Version.md"
