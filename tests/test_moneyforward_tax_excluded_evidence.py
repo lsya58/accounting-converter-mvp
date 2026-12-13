@@ -731,9 +731,15 @@ class MoneyForwardTaxExcludedEvidenceTests(unittest.TestCase):
         )
         self.assertEqual(len(items), 2)
         self.assertTrue(all(item.evidence_id == BATCH_EVIDENCE_ID for item in items))
-        mismatch = MoneyForwardProfileSetupService._tax_items(
+        # 税抜・原則・個別対応は 0007 の往復（2026-12-13）で別の根拠になった。一括比例の根拠は使わない
+        individual = MoneyForwardProfileSetupService._tax_items(
             ("課税仕入 10%",),
             self._context(JdlInputTaxCreditMethod.INDIVIDUAL),
+        )
+        self.assertEqual("EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001", individual[0].evidence_id)
+        mismatch = MoneyForwardProfileSetupService._tax_items(
+            ("課税仕入 10%",),
+            self._context(JdlInputTaxCreditMethod.UNCONFIRMED),
         )
         self.assertEqual(len(mismatch), 1)
         self.assertFalse(mismatch[0].human_confirmable)

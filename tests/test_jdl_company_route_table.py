@@ -21,12 +21,12 @@ class JdlCompanyRouteTableTest(unittest.TestCase):
     def test_mismatch_is_reported(self) -> None:
         text = table.STATUS_DOC.read_text(encoding="utf-8")
         start = text.index(table.TABLE_HEADING)
-        row = "| 税抜・原則・個別対応 | 0007 | **書けない** |"
+        row = "| 税込・原則・一括比例配分／全額控除 | なし | **書けない** |"
         self.assertIn(row, text[start:])
-        broken = text[:start] + text[start:].replace(row, "| 税抜・原則・個別対応 | 0007 | 書ける |", 1)
+        broken = text[:start] + text[start:].replace(row, "| 税込・原則・一括比例配分／全額控除 | なし | 書ける |", 1)
         problems = table.compare(broken)
-        self.assertEqual(1, len(problems))
-        self.assertIn("税抜・原則・個別対応", problems[0])
+        self.assertGreaterEqual(len(problems), 1)
+        self.assertTrue(all("税込・原則" in item and "MF→JDL" in item for item in problems))
         self.assertIn("MF→JDL", problems[0])
 
     def test_missing_and_unknown_rows_are_reported(self) -> None:

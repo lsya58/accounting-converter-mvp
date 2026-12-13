@@ -103,6 +103,9 @@ EVIDENCE_IDS = {
     JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE: (
         "EVID-MF-JDL-35-5-SIMPLIFIED-2D1C-PURCHASE-0004-ROUNDTRIP-001"
     ),
+    JdlEvidenceProfile.TAX_EXCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111: (
+        "EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001"
+    ),
     JdlEvidenceProfile.TAX_EXCLUDED_1111: (
         "EVID-JDL-GENERATOR-1111-TAX-EXCLUSIVE-001"
     ),
@@ -287,6 +290,30 @@ TAX_EXCLUDED_SIMPLIFIED_LITERALS = {
     (Side.DEBIT, "非仕入", ""): "",
     (Side.CREDIT, "非売上", ""): "",
 }
+
+
+# 税抜・原則・個別対応（0007、切捨て）で、補助なしの 1対1 10仕訳が入り書き出しで一致（2026-12-13、Reo の
+# 「足りないエビデンスは全部」の指示で1回だけ。tests/evidence/mf_jdl_individual_0007_t1）。
+# 用途区分は課区そのもの（仕　入＝課税売上対応 / 仕共通＝共通対応 / 仕非売＝非課税売上対応）で、MF の税区分名から写す
+TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID = "EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001"
+TAX_EXCLUDED_INDIVIDUAL_LITERALS = {
+    **{(Side.DEBIT, scope, rate): "内税" for scope in ("仕　入", "仕共通", "仕非売") for rate in ("10%", "軽減8%")},
+    (Side.CREDIT, "売　上", "10%"): "外税",
+    (Side.DEBIT, "非仕入", ""): "",
+    (Side.CREDIT, "非売上", ""): "",
+}
+
+
+def individual_excluded_context(context: JdlTargetContext) -> bool:
+    """税抜・原則・個別対応の会社（0007 実機確認の範囲）.
+
+    端数処理は会社では絞らない。消費税に端数が出る仕訳だけ、切捨ての会社に限る（0004 と同じく経路を選ぶときに見る）。"""
+    return bool(
+        context.tax_processing_mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED
+        and context.standard_taxation_confirmed
+        and context.effective_taxation_method is JdlTaxationMethod.STANDARD
+        and context.effective_input_tax_credit_method is JdlInputTaxCreditMethod.INDIVIDUAL
+    )
 
 
 def simplified_excluded_context(context: JdlTargetContext) -> bool:
@@ -1177,6 +1204,8 @@ class JdlOutputPreflight:
             self._validate_tax(debit, credit, entry, included=False, errors=errors)
         elif evidence is JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111:
             self._validate_excluded_simplified_no_subaccount(debit, credit, entry, errors)
+        elif evidence is JdlEvidenceProfile.TAX_EXCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111:
+            self._validate_excluded_simplified_no_subaccount(debit, credit, entry, errors, individual=True)
 
     def _validate_excluded_simplified_no_subaccount(
         self,
@@ -1184,12 +1213,17 @@ class JdlOutputPreflight:
         credit: JournalLine,
         entry: JournalEntry,
         errors: list[ValidationResult],
+        *,
+        individual: bool = False,
     ) -> None:
         """税抜・簡易・補助なしの 1対1（EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001）.
 
+        individual=True は税抜・原則・個別対応（EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001）。同じ形の検査で、
+        会社の種類と課区の表だけが違う。
         会社の種類と (側, 課区, 税区, 税入力方法) が往復と同じで、消費税が 税率/(100+税率) の切捨てのときだけ通す。
         科目・端数の条件は、経路を選ぶとき（変換の流れの側）に見る。"""
-        if not simplified_excluded_context(self.context):
+        in_context = individual_excluded_context if individual else simplified_excluded_context
+        if not in_context(self.context):
             errors.append(self._error(
                 "JDL-OUT-TAX-COMPANY-PROFILE", "JDL の会社の税設定が、実機で確かめた会社と違います。", "tax_processing", entry,
             ))
@@ -1206,22 +1240,24 @@ class JdlOutputPreflight:
         if len(taxed) != 1:
             errors.append(self._error("JDL-OUT-OPPOSITE-TAX", "Evidence対象外sideの課税値は使用できません。", "tax", entry))
             return
-        self._validate_excluded_simplified_literal(taxed[0], entry, errors)
+        self._validate_excluded_simplified_literal(taxed[0], entry, errors, individual=individual)
 
     def _validate_excluded_simplified_literal(
-        self, line: JournalLine, entry: JournalEntry, errors: list[ValidationResult]
+        self, line: JournalLine, entry: JournalEntry, errors: list[ValidationResult], *, individual: bool = False,
     ) -> None:
         """税抜・簡易の税のある1行: (側, 課区, 税区, 税入力方法) が 0004 の往復と同じで、消費税が切捨てのときだけ通す."""
         info = line.tax_info
         assert info is not None
         key = (line.side, info.metadata.get("jdl_tax_scope") or "", info.category or "")
-        method = TAX_EXCLUDED_SIMPLIFIED_LITERALS.get(key)
+        literals = TAX_EXCLUDED_INDIVIDUAL_LITERALS if individual else TAX_EXCLUDED_SIMPLIFIED_LITERALS
+        evidence_id = TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID if individual else TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+        method = literals.get(key)
         reduced = key[2] == TAX_CATEGORY_REDUCED_EIGHT_PERCENT
         if (
             method is None
             or (info.metadata.get("jdl_tax_input_method") or "") != method
             or info.metadata.get("jdl_transaction_account")
-            or info.metadata.get("jdl_evidence_id") != TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+            or info.metadata.get("jdl_evidence_id") != evidence_id
             or (info.reduced_rate is True) != reduced
         ):
             errors.append(self._error("JDL-OUT-TAX-LITERAL", "検証済み課区・税区のexact literalが必要です。", "tax", entry))
@@ -1646,6 +1682,12 @@ class JdlOutputPreflight:
             and simplified_excluded_context(self.context)
         ):
             # 0004 の往復は8仕訳を1ファイルで取り込んで一致した。1件ずつの検証は各 group で済んでいる
+            return
+        if (
+            set(profiles) <= {JdlEvidenceProfile.TAX_EXCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111}
+            and individual_excluded_context(self.context)
+        ):
+            # 0007 の往復は10仕訳を1ファイルで取り込んで一致した。1件ずつの検証は各 group で済んでいる
             return
         if (
             set(profiles) <= TAX_INCLUDED_FAMILY

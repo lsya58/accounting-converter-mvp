@@ -11,6 +11,7 @@ from accounting_converter.adapters.input.moneyforward import (
     MoneyForwardStructuralValidator,
 )
 from accounting_converter.adapters.output.jdl import (
+    individual_excluded_context,
     simplified_excluded_context,
     TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID,
     ExplicitJdlEvidenceRoutePolicy,
@@ -152,6 +153,38 @@ _EXCLUDED_SIMPLIFIED_SEMANTICS = {
     (Side.DEBIT, "非課税仕入"): ("JDL_NON_TAXABLE_PURCHASE", None),
     (Side.CREDIT, "非課税売上"): ("JDL_NON_TAXABLE_SALES", None),
 }
+# 税抜・原則・個別対応（0007 の往復 EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001、1回だけ）で一致した (側, MF の税区分)。
+# 補助なしの 1対1 だけ。売上は 10% だけ（軽減8%の売上は往復していない）。科目と端数は _excluded_simplified_reason が見る
+_EXCLUDED_INDIVIDUAL_ROUTES = frozenset({
+    *((Side.DEBIT, f"{prefix} {rate}") for prefix in ("課税仕入", "共通課税仕入", "非課税対応仕入")
+      for rate in ("10%", "(軽)8%")),
+    (Side.CREDIT, "課税売上 10%"),
+    (Side.DEBIT, "非課税仕入"),
+    (Side.CREDIT, "非課税売上"),
+    (Side.DEBIT, "対象外"),
+})
+# 用途区分の違う仕入も、科目ごとの決まり（どの科目に仕入の税区分を入れてよいか）は課税仕入と同じ表で見る
+_EXCLUDED_INDIVIDUAL_SEMANTICS = {
+    **{(Side.DEBIT, f"{prefix} 10%"): ("JDL_PURCHASE_10_INTERNAL", 10)
+       for prefix in ("課税仕入", "共通課税仕入", "非課税対応仕入")},
+    **{(Side.DEBIT, f"{prefix} (軽)8%"): ("JDL_PURCHASE_REDUCED_8_INTERNAL", 8)
+       for prefix in ("課税仕入", "共通課税仕入", "非課税対応仕入")},
+    (Side.CREDIT, "課税売上 10%"): ("JDL_SALES_10_EXTERNAL", 10),
+    (Side.DEBIT, "非課税仕入"): ("JDL_NON_TAXABLE_PURCHASE", None),
+    (Side.CREDIT, "非課税売上"): ("JDL_NON_TAXABLE_SALES", None),
+}
+EXCLUDED_INDIVIDUAL_SUBACCOUNT_REASON = (
+    "税抜経理・個別対応方式の JDL の会社では、補助科目のある科目を使う仕訳は、まだ確かめていないため止めています。"
+    "補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+EXCLUDED_INDIVIDUAL_ACCOUNT_REASON = (
+    "税抜経理・個別対応方式の JDL の会社で、この科目にこの税区分を入れる形は、まだ確かめていないため止めています"
+    "（売上は売上高など、実機で確かめた科目だけ）。近い科目に合わせるか、お問い合わせ窓口にご連絡ください。"
+)
+EXCLUDED_INDIVIDUAL_COMPOUND_REASON = (
+    "税抜経理・個別対応方式の JDL の会社では、1対1（借方1行・貸方1行）の仕訳だけ確かめています。"
+    "複数行の仕訳は止めています。1行ずつの仕訳に分けるか、お問い合わせ窓口にご連絡ください。"
+)
 EXCLUDED_SIMPLIFIED_SUBACCOUNT_REASON = (
     "税抜経理・簡易課税の JDL の会社では、補助科目のある科目を使う仕訳は、まだ確かめていないため止めています。"
     "補助科目のない科目に合わせるか、お問い合わせ窓口にご連絡ください。"
@@ -177,13 +210,16 @@ EXCLUDED_SIMPLIFIED_ROUNDING_REASON = (
 
 
 def _excluded_simplified_reason(source_line, mapped_line, side, route_name, context, profile) -> str | None:
-    """税抜・簡易の 1対1 の税のある行が、税抜の経路の科目ごとの決まりと端数の決まりに入るか。入らなければ理由."""
+    """税抜・簡易（と税抜・原則・個別対応）の 1対1 の税のある行が、税抜の経路の科目ごとの決まりと端数の決まりに入るか。
+    入らなければ理由."""
     from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP
 
     from accounting_converter.adapters.output.jdl import JdlTaxRounding
     from accounting_converter.application import moneyforward_tax_excluded_evidence as ev
 
-    found = _EXCLUDED_SIMPLIFIED_SEMANTICS.get((side, route_name))
+    individual = individual_excluded_context(context)
+    account_reason = EXCLUDED_INDIVIDUAL_ACCOUNT_REASON if individual else EXCLUDED_SIMPLIFIED_ACCOUNT_REASON
+    found = (_EXCLUDED_INDIVIDUAL_SEMANTICS if individual else _EXCLUDED_SIMPLIFIED_SEMANTICS).get((side, route_name))
     if found is None:
         return None
     semantic, rate = found
@@ -194,7 +230,7 @@ def _excluded_simplified_reason(source_line, mapped_line, side, route_name, cont
     )
     capability = (ev.REDUCED8_CAPABILITIES if rate == 8 else ev.LINE_CAPABILITIES).get((side.value, semantic))
     if identity.mismatch_fields or capability is None or not capability.covers(identity.account_code):
-        return EXCLUDED_SIMPLIFIED_ACCOUNT_REASON
+        return account_reason
     if rate is None:
         return None
     raw = source_line.amount * Decimal(rate) / (Decimal(100) + Decimal(rate))
@@ -205,7 +241,7 @@ def _excluded_simplified_reason(source_line, mapped_line, side, route_name, cont
             return EXCLUDED_SIMPLIFIED_ROUNDING_REASON
         verified = ev.REDUCED8_ROUNDING_VERIFIED_ACCOUNTS if rate == 8 else ev.SALES10_ROUNDING_VERIFIED_ACCOUNTS
         if side is Side.CREDIT and floor != half_up and identity.account_code not in verified:
-            return EXCLUDED_SIMPLIFIED_ACCOUNT_REASON
+            return account_reason
     return None
 
 # 軽減8%（0002 の往復、EVID-MF-JDL-35-5-REDUCED8-0002-ROUNDTRIP-001）で確かめていない形・端数処理の理由
@@ -301,6 +337,15 @@ def _included_company_route(context, side, name: str, has_subaccount: bool):
     if simplified_excluded_context(context):
         if not has_subaccount and (side, name) in _EXCLUDED_SIMPLIFIED_ROUTES:
             return (JdlEvidenceProfile.TAX_EXCLUDED_SIMPLIFIED_NO_SUBACCOUNT_1111, TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID)
+        return None
+    if individual_excluded_context(context):
+        from accounting_converter.adapters.output.jdl.preflight import TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID
+
+        if not has_subaccount and (side, name) in _EXCLUDED_INDIVIDUAL_ROUTES:
+            return (
+                JdlEvidenceProfile.TAX_EXCLUDED_STANDARD_INDIVIDUAL_NO_SUBACCOUNT_1111,
+                TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID,
+            )
         return None
     if has_subaccount or context.tax_processing_mode is not JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED:
         return None
@@ -688,6 +733,9 @@ class MoneyForwardConversionWorkflow:
         coded: list[tuple[str, str]] = []      # (止まりの種類のコード, その理由の文)
         # 輸出売上は 税抜・一括比例 の会社でだけ確かめた（0009 往復）。ほかの会社では今まで通り「確かめていない税区分」
         known_extra = ("輸出売上",) if tax_excluded_proportional_context_verified(context) else ()
+        if individual_excluded_context(context):
+            # 税抜・原則・個別対応（0007 の往復）で、用途区分の違う仕入の税区分も確かめた
+            known_extra = ("共通課税仕入 10%", "共通課税仕入 (軽)8%", "非課税対応仕入 10%", "非課税対応仕入 (軽)8%")
         reasons = list(self._mapping_reasons(
             requirements, frozenset(profile.account_mappings), coded, known_extra=known_extra))
         reasons.extend(
@@ -1050,6 +1098,9 @@ class MoneyForwardConversionWorkflow:
                         unsupported.add(entry.id)
                     else:
                         assignments[entry.id] = JdlEvidenceProfile.MF_COMPOUND_2D1C_TAX_EXCLUDED_SIMPLIFIED_PURCHASE
+                elif individual_excluded_context(context):
+                    reasons.append(EXCLUDED_INDIVIDUAL_COMPOUND_REASON)
+                    unsupported.add(entry.id)
                 elif context.tax_processing_mode is not JdlTaxProcessingMode.EXEMPT:
                     reasons.append("このJDL税設定では複合仕訳の実機確認が完了していません。")
                     unsupported.add(entry.id)
@@ -1155,6 +1206,10 @@ class MoneyForwardConversionWorkflow:
                 reasons.append(EXCLUDED_SIMPLIFIED_SUBACCOUNT_REASON)
                 unsupported.add(entry.id)
                 continue
+            if individual_excluded_context(context) and any(line.sub_account for line in mapped_entry.lines):
+                reasons.append(EXCLUDED_INDIVIDUAL_SUBACCOUNT_REASON)
+                unsupported.add(entry.id)
+                continue
             company_route = _included_company_route(context, mapped_line.side, route_name, has_subaccount)
             if company_route is not None and company_route[1] == TAX_INCLUDED_INDIVIDUAL_NONSALE_EVIDENCE_ID:
                 gap = _included_nonsale_account_reason(source_line, mapped_line, context, profile)
@@ -1162,7 +1217,9 @@ class MoneyForwardConversionWorkflow:
                     reasons.append(gap)
                     unsupported.add(entry.id)
                     continue
-            if company_route is not None and simplified_excluded_context(context):
+            if company_route is not None and (
+                simplified_excluded_context(context) or individual_excluded_context(context)
+            ):
                 gap = _excluded_simplified_reason(
                     source_line, mapped_line, mapped_line.side, route_name, context, profile,
                 )
@@ -1456,20 +1513,26 @@ def _excluded_simplified_literals(entry):
     書けるかどうか（科目・端数・形）は経路を選ぶときと出力前の検査が見る。"""
     from decimal import ROUND_DOWN
 
-    from accounting_converter.adapters.output.jdl.preflight import TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+    from accounting_converter.adapters.output.jdl.preflight import (
+        TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID,
+        TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID,
+    )
 
     lines = []
     for line in entry.lines:
         info = line.tax_info
         if (
             info is None
-            or info.metadata.get("jdl_evidence_id") != TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID
+            or info.metadata.get("jdl_evidence_id") not in {
+                TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID, TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID,
+            }
             or info.category not in {"10%", "軽減8%"}
         ):
             lines.append(line)
             continue
         rate = Decimal("8") if info.category == "軽減8%" else Decimal("10")
-        purchase = info.metadata.get("jdl_tax_scope") == "仕　入"
+        # 個別対応（0007）の仕入は用途区分の課区（仕　入・仕共通・仕非売）。どれも内税
+        purchase = info.metadata.get("jdl_tax_scope") in {"仕　入", "仕共通", "仕非売"}
         lines.append(replace(line, tax_info=replace(
             info,
             rate=rate,
@@ -1487,7 +1550,7 @@ class _VerifiedTaxSemanticsTransform:
         self._context = context
 
     def apply(self, source_entries, mapped_entries) -> JournalRouteResult:
-        if simplified_excluded_context(self._context):
+        if simplified_excluded_context(self._context) or individual_excluded_context(self._context):
             return JournalRouteResult(tuple(_excluded_simplified_literals(entry) for entry in mapped_entries))
         transformed = tuple(
             apply_verified_tax_semantics(

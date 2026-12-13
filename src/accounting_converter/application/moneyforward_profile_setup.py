@@ -13,8 +13,10 @@ from accounting_converter.adapters.output.jdl import (
     TAX_INCLUDED_MULTIGROUP_EVIDENCE_ID,
     included_sales_scope,
     simplified_included_context,
+    individual_excluded_context,
     simplified_excluded_context,
     SIMPLIFIED_SALES_SCOPES,
+    TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID,
     TAX_EXCLUDED_SIMPLIFIED_EVIDENCE_ID,
     TAX_INCLUDED_SIMPLIFIED_EVIDENCE_ID,
     JdlAccountIdentity,
@@ -59,7 +61,10 @@ from accounting_converter.profiles.known_formats import (
 
 # MF→JDL（移行の画面）で実機で確かめた JDL の会社の設定（_tax_context_compatible と同じ範囲。
 # tests/test_jdl_company_route_table.py が docs の表とコードの判定を突き合わせる）
-MF_VERIFIED_COMPANIES = "税抜経理・原則課税・一括比例配分方式、税込経理・原則課税・個別対応方式、税抜経理・簡易課税、税込経理・簡易課税"
+MF_VERIFIED_COMPANIES = (
+    "税抜経理・原則課税・一括比例配分方式、税抜経理・原則課税・個別対応方式、"
+    "税込経理・原則課税・個別対応方式、税抜経理・簡易課税、税込経理・簡易課税"
+)
 
 
 def unverified_company_reason(context: JdlTargetContext) -> str:
@@ -87,7 +92,8 @@ def unverified_company_reason(context: JdlTargetContext) -> str:
         # 税抜・簡易は 0004 の往復（EVID-MF-JDL-35-5-SIMPLIFIED-0004-ROUNDTRIP-001）で確かめた。主たる事業区分は人が確かめる
         return messages.SIMPLIFIED_CATEGORY_NEEDED
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_EXCLUDED and method is JdlTaxationMethod.STANDARD
-            and credit is not JdlInputTaxCreditMethod.PROPORTIONAL):
+            and credit is not JdlInputTaxCreditMethod.PROPORTIONAL and not individual_excluded_context(context)):
+        # 税抜・原則・個別対応は 0007 の往復（EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001）で確かめた
         return messages.unverified_company(f"税抜経理・原則課税・{credit_label}", MF_VERIFIED_COMPANIES)
     if (mode is JdlTaxProcessingMode.TAXABLE_TAX_INCLUDED and method is JdlTaxationMethod.STANDARD
             and credit is not JdlInputTaxCreditMethod.INDIVIDUAL):
@@ -620,6 +626,14 @@ class MoneyForwardProfileSetupService:
             and context.no_automatic_replacement
         ):
             return True  # 簡易課税・税抜（主たる事業区分を確認済み。0004 実機確認）
+        if (
+            individual_excluded_context(context)
+            and context.product == "JDL IBEX 出納帳"
+            and context.version == "35.5"
+            and context.no_fuzzy_matching
+            and context.no_automatic_replacement
+        ):
+            return True  # 税抜・原則・個別対応・切捨て（0007 実機確認）
         return tax_excluded_proportional_context_verified(context) or bool(
             context.product == "JDL IBEX 出納帳"
             and context.version == "35.5"
@@ -697,6 +711,26 @@ class MoneyForwardProfileSetupService:
                 for kanji in "一二三四五六":
                     specs[f"{name} {kanji}種"] = (
                         label, f"売上 / {label}（外税、売{kanji}種＝元の事業区分のまま）", f"売{kanji}種", evidence,
+                    )
+        elif individual_excluded_context(context):
+            # 税抜・原則・個別対応（0007 の往復、1回だけ）。補助なしの 1対1 だけ書く（科目・端数は経路の検査が見る）。
+            # 用途区分は MF の税区分名（課税仕入＝課税売上対応 / 共通課税仕入 / 非課税対応仕入）をそのまま写す。
+            # どの用途区分にするかは税務の判断なので、元の帳簿の区分を人が確かめてから使う（ここでは決めない）
+            evidence = TAX_EXCLUDED_INDIVIDUAL_EVIDENCE_ID
+            specs = {
+                "非課税仕入": ("", "非課税仕入（課区 非仕入）", "非仕入", evidence),
+                "非課税売上": ("", "非課税売上（課区 非売上）", "非売上", evidence),
+                "対象外": ("", "対象外", "", evidence),
+                "課税売上 10%": ("10%", "売上 / 10%（外税、課区 売　上）", "売　上", evidence),
+            }
+            for prefix, scope, use in (
+                ("課税仕入", "仕　入", "課税売上対応"),
+                ("共通課税仕入", "仕共通", "共通対応"),
+                ("非課税対応仕入", "仕非売", "非課税売上対応"),
+            ):
+                for mf_rate, label in (("10%", "10%"), ("(軽)8%", "軽減8%")):
+                    specs[f"{prefix} {mf_rate}"] = (
+                        label, f"仕入 / {label}（税抜、課区 {scope}＝{use}。元の帳簿の用途区分のまま）", scope, evidence,
                     )
         else:
             specs = {
