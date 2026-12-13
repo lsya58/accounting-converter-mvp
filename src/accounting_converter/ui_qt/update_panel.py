@@ -1,6 +1,6 @@
 """アプリ内の更新の画面: 上の帯（新しい版があります［更新する］）と、ナビの「更新を確認」の小窓.
 
-更新は押したときだけ（勝手には入れない）。確認で送るものは何もない（infrastructure/app_update.py）。
+更新は押したときだけ（勝手には入れない）。確認で仕訳・会社設定・顧問先の情報は送らない（infrastructure/app_update.py）。
 """
 from __future__ import annotations
 
@@ -336,7 +336,7 @@ class UpdateFooter(QWidget):
         layout.setSpacing(2)
         self.version_label = QLabel(f"版 {manager.current_version}")
         self.version_label.setObjectName("muted")
-        self.button = ui.make_button("更新を確認", "subtle", description="新しい版があるか確かめます（データは送りません）")
+        self.button = ui.make_button("更新を確認", "subtle", description="新しい版があるか確かめます（仕訳・顧問先の情報は送りません）")
         self.button.clicked.connect(self.open_dialog)
         layout.addWidget(self.version_label)
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
