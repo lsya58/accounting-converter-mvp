@@ -169,12 +169,65 @@ class Individual0007PackTest(unittest.TestCase):
         # 3,334 の 10% は 303.09・8% は 246.96（切捨て 303・246）。1,111 の 8% は 82.29
         self.assertEqual(Decimal("246"), (Decimal(3334) * 8 / 108).quantize(Decimal("1"), rounding=ROUND_DOWN))
 
-    def test_the_route_still_stops_the_individual_company(self) -> None:
-        # 往復が PASS するまで、今の経路は税抜・原則・個別対応の会社に書かない（会社ごと止まる）
-        verdict, reason = table.mf_company_route(INDIVIDUAL_SETTING)
-        self.assertEqual(table.NOT_WRITABLE, verdict)
-        self.assertIn("個別対応方式", reason)
+    def test_the_route_writes_the_pack_byte_for_byte_after_the_pass(self) -> None:
+        # 2026-12-13 の往復（EVID-MF-JDL-35-5-INDIVIDUAL-0007-ROUNDTRIP-001）が PASS したので、
+        # 一致した10の形は、税抜・原則・個別対応の会社に今の経路でそのまま書ける（パックと1バイトも違わない）
+        verdict, _reason = table.mf_company_route(INDIVIDUAL_SETTING)
+        self.assertEqual(table.WRITABLE, verdict)
+        run = table.run_mf_journals(INDIVIDUAL_SETTING, (), accounts=ACCOUNTS, mf_rows=ROWS)
+        self.assertEqual((), run.blocking_reasons)
+        self.assertEqual(IMPORT.read_bytes(), run.output)
 
+    def _stops(self, rows, **kwargs) -> tuple[str, ...]:
+        run = table.run_mf_journals(INDIVIDUAL_SETTING, (), accounts=ACCOUNTS, mf_rows=rows, **kwargs)
+        self.assertIsNone(run.output)
+        return run.blocking_reasons
+
+    def test_shapes_outside_the_round_trip_still_stop(self) -> None:
+        from accounting_converter.adapters.output.jdl import JdlTaxRounding
+
+        base = list(CASES[1][0])  # 会議費 共通課税仕入 10% / 現金
+        # 複合: 税抜・簡易では開けた「借方に仕入2行・貸方1行」も、個別対応ではまだ往復していない
+        compound = (
+            ("1", "2027/03/10", "会議費", "", "", "", "共通課税仕入 10%", "", "1100", "現金", "", "", "", "対象外", "",
+             "2200", "架空", "", ""),
+            ("1", "2027/03/10", "事務用品費", "", "", "", "課税仕入 10%", "", "1100", "", "", "", "", "", "", "", "架空",
+             "", ""),
+        )
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        self.assertIn(wf.EXCLUDED_INDIVIDUAL_COMPOUND_REASON, self._stops(compound))
+        # 軽減8%の売上は往復していない
+        sales8 = list(CASES[6][0])
+        sales8[13] = "課税売上 (軽)8%"
+        self.assertTrue(self._stops((tuple(sales8),)))
+        # 端数が出る仕訳（3,334 の 10%）は、切捨て以外の会社では止まる。端数が出ない仕訳（2,200）は端数処理によらず書ける
+        self.assertIn(wf.EXCLUDED_SIMPLIFIED_ROUNDING_REASON, self._stops((CASES[0][0],), rounding=JdlTaxRounding.HALF_UP))
+        exact = table.run_mf_journals(
+            INDIVIDUAL_SETTING, (), accounts=ACCOUNTS, mf_rows=(tuple(base),), rounding=JdlTaxRounding.HALF_UP,
+        )
+        self.assertEqual((), exact.blocking_reasons)
+
+    def test_subaccount_on_the_account_still_stops(self) -> None:
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        row = list(CASES[1][0])
+        row[3] = "架空補助"
+        run = table.run_mf_journals(
+            INDIVIDUAL_SETTING, (("会議費", "架空補助"),), accounts=ACCOUNTS, mf_rows=(tuple(row),),
+        )
+        self.assertIsNone(run.output)
+        self.assertIn(wf.EXCLUDED_INDIVIDUAL_SUBACCOUNT_REASON, run.blocking_reasons)
+
+    def test_accounts_outside_the_rules_still_stop(self) -> None:
+        from accounting_converter.application import moneyforward_conversion_workflow as wf
+
+        accounts = {**ACCOUNTS, "9251": ("雑収入", "雑収入", "雑収入")}
+        row = list(CASES[6][0])
+        row[9], row[8], row[15] = "受取利息", "11111", "11111"  # 10% の売上を受取利息に（往復していない科目）
+        run = table.run_mf_journals(INDIVIDUAL_SETTING, (), accounts=accounts, mf_rows=(tuple(row),))
+        self.assertIsNone(run.output)
+        self.assertIn(wf.EXCLUDED_INDIVIDUAL_ACCOUNT_REASON, run.blocking_reasons)
 
 if __name__ == "__main__":
     unittest.main()
