@@ -9,7 +9,8 @@
 ;   - 管理者の権限は求めない（その人のアカウントの %LOCALAPPDATA%\Programs に入れる）。事務所の PC で管理者に頼まずに入れられる
 ;   - 入れる場所は固定（選ばせない）。アンインストールでこのフォルダだけを消すため
 ;   - 設定・会社設定・顧問先の記憶（%LOCALAPPDATA%\AccountingConverter）は、入れ直しても、アンインストールしても消さない
-;   - インターネットにはつながない。署名はしていない（署名は Reo さんの判断）
+;   - インストーラーはインターネットにつながない。署名はしていない（署名は Reo さんの判断）
+;   - アプリの「更新する」から開かれたときは /UPDATE が付く。アプリが閉じ終わるのを少し待ってから入れる
 
 Unicode true
 ManifestDPIAware true
@@ -52,7 +53,7 @@ VIAddVersionKey /LANG=1041 "LegalCopyright" ""
 !include "FileFunc.nsh"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME} を入れます"
-!define MUI_WELCOMEPAGE_TEXT "このパソコンのあなたのアカウントに ${APP_NAME} を入れます。管理者の権限は要りません。$\r$\n$\r$\n入れる前に、${APP_NAME} を開いていたら閉じてください。$\r$\n$\r$\n設定や顧問先の記憶は、入れ直しても消えません。インターネットにはつながりません。"
+!define MUI_WELCOMEPAGE_TEXT "このパソコンのあなたのアカウントに ${APP_NAME} を入れます。管理者の権限は要りません。$\r$\n$\r$\n入れる前に、${APP_NAME} を開いていたら閉じてください。$\r$\n$\r$\n設定や顧問先の記憶は、入れ直しても消えません。仕訳データをインターネットに送ることはありません。"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "${APP_NAME} を開く"
 !insertmacro MUI_PAGE_WELCOME
@@ -61,6 +62,14 @@ VIAddVersionKey /LANG=1041 "LegalCopyright" ""
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Japanese"
+
+Function .onInit
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  IfErrors +2
+    Sleep 2000  ; アプリの「更新する」から: アプリが閉じ終わるのを待つ
+FunctionEnd
 
 Section "${APP_NAME}" SecMain
   SetShellVarContext current

@@ -1,5 +1,7 @@
 param(
-  [switch]$TkFallback
+  [switch]$TkFallback,
+  # GitHub Actions (release.yml) passes the setup-python interpreter; on Reo's PC the py launcher is used.
+  [string]$Python = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,7 +28,14 @@ foreach ($Path in @("build", "dist")) {
   }
 }
 
-py -3.12 -m venv $BuildVenv
+if ($Python) {
+  & $Python -m venv $BuildVenv
+} else {
+  py -3.12 -m venv $BuildVenv
+}
+if ($LASTEXITCODE -ne 0) {
+  throw "The build venv could not be created."
+}
 & ".\$BuildVenv\Scripts\Activate.ps1"
 python -m pip install --upgrade pip
 python -m pip install -e ".[build]"
