@@ -75,6 +75,24 @@ class RoundingTest(FreeeToJdlCase):
             with self.subTest(company=company, method=method), self.assertRaises(jdi.JdlJournalImportError):
                 self.plans(_sale(1005, 101), rounding="四捨五入", company=company, method=method)
 
+    def test_negative_amount_stops_in_non_floor_company(self):
+        # 切上げ・四捨五入でマイナスの金額がどう丸まるかは JDL で確かめていない。マイナスの行は書かない:
+        # freee の元ではファイルごと止まり、書き出しでも 0 以下の金額は端数の計算の前に止める（どの元でも同じ）
+        from accounting_converter.application.freee_source import FreeeSourceError
+        with self.assertRaises(FreeeSourceError):
+            self.plans(_sale(-1005, -101), rounding="売上切上げ・仕入四捨五入")
+        from decimal import Decimal
+        from accounting_converter.domain.journal import JournalLine, Side, SourceReference, TaxInfo
+        from accounting_converter.adapters.output.freee.generic_import import FreeeAccount
+        blockers: list[str] = []
+        line = JournalLine(side=Side.CREDIT, account="合成売上", amount=Decimal("-1106"),
+                           source_reference=SourceReference("synthetic.csv"),
+                           tax_info=TaxInfo(category="課税売上10%", tax_amount=Decimal("-101")))
+        row = jdi._side(line, ct.FREEE, {("合成売上", None): FreeeAccount("6121 売上高", None)}, blockers,
+                        rounding="売上切上げ・仕入四捨五入")
+        self.assertIn("SYSTEM_EVIDENCE:JDL_TARGET_AMOUNT_NOT_POSITIVE_INTEGER", blockers)
+        self.assertEqual("0", row[9])
+
     def test_unknown_rounding_stops(self):
         with self.assertRaises(jdi.JdlJournalImportError):
             self.plans(_sale(1005, 101), rounding="切上げ")
