@@ -1,0 +1,97 @@
+# 新しい版のインストーラーを作り、GitHub のリリースに「試用版（pre-release）」として置く。
+# 事務所のアプリにはまだ出ない。Reo さんが試して「公開」（pre-release を外す）したときだけ、アプリの「新しい版があります」に出る。
+# 手順: docs/operator/app_update.md
+#
+# 動くきっかけ: タグ v<版>（例 v0.2.0）を、マージ済みのコミットに付けたとき。
+# タグの版は src/accounting_converter/__init__.py の __version__ と、docs/release_notes/<版>.md が必要。
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: env PYTHONPATH=src python3 -m unittest discover -s tests
+
+  build:
+    needs: tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        id: python
+        with:
+          python-version: "3.12"
+
+      - name: Check the tag, version and release notes
+        id: version
+        shell: pwsh
+        run: |
+          $Version = python -c "import sys; sys.path.insert(0, 'src'); import accounting_converter as a; print(a.__version__)"
+          if ("v$Version" -ne "${{ github.ref_name }}") { throw "タグ ${{ github.ref_name }} と __version__ $Version が違います。" }
+          if (-not (Test-Path "docs\release_notes\$Version.md")) { throw "docs\release_notes\$Version.md がありません。" }
+          "version=$Version" >> $env:GITHUB_OUTPUT
+
+      - name: Build the app (PyInstaller)
+        shell: pwsh
+        run: |
+          .\scripts\build_windows.ps1 -Python "${{ steps.python.outputs.python-path }}"
+          if (-not (Test-Path dist\AccountingConverter\AccountingConverter.exe)) { throw "ビルドに失敗しました。" }
+
+      - name: Verify the package (no customer data, hashes, Defender)
+        shell: pwsh
+        run: .\scripts\verify_trial_package.ps1
+
+      - name: Build the installer (NSIS)
+        shell: pwsh
+        run: |
+          $MakeNsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $MakeNsis) {
+            foreach ($Candidate in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
+              if (Test-Path $Candidate) { $MakeNsis = $Candidate; break }
+            }
+          }
+          if (-not $MakeNsis) {
+            choco install nsis -y --no-progress
+            $MakeNsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          }
+          .\scripts\build_installer.ps1 -MakeNsis $MakeNsis
+
+      - name: Write the update notice (latest.json)
+        shell: pwsh
+        run: |
+          $Version = "${{ steps.version.outputs.version }}"
+          python scripts\make_update_feed.py --installer "dist\ShiwakeConverter-Setup-$Version.exe" --version $Version `
+            --notes "docs\release_notes\$Version.md" --output dist\latest.json
+
+      - name: Create the pre-release (not shown to offices yet)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $Version = "${{ steps.version.outputs.version }}"
+          gh release create "v$Version" `
+            "dist\ShiwakeConverter-Setup-$Version.exe" `
+            "dist\latest.json" `
+            "dist\AccountingConverter_InternalTrial.zip.sha256.txt" `
+            --prerelease `
+            --verify-tag `
+            --title "仕訳コンバーター $Version" `
+            --notes-file "docs\release_notes\$Version.md"

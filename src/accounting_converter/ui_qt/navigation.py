@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import QButtonGroup, QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import QButtonGroup, QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 EXPANDED_WIDTH = (176, 220)
 COMPACT_WIDTH = 80
@@ -79,11 +79,19 @@ class NavigationRail(QFrame):
             if number <= 9 and parent is not None:
                 QShortcut(QKeySequence(f"Ctrl+{number}"), parent, activated=lambda k=key: self.set_current(k))
         layout.addStretch(1)
+        self.footer_widgets: list[QWidget] = []   # 例: 「版・更新を確認」。縮小表示では隠す
         layout.addWidget(self.toggle)
         self.current = ""
         self.compact = False
         self.user_choice: bool | None = None     # None: follows the window width
         self._apply()
+
+    def add_footer_widget(self, widget: QWidget) -> None:
+        """縮小ボタンのすぐ上に置く（例: 版と「更新を確認」）. 縮小表示では隠す."""
+        layout = self.layout()
+        layout.insertWidget(layout.indexOf(self.toggle), widget)
+        self.footer_widgets.append(widget)
+        widget.setVisible(not self.compact)
 
     def set_current(self, key: str) -> None:
         if key not in self.buttons:
@@ -139,6 +147,8 @@ class NavigationRail(QFrame):
         self.brand.setVisible(not self.compact)
         for heading in self.section_labels:
             heading.setVisible(not self.compact)
+        for widget in getattr(self, "footer_widgets", ()):
+            widget.setVisible(not self.compact)
         self.toggle.setText("»" if self.compact else "« 縮小")
         name = "ナビゲーションを展開する" if self.compact else "ナビゲーションを縮小する"
         self.toggle.setAccessibleName(name)

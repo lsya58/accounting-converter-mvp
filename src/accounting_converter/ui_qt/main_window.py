@@ -317,6 +317,11 @@ class AccountingConverterMainWindow(QMainWindow):
         bar.addLayout(texts, 1)
         column.addWidget(context)
 
+        # ナビの「更新を確認」と、新しい版のお知らせ（モーダル）。更新は「更新する」を選んだときだけ（update_panel.py）
+        from accounting_converter.ui_qt.update_panel import install_update_ui
+
+        install_update_ui(self, self.nav)
+
         self.stack = QStackedWidget()
         self.stack.setAccessibleName("ページ")
         column.addWidget(self.stack, 1)
@@ -1747,6 +1752,8 @@ class AccountingConverterMainWindow(QMainWindow):
         self.home_task.shutdown()
         self.reasons_task.shutdown()
         self.mapping_task.shutdown()
+        if hasattr(self, "update_manager"):
+            self.update_manager.shutdown()
         ui.shutdown_running_tasks()                 # e.g. a closed 変換診断 dialog's diagnosis: joined, never killed
         super().closeEvent(event)
 
