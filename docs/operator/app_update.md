@@ -18,14 +18,16 @@
 - インターネットにつながらない PC では、何も出ずにいつもどおり動く。
 - 更新できるのは**インストーラーで入れた版だけ**。ZIP 版・開発中の実行では、帯の「更新する」はダウンロードのページを開く。
 
-## 新しい版を出す手順（Reo さんがすること: 2回の OK と 1回の試し）
+## 新しい版を出す手順（Reo さんがすること: マージ・実行ボタン・試し・公開）
+
+最初の1回だけ: 「Run workflow」のボタンは既定のブランチにある台本からしか出ないので、GitHub の Settings → General → Default branch を `develop` にしておく（2026-12-14 時点は `main`）。
 
 | # | 誰が | すること |
 |---|---|---|
 | 1 | Claude | 直す PR に加えて「版を上げる PR」を出す（`__init__.py` と `pyproject.toml` の版、`docs/release_notes/<版>.md` に事務所向けの「変わること」） |
 | 2 | **Reo** | PR をマージ（いつもどおり） |
-| 3 | **Reo** | 「v<版> を配布用に作ってOK」と言う |
-| 4 | Claude | `develop` のそのコミットにタグ `v<版>` を付ける → GitHub が自動で、テスト → Windows でビルド → 顧客データ混入・指紋・Defender の検査 → インストーラー → `latest.json` を作り、リリースを**試用版（pre-release）**として置く（20〜30分）。**この時点では事務所には出ない** |
+| 3 | **Reo** | GitHub の [Actions → release](https://github.com/lsya58/accounting-converter-mvp/actions/workflows/release.yml) で「Run workflow」→ Branch に `develop` を選んで「Run workflow」（Claude はタグを付けられないため、ここは Reo さんの3クリック） |
+| 4 | — | GitHub が自動で、テスト → Windows でビルド → 顧客データ混入・指紋・Defender の検査 → インストーラー → `latest.json` を作り、リリースを**試用版（pre-release）**として置く（20〜30分）。**この時点では事務所には出ない** |
 | 5 | **Reo** | 自分の PC で試す。試用版はアプリの帯には出ないので、Claude が送るリリースのページからインストーラーを入れる（ブラウザで取るので SmartScreen が出る。「詳細情報」→「実行」） |
 | 6 | **Reo** | 「公開して」と言う（または GitHub のリリースの「Edit」で「Set as a pre-release」を外し「Set as the latest release」にして保存） |
 | 7 | — | 事務所のアプリが次に開いたとき、帯が出る |
