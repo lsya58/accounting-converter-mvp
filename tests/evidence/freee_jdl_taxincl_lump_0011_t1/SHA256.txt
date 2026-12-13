@@ -1,0 +1,1 @@
+78a6f25ad61c0a4a1f67b15940f2038c1643d4aeb3c256b83d336596afc9e6a3  jdl_import_pack_cp932.csv
