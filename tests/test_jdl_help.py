@@ -15,6 +15,9 @@ class JdlHelpTest(unittest.TestCase):
         for words in ("「データ管理・選択」→「CSV入力」", "売掛先登録", "Microsoft Print to PDF", "元に戻すことはできない"):
             self.assertIn(words, jdl_help.MARKDOWN)
 
+    def test_no_note_for_maintainers_on_screen(self):
+        self.assertNotIn("文言を変えるときは", jdl_help.MARKDOWN)
+
 
 try:
     from PySide6.QtWidgets import QApplication, QWidget
@@ -34,4 +37,6 @@ class JdlHelpDialogTest(unittest.TestCase):
         dialog = flow_parts.JdlHelpDialog(parent)
         self.assertIn("CSV入力", dialog.browser.toPlainText())
         self.assertEqual(dialog.windowTitle(), jdl_help.TITLE)
+        from PySide6.QtWidgets import QPushButton
+        self.assertIn("閉じる", [b.text() for b in dialog.findChildren(QPushButton)])
         del app
