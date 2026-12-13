@@ -317,10 +317,10 @@ class AccountingConverterMainWindow(QMainWindow):
         bar.addLayout(texts, 1)
         column.addWidget(context)
 
-        # 新しい版のお知らせ（帯）とナビの「更新を確認」。更新は押したときだけ（update_panel.py）
+        # ナビの「更新を確認」と、新しい版のお知らせ（モーダル）。更新は「更新する」を選んだときだけ（update_panel.py）
         from accounting_converter.ui_qt.update_panel import install_update_ui
 
-        install_update_ui(self, column, self.nav)
+        install_update_ui(self, self.nav)
 
         self.stack = QStackedWidget()
         self.stack.setAccessibleName("ページ")

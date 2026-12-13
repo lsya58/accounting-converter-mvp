@@ -1,4 +1,4 @@
-"""アプリ内の更新の画面: 上の帯（新しい版があります［更新する］）と、ナビの「更新を確認」の小窓.
+"""アプリ内の更新の画面: 新しい版のお知らせ（モーダル: 変わること＋「更新する／あとで」）と、ナビの「更新を確認」.
 
 更新は押したときだけ（勝手には入れない）。確認で仕訳・会社設定・顧問先の情報は送らない（infrastructure/app_update.py）。
 """
@@ -9,7 +9,7 @@ from typing import Callable
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QLabel, QMessageBox, QProgressDialog,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -52,6 +52,7 @@ class UpdateManager(QObject):
     progress = Signal(int, int)
     download_failed = Signal(str)
     busy_changed = Signal(bool)
+    launching = Signal()                # インストーラーを開いた（このあとアプリを閉じる）
 
     def __init__(self, parent=None, *, current_version: str = __version__,
                  check: Callable[[str], au.UpdateInfo | None] | None = None,
@@ -113,6 +114,7 @@ class UpdateManager(QObject):
         except (au.UpdateError, OSError) as error:
             self._on_download_failed(_message(error))
             return
+        self.launching.emit()
         self._quit()
 
     def _on_download_failed(self, message: str) -> None:
@@ -139,31 +141,10 @@ def _quit_application() -> None:
     app.quit()
 
 
-def notes_text(info: au.UpdateInfo, limit: int = 5) -> str:
+def notes_text(info: au.UpdateInfo, limit: int = 10) -> str:
     if not info.notes:
         return ""
     return "\n".join(f"・{note}" for note in info.notes[:limit])
-
-
-def confirm_update(parent: QWidget, info: au.UpdateInfo) -> bool:
-    size_mb = max(1, round(info.size_bytes / (1024 * 1024)))
-    lines = [
-        f"仕訳コンバーターを {info.version} に更新します（今は {__version__}）。",
-        "",
-        "・設定・会社設定・顧問先の記憶・科目の対応は、そのまま残ります。",
-        f"・ダウンロード（約 {size_mb} MB）のあと、このアプリは閉じて、インストーラーが開きます。",
-        "　「次へ」→「インストール」→「完了」で終わり、新しい版が開きます。",
-        "・作業の途中なら、先に終えてから更新してください。",
-    ]
-    notes = notes_text(info)
-    if notes:
-        lines += ["", "この版で変わること:", notes]
-    box = QMessageBox(QMessageBox.Icon.Question, "更新する", "\n".join(lines), parent=parent)
-    yes = box.addButton("更新する", QMessageBox.ButtonRole.AcceptRole)
-    box.addButton("やめる", QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(yes)
-    box.exec()
-    return box.clickedButton() is yes
 
 
 def show_manual_update(parent: QWidget) -> None:
@@ -175,92 +156,139 @@ def show_manual_update(parent: QWidget) -> None:
     QDesktopServices.openUrl(QUrl(RELEASES_PAGE))
 
 
-class UpdateBanner(QFrame):
-    """ページの上に出る帯. 新しい版があるときだけ見える. 押されるまで何もしない."""
+class UpdateAvailableDialog(QDialog):
+    """新しい版のお知らせ（モーダル）: 版・この版で変わること・設定が残ること. 「更新する」か「あとで」を選ぶ（Reo 2026-12-13）."""
 
-    def __init__(self, manager: UpdateManager, parent=None) -> None:
+    def __init__(self, info: au.UpdateInfo, current_version: str, parent=None) -> None:
         super().__init__(parent)
-        self.manager = manager
-        self.setObjectName("updateBanner")
-        self.setAccessibleName("新しい版のお知らせ")
-        self.setStyleSheet(
-            "#updateBanner { background: #EAF2FF; border-bottom: 1px solid #B9D0F5; }"
-            "#updateBanner QLabel { background: transparent; }")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(24, 8, 24, 8)
-        row.setSpacing(12)
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        self.title = QLabel()
-        self.title.setObjectName("sectionTitle")
-        self.detail = QLabel()
-        self.detail.setObjectName("muted")
-        self.detail.setWordWrap(True)
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setTextVisible(True)
-        self.progress_bar.setMaximumHeight(14)
-        self.progress_bar.hide()
-        texts.addWidget(self.title)
-        texts.addWidget(self.detail)
-        texts.addWidget(self.progress_bar)
-        row.addLayout(texts, 1)
-        self.update_button = ui.make_button(
-            "更新する", "primary", description="新しい版をダウンロードし、確認のあとインストーラーを開きます")
-        self.update_button.clicked.connect(self.request_update)
-        self.later_button = ui.make_button("あとで", "subtle", description="このお知らせを閉じます（次に開いたとき、また出ます）")
-        self.later_button.clicked.connect(self.hide)
-        row.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(self.later_button, 0, Qt.AlignmentFlag.AlignVCenter)
-        manager.available.connect(self.show_available)
+        self.setWindowTitle("新しい版があります")
+        self.setModal(True)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        title = QLabel(f"新しい版 {info.version} があります（今は {current_version}）")
+        title.setObjectName("sectionTitle")
+        layout.addWidget(title)
+        caption = QLabel("この版で変わること")
+        caption.setStyleSheet("font-weight: 600;")
+        layout.addWidget(caption)
+        self.notes_label = QLabel(notes_text(info) or "・細かな改善")
+        self.notes_label.setWordWrap(True)
+        self.notes_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.notes_label.setAccessibleName("この版で変わること")
+        layout.addWidget(self.notes_label)
+        size_mb = max(1, round(info.size_bytes / (1024 * 1024)))
+        how = QLabel(
+            "更新すると:\n"
+            "・設定・会社設定・顧問先の記憶・科目の対応は、そのまま残ります。\n"
+            f"・ダウンロード（約 {size_mb} MB）のあと、このアプリは閉じて、インストーラーが開きます。"
+            "「次へ」→「インストール」→「完了」で終わり、新しい版が開きます。\n"
+            "・作業の途中なら「あとで」を選んでください。左下の「更新を確認」から、いつでも更新できます。")
+        how.setObjectName("muted")
+        how.setWordWrap(True)
+        layout.addWidget(how)
+        buttons = QDialogButtonBox()
+        self.update_button = ui.make_button("更新する", "primary", description="新しい版をダウンロードして入れ替えます")
+        self.later_button = ui.make_button("あとで", description="今は更新しません（次に開いたとき、また確かめます）")
+        buttons.addButton(self.update_button, QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(self.later_button, QDialogButtonBox.ButtonRole.RejectRole)
+        self.update_button.clicked.connect(self.accept)
+        self.later_button.clicked.connect(self.reject)
+        layout.addWidget(buttons)
+        self.update_button.setDefault(False)
+        self.later_button.setDefault(True)
+        self.later_button.setFocus()             # Enter だけで更新が始まらないように
+        for label in (title, self.notes_label, how):
+            label.setFixedWidth(500)             # 折り返しの高さを正しく出すため、幅を決める
+        layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetFixedSize)
+
+
+def _active_modal():
+    return QApplication.activeModalWidget()
+
+
+def ask_update(parent: QWidget, info: au.UpdateInfo, current_version: str) -> bool:
+    return UpdateAvailableDialog(info, current_version, parent).exec() == QDialog.DialogCode.Accepted
+
+
+class UpdatePrompt(QObject):
+    """新しい版が見つかったらモーダルで聞き、「更新する」ならダウンロードの進み具合を出して入れ替える."""
+
+    def __init__(self, manager: UpdateManager, parent_widget: QWidget) -> None:
+        super().__init__(parent_widget)
+        self.manager, self.parent_widget = manager, parent_widget
+        self.progress_dialog: QProgressDialog | None = None
+        self.pending: au.UpdateInfo | None = None
+        self.asked_versions: set[str] = set()
+        self.manual_check = False                 # 「更新を確認」から: その画面が案内するので、ここでは聞かない
+        manager.available.connect(self._on_available)
         manager.progress.connect(self._on_progress)
         manager.download_failed.connect(self._on_failed)
-        self.hide()
+        manager.launching.connect(self._close_progress)
 
-    def show_available(self, info: au.UpdateInfo) -> None:
-        self.title.setText(f"新しい版 {info.version} があります（今は {self.manager.current_version}）")
-        first = info.notes[0] if info.notes else ""
-        self.detail.setText((first + "\n" if first else "") + "押したときだけ更新します。設定・顧問先の記憶は残ります。")
-        self.progress_bar.hide()
-        self.update_button.setEnabled(True)
-        self.later_button.setEnabled(True)
-        self.show()
-
-    def request_update(self) -> None:
-        info = self.manager.latest
-        if info is None:
+    def _on_available(self, info: au.UpdateInfo) -> None:
+        if self.manual_check or info.version in self.asked_versions:
             return
+        self.pending = info
+        self._show_when_free()
+
+    def _show_when_free(self) -> None:
+        # 利用条件・はじめての案内などの別のモーダルが開いている間は待つ（重ねない）
+        if self.pending is None:
+            return
+        if _active_modal() is not None or not self.parent_widget.isVisible():
+            QTimer.singleShot(1000, self._show_when_free)
+            return
+        info, self.pending = self.pending, None
+        self.asked_versions.add(info.version)
+        self.offer(info)
+
+    def offer(self, info: au.UpdateInfo) -> None:
+        if not ask_update(self.parent_widget, info, self.manager.current_version):
+            return
+        self.start(info)
+
+    def start(self, info: au.UpdateInfo) -> None:
         if not self.manager.can_self_update:
-            show_manual_update(self.window())
+            show_manual_update(self.parent_widget)
             return
-        if not confirm_update(self.window(), info):
+        self.manager.latest = info
+        if not self.manager.start_update():
             return
-        if self.manager.start_update():
-            self.update_button.setEnabled(False)
-            self.later_button.setEnabled(False)
-            self.progress_bar.setRange(0, 0)
-            self.progress_bar.show()
-            self.detail.setText("ダウンロードしています。終わるとアプリが閉じて、インストーラーが開きます。")
+        dialog = QProgressDialog("新しい版をダウンロードしています…\n終わるとアプリが閉じて、インストーラーが開きます。",
+                                 "", 0, 0, self.parent_widget)
+        dialog.setWindowTitle("更新しています")
+        dialog.setCancelButton(None)
+        dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+        dialog.setMinimumDuration(0)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.show()
+        self.progress_dialog = dialog
 
     def _on_progress(self, received: int, total: int) -> None:
-        if total > 0:
-            self.progress_bar.setRange(0, 1000)
-            self.progress_bar.setValue(int(received * 1000 / total))
-            self.progress_bar.setFormat(f"{received * 100 // total}%")
+        if self.progress_dialog is not None and total > 0:
+            self.progress_dialog.setRange(0, 1000)
+            self.progress_dialog.setValue(int(received * 1000 / total))
+
+    def _close_progress(self) -> None:
+        if self.progress_dialog is not None:
+            self.progress_dialog.close()
+            self.progress_dialog.deleteLater()
+            self.progress_dialog = None
 
     def _on_failed(self, message: str) -> None:
-        self.progress_bar.hide()
-        self.update_button.setEnabled(True)
-        self.later_button.setEnabled(True)
-        self.detail.setText(f"更新できませんでした: {message}（今の版はそのまま使えます）")
-        self.show()
+        self._close_progress()
+        QMessageBox.warning(self.parent_widget, "更新できませんでした",
+                            f"{message}\n今の版はそのまま使えます。")
 
 
 class UpdateDialog(QDialog):
     """ナビの「更新を確認」: 今の版、確認の結果、起動時に確かめるかの切り替え."""
 
-    def __init__(self, manager: UpdateManager, banner: UpdateBanner, parent=None) -> None:
+    def __init__(self, manager: UpdateManager, prompt: UpdatePrompt, parent=None) -> None:
         super().__init__(parent)
-        self.manager, self.banner = manager, banner
+        self.manager, self.prompt = manager, prompt
+        self.found: au.UpdateInfo | None = None
         self.setWindowTitle("更新を確認")
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(f"今の版: {manager.current_version}"))
@@ -274,7 +302,7 @@ class UpdateDialog(QDialog):
         self.startup_box.toggled.connect(set_check_on_startup)
         layout.addWidget(self.startup_box)
         buttons = QDialogButtonBox()
-        self.update_button = ui.make_button("更新する", "primary", description="新しい版に更新します")
+        self.update_button = ui.make_button("更新する…", "primary", description="変わることを確かめてから更新します")
         self.update_button.clicked.connect(self._update)
         self.update_button.hide()
         self.retry_button = ui.make_button("もう一度確かめる", description="新しい版があるか、もう一度確かめます")
@@ -291,13 +319,15 @@ class UpdateDialog(QDialog):
         self.resize(460, self.sizeHint().height())
 
     def check(self) -> None:
+        self.prompt.manual_check = True
         if self.manager.check():
             self.retry_button.setEnabled(False)
             self.status.show_message("info", "新しい版があるか確かめています…")
 
     def _on_available(self, info: au.UpdateInfo) -> None:
+        self.found = info
         self.retry_button.setEnabled(True)
-        notes = notes_text(info)
+        notes = notes_text(info, limit=3)
         self.status.show_message("success", f"新しい版 {info.version} があります。" + (f"\n{notes}" if notes else ""))
         self.update_button.show()
 
@@ -311,10 +341,13 @@ class UpdateDialog(QDialog):
         self.status.show_message("warning", f"{message}\n今の版はそのまま使えます。")
 
     def _update(self) -> None:
+        info = self.found
         self.accept()
-        self.banner.request_update()
+        if info is not None:
+            self.prompt.offer(info)              # 同じモーダルで、変わることを見せてから選んでもらう
 
     def done(self, result: int) -> None:  # noqa: D401 - Qt override
+        self.prompt.manual_check = False
         for signal, slot in ((self.manager.available, self._on_available),
                              (self.manager.up_to_date, self._on_up_to_date),
                              (self.manager.check_failed, self._on_failed)):
@@ -326,11 +359,11 @@ class UpdateDialog(QDialog):
 
 
 class UpdateFooter(QWidget):
-    """ナビの下: 「版 0.1.0」と「更新を確認」."""
+    """ナビの下: 「版 0.2.0」と「更新を確認」（新しい版が見つかっていれば「新しい版があります」）."""
 
-    def __init__(self, manager: UpdateManager, banner: UpdateBanner, parent=None) -> None:
+    def __init__(self, manager: UpdateManager, prompt: UpdatePrompt, parent=None) -> None:
         super().__init__(parent)
-        self.manager, self.banner = manager, banner
+        self.manager, self.prompt = manager, prompt
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 4, 8, 4)
         layout.setSpacing(2)
@@ -340,22 +373,23 @@ class UpdateFooter(QWidget):
         self.button.clicked.connect(self.open_dialog)
         layout.addWidget(self.version_label)
         layout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignLeft)
+        manager.available.connect(lambda info: self.button.setText(f"● 新しい版 {info.version} があります"))
+        manager.up_to_date.connect(lambda: self.button.setText("更新を確認"))
 
     def open_dialog(self) -> None:
-        dialog = UpdateDialog(self.manager, self.banner, self.window())
+        dialog = UpdateDialog(self.manager, self.prompt, self.window())
         QTimer.singleShot(0, dialog.check)
         dialog.exec()
 
 
-def install_update_ui(window, column_layout, nav) -> UpdateManager:
-    """主画面に帯とナビの「更新を確認」を付け、設定がオンなら少し待ってから1回だけ確かめる."""
+def install_update_ui(window, nav) -> UpdateManager:
+    """主画面にナビの「更新を確認」を付け、設定がオンなら少し待ってから1回だけ確かめる（見つかればモーダルで聞く）."""
     manager = UpdateManager(window)
-    banner = UpdateBanner(manager)
-    column_layout.insertWidget(0, banner)
-    nav.add_footer_widget(UpdateFooter(manager, banner))
-    window.update_manager, window.update_banner = manager, banner
+    prompt = UpdatePrompt(manager, window)
+    nav.add_footer_widget(UpdateFooter(manager, prompt))
+    window.update_manager, window.update_prompt = manager, prompt
     if _is_packaged_app() and check_on_startup_enabled():   # 開発中・テストでは勝手にネットを見ない
-        QTimer.singleShot(STARTUP_DELAY_MS, _quiet_startup_check(manager))
+        QTimer.singleShot(STARTUP_DELAY_MS, manager.check)
     return manager
 
 
@@ -363,8 +397,3 @@ def _is_packaged_app() -> bool:
     import sys
 
     return bool(getattr(sys, "frozen", False))
-
-
-def _quiet_startup_check(manager: UpdateManager):
-    # 起動時の確認は静か: 新しい版があるときだけ帯を出す。つながらない・最新のときは何も出さない
-    return lambda: manager.check()

@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import QApplication, QWidget
 
     from accounting_converter.infrastructure import app_update as au
     from accounting_converter.ui_qt import update_panel as up
@@ -70,61 +70,97 @@ class UpdatePanelTest(unittest.TestCase):
             launch=lambda path, sha: self.events.append(("launch", Path(path).name, sha)),
             can_self_update=lambda: can_update, quit_app=lambda: self.events.append(("quit",)))
 
-    def test_banner_appears_only_when_newer_and_update_needs_a_press_and_a_yes(self):
+    def setup_prompt(self, manager):
+        parent = QWidget()
+        parent.show()
+        self.addCleanup(parent.close)
+        return up.UpdatePrompt(manager, parent)
+
+    def test_modal_asks_with_notes_and_update_needs_a_yes(self):
         manager = self.manager(info())
-        banner = up.UpdateBanner(manager)
-        self.assertTrue(banner.isHidden())
-        manager.check()
-        self.assertTrue(wait_until(lambda: not banner.isHidden()))
-        self.assertIn("0.2.0", banner.title.text())
-        self.assertEqual(self.events, [])                                   # 出ただけでは何もしない
-        with mock.patch.object(up, "confirm_update", return_value=False):
-            banner.request_update()
+        prompt = self.setup_prompt(manager)
+        asked = []
+        with mock.patch.object(up, "ask_update", side_effect=lambda parent, item, current: asked.append(item) or False):
+            manager.check()
+            self.assertTrue(wait_until(lambda: asked))
+        self.assertEqual(asked[0].version, "0.2.0")
         QTest.qWait(50)
-        self.assertEqual(self.events, [])                                   # 「やめる」なら何もしない
-        with mock.patch.object(up, "confirm_update", return_value=True):
-            banner.request_update()
-        self.assertTrue(wait_until(lambda: ("quit",) in self.events))
+        self.assertEqual(self.events, [])                                   # 「あとで」なら何もしない
+        with mock.patch.object(up, "ask_update", return_value=True):
+            prompt.offer(info())
+            self.assertTrue(wait_until(lambda: ("quit",) in self.events))
         self.assertEqual(self.events, [("download", "0.2.0"), ("launch", "ShiwakeConverter-Setup-0.2.0.exe", "0" * 64),
                                        ("quit",)])
+        self.assertIsNone(prompt.progress_dialog)
         manager.shutdown()
 
-    def test_up_to_date_and_offline_keep_banner_hidden(self):
+    def test_same_version_is_asked_once_per_run(self):
+        manager = self.manager(info())
+        self.setup_prompt(manager)
+        asked = []
+        with mock.patch.object(up, "ask_update", side_effect=lambda *a: asked.append(1) or False):
+            for _ in range(2):
+                manager.check()
+                QTest.qWait(200)
+        self.assertEqual(len(asked), 1)
+        manager.shutdown()
+
+    def test_waits_while_another_modal_is_open(self):
+        manager = self.manager(info())
+        prompt = self.setup_prompt(manager)
+        asked = []
+        blocker = QWidget()
+        with mock.patch.object(up, "ask_update", side_effect=lambda *a: asked.append(1) or False):
+            with mock.patch.object(up, "_active_modal", return_value=blocker):
+                manager.check()
+                QTest.qWait(300)
+                self.assertEqual(asked, [])               # 別のモーダルが開いている間は出さない
+            self.assertTrue(wait_until(lambda: asked, 2500))  # 閉じたら出す
+        manager.shutdown()
+
+    def test_up_to_date_and_offline_ask_nothing(self):
         for result in (None, au.UpdateError("インターネットにつながらないため")):
             with self.subTest(result=result):
                 manager = self.manager(result)
-                banner = up.UpdateBanner(manager)
+                self.setup_prompt(manager)
                 done = []
                 manager.up_to_date.connect(lambda: done.append(1))
                 manager.check_failed.connect(lambda _m: done.append(1))
-                manager.check()
-                self.assertTrue(wait_until(lambda: done))
-                self.assertTrue(banner.isHidden())
+                with mock.patch.object(up, "ask_update") as ask:
+                    manager.check()
+                    self.assertTrue(wait_until(lambda: done))
+                ask.assert_not_called()
                 manager.shutdown()
 
     def test_failed_download_keeps_the_app_and_says_so(self):
         manager = self.manager(info(), download_error=au.UpdateError("指紋が違う"))
-        banner = up.UpdateBanner(manager)
-        manager.check()
-        wait_until(lambda: not banner.isHidden())
-        with mock.patch.object(up, "confirm_update", return_value=True):
-            banner.request_update()
-        self.assertTrue(wait_until(lambda: "更新できませんでした" in banner.detail.text()))
+        prompt = self.setup_prompt(manager)
+        with mock.patch.object(up, "ask_update", return_value=True), \
+                mock.patch.object(up.QMessageBox, "warning") as warning:
+            prompt.offer(info())
+            self.assertTrue(wait_until(lambda: warning.called))
+        self.assertIn("指紋が違う", warning.call_args[0][2])
         self.assertNotIn(("quit",), self.events)
-        self.assertTrue(banner.update_button.isEnabled())
+        self.assertIsNone(prompt.progress_dialog)
         manager.shutdown()
 
     def test_zip_or_dev_build_points_to_the_download_page(self):
         manager = self.manager(info(), can_update=False)
-        banner = up.UpdateBanner(manager)
-        manager.check()
-        wait_until(lambda: not banner.isHidden())
-        with mock.patch.object(up, "show_manual_update") as manual, mock.patch.object(up, "confirm_update") as confirm:
-            banner.request_update()
+        prompt = self.setup_prompt(manager)
+        with mock.patch.object(up, "ask_update", return_value=True), \
+                mock.patch.object(up, "show_manual_update") as manual:
+            prompt.offer(info())
         manual.assert_called_once()
-        confirm.assert_not_called()
         self.assertEqual(self.events, [])
         manager.shutdown()
+
+    def test_dialog_shows_version_and_notes_with_later_focused(self):
+        dialog = up.UpdateAvailableDialog(info(), "0.1.0")
+        dialog.show()
+        self.addCleanup(dialog.close)
+        self.assertIn("・速くなりました", dialog.notes_label.text())
+        self.assertFalse(dialog.update_button.isDefault())          # Enter だけで更新が始まらない
+        self.assertTrue(dialog.later_button.isDefault())
 
     def test_startup_setting_defaults_on_and_can_be_turned_off(self):
         self.assertTrue(up.check_on_startup_enabled())
@@ -137,13 +173,12 @@ class UpdatePanelTest(unittest.TestCase):
         from accounting_converter.ui_qt.navigation import NavigationRail
 
         window = QWidget()
-        column = QVBoxLayout(window)
         nav = NavigationRail([("home", "ホーム")], window)
         with mock.patch.object(up.UpdateManager, "check") as check, mock.patch.object(up, "STARTUP_DELAY_MS", 0):
-            manager = up.install_update_ui(window, column, nav)
+            manager = up.install_update_ui(window, nav)
             QTest.qWait(50)
         check.assert_not_called()
-        self.assertIs(column.itemAt(0).widget(), window.update_banner)
+        self.assertIsInstance(window.update_prompt, up.UpdatePrompt)
         self.assertEqual(len(nav.footer_widgets), 1)
         nav.set_compact(True)
         self.assertTrue(nav.footer_widgets[0].isHidden())
