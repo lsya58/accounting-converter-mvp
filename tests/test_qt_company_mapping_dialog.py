@@ -12,6 +12,7 @@ try:
     from PySide6.QtWidgets import (
         QAbstractItemView,
         QApplication,
+        QPushButton,
         QTableWidget,
     )
 
@@ -78,6 +79,25 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
         self.assertEqual(subaccount.count(), 1)
         self.assertIsNone(subaccount.currentData())
         self.assertFalse(confirmed.isEnabled())
+
+    def _button(self, dialog, text: str, near):
+        """同じ名前のボタンは科目・補助の各タブにあるので、`near`（その表の中の部品）と同じタブのものを取る."""
+        return next(b for b in dialog.findChildren(QPushButton)
+                    if b.text() == text and b.parentWidget().isAncestorOf(near))
+
+    def test_tick_all_checks_only_rows_with_a_chosen_target(self) -> None:
+        dialog = CompanyMappingUpdateDialog(object(), self.review)
+        parent, parent_confirmed = dialog.account_controls["source-parent"]
+        self._button(dialog, "表示中の行をまとめてチェック", parent_confirmed).click()
+        # 対応先を選んでいない行には付かない（推測で確認済みにしない）
+        self.assertFalse(parent_confirmed.isChecked())
+
+        parent.setCurrentIndex(parent.findData("target-parent-a"))
+        self._button(dialog, "表示中の行をまとめてチェック", parent_confirmed).click()
+        self.assertTrue(parent_confirmed.isChecked())
+
+        self._button(dialog, "チェックを全部外す", parent_confirmed).click()
+        self.assertFalse(parent_confirmed.isChecked())
 
     def test_confirmed_parent_updates_candidates_and_parent_change_resets(self) -> None:
         dialog = CompanyMappingUpdateDialog(object(), self.review)

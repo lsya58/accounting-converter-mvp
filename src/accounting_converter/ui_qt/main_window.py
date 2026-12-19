@@ -3317,7 +3317,20 @@ class CompanyMappingUpdateDialog(QDialog):
             "候補と根拠", "company_mapping_update_dialog/show_detail", _wide_screen()
         )
         detail_toggle.setToolTip("右側の「候補と根拠」の表示・非表示を切り替えます。")
+        tick_all_button = QPushButton("表示中の行をまとめてチェック")
+        tick_all_button.setToolTip(
+            "今この表に出ている行のうち、対応先を選んである行に「確認」のチェックを付けます。"
+            "対応先が空の行と、JDLに同じ名前の科目が複数ある行には付けません。保存はこの画面の保存ボタンです。"
+        )
+        tick_all_button.setVisible(kind in {"accounts", "subaccounts"})
+        tick_none_button = QPushButton("チェックを全部外す")
+        tick_none_button.setVisible(kind in {"accounts", "subaccounts"})
+        tick_note = QLabel("")
+        tick_note.setObjectName("detailText")
+        tick_note.setVisible(False)          # 押したあとだけ出す（表の行数を減らさない）
         filter_bar.addWidget(bulk_button)
+        filter_bar.addWidget(tick_all_button)
+        filter_bar.addWidget(tick_none_button)
         filter_bar.addWidget(parent_policy_button)
         filter_bar.addWidget(view)
         filter_bar.addWidget(search, 1)
@@ -3547,6 +3560,34 @@ class CompanyMappingUpdateDialog(QDialog):
         unconfirmed_only.toggled.connect(apply_filter)
         view.currentIndexChanged.connect(apply_filter)
         self._row_filters.append(apply_filter)
+
+        def tick_visible(_checked=False) -> None:
+            """表示中で、対応先が選んであり、まだチェックのない行にまとめてチェックを付ける（同名の科目は除く）."""
+            ticked = skipped = 0
+            for row_index, (review_item, checkbox, combo, _status) in enumerate(row_controls):
+                if table.isRowHidden(row_index) or checkbox.isChecked() or not checkbox.isEnabled():
+                    continue
+                if getattr(review_item, "duplicate_name_in_jdl", False) or combo.currentData() == REGISTER_SELECTION:
+                    skipped += 1
+                    continue
+                checkbox.setChecked(True)
+                ticked += 1
+            tick_note.setVisible(True)
+            tick_note.setText(
+                f"{ticked}件にチェックを付けました。" + (f"（{skipped}件は1つずつ確認してください）" if skipped else "")
+                + "中身を見てから保存してください。"
+            )
+
+        def untick_visible(_checked=False) -> None:
+            for row_index, (_item, checkbox, _combo, _status) in enumerate(row_controls):
+                if not table.isRowHidden(row_index) and checkbox.isChecked() and checkbox.isEnabled():
+                    checkbox.setChecked(False)
+            tick_note.setVisible(True)
+            tick_note.setText("チェックを外しました。")
+
+        tick_all_button.clicked.connect(tick_visible)
+        tick_none_button.clicked.connect(untick_visible)
+        page_layout.addWidget(tick_note)
         if items:
             table.selectRow(0)
             show_detail(0)
