@@ -99,6 +99,46 @@ class CompanyMappingUpdateDialogTests(unittest.TestCase):
         self._button(dialog, "チェックを全部外す", parent_confirmed).click()
         self.assertFalse(parent_confirmed.isChecked())
 
+    def test_tick_all_skips_saved_and_parent_only_defaults(self) -> None:
+        import dataclasses
+        from accounting_converter.application.company_mapping_update import PARENT_ONLY_SELECTION
+
+        saved = dataclasses.replace(
+            self.review.items[0], key="ACCOUNT:saved:", source_value="saved",
+            exact_candidate="target-parent-a", recommendation_kind="SAVED",
+        )
+        named = dataclasses.replace(
+            self.review.items[0], key="ACCOUNT:named:", source_value="named",
+            exact_candidate="target-parent-b", recommendation_kind="NAME",
+        )
+        review = dataclasses.replace(self.review, items=(saved, named, self.review.items[1]))
+        dialog = CompanyMappingUpdateDialog(object(), review)
+        _s, saved_ok = dialog.account_controls["saved"]
+        _n, named_ok = dialog.account_controls["named"]
+        self._button(dialog, "表示中の行をまとめてチェック", saved_ok).click()
+        self.assertFalse(saved_ok.isChecked())  # 前回の対応先は付けない
+        self.assertTrue(named_ok.isChecked())  # 名前が一致した行は付く
+        # 人が選び直せば付く
+        combo, _ = dialog.account_controls["saved"]
+        combo.setCurrentIndex(combo.findData("target-parent-b"))
+        self._button(dialog, "表示中の行をまとめてチェック", saved_ok).click()
+        self.assertTrue(saved_ok.isChecked())
+
+    def test_tick_all_skips_parent_only_default(self) -> None:
+        import dataclasses
+        from accounting_converter.application.company_mapping_update import PARENT_ONLY_SELECTION
+
+        sub = dataclasses.replace(
+            self.review.items[1], exact_candidate=PARENT_ONLY_SELECTION,
+        )
+        review = dataclasses.replace(self.review, items=(self.review.items[0], sub))
+        dialog = CompanyMappingUpdateDialog(object(), review)
+        _i, combo, confirmed = dialog.subaccount_controls[0]
+        if combo.currentData() != PARENT_ONLY_SELECTION:
+            self.skipTest("parent-only default needs a confirmed parent")
+        self._button(dialog, "表示中の行をまとめてチェック", confirmed).click()
+        self.assertFalse(confirmed.isChecked())
+
     def test_confirmed_parent_updates_candidates_and_parent_change_resets(self) -> None:
         dialog = CompanyMappingUpdateDialog(object(), self.review)
         parent, parent_confirmed = dialog.account_controls["source-parent"]

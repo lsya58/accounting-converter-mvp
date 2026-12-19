@@ -3562,14 +3562,21 @@ class CompanyMappingUpdateDialog(QDialog):
         self._row_filters.append(apply_filter)
 
         def tick_visible(_checked=False) -> None:
-            """表示中で、対応先が選んであり、まだチェックのない行にまとめてチェックを付ける（同名の科目は除く）."""
+            """表示中で、名前が一致した行か人が選んだ行だけにまとめてチェックを付ける（再確認・親科目のみ・同名は除く）."""
             ticked = skipped = 0
             for row_index, (review_item, checkbox, combo, _status) in enumerate(row_controls):
                 if table.isRowHidden(row_index) or checkbox.isChecked() or not checkbox.isEnabled():
                     continue
-                if getattr(review_item, "duplicate_name_in_jdl", False) or combo.currentData() == REGISTER_SELECTION:
+                chosen = combo.currentData()
+                if getattr(review_item, "duplicate_name_in_jdl", False) or chosen == REGISTER_SELECTION:
                     skipped += 1
                     continue
+                if chosen == getattr(review_item, "exact_candidate", None):
+                    # アプリが初めから入れた候補のまま: 名前が一致した行だけ。
+                    # 前回の対応先（再確認）と親科目だけは、1つずつ確認してもらう。
+                    if getattr(review_item, "recommendation_kind", "") not in ("NAME", "FORMAL_NAME"):
+                        skipped += 1
+                        continue
                 checkbox.setChecked(True)
                 ticked += 1
             tick_note.setVisible(True)
