@@ -956,7 +956,7 @@ class AccountingConverterMainWindow(QMainWindow):
             # 質問カードを出さずに「準備ができました」→「変換できません」へ進んでいた。ここで止めて、理由を出す
             self.show_page(hv.NAV_HOME)
             show_notice(self.home_page.notice, "error", f"{path.name} は、MF から書き出したままの形ではありません",
-                        "改行や区切りの形が、MF の「仕訳帳」の CSV と違います（Excel などで開いて保存すると変わります）。",
+                        "MF の「仕訳帳」の CSV と形が違います（Excel などで開いて保存した、別の画面から書き出した、別のソフトのファイル、など）。",
                         "MF の「仕訳帳」から CSV を書き出し直し、開かずにそのまま「今月分を取り込む」で選んでください。"
                         "元のファイルは変えていません。")
             return
