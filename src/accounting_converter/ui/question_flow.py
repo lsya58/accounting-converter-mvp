@@ -8,7 +8,10 @@
   複数ある科目・補助は入れない）。各行にコードと名前、ボタンには件数。
 - 税区分: JDL で往復して確かめた対応（evidence あり）だけは1枚にまとめてよい（各行に MF → JDL と件数、
   ボタンに件数。全体レビュー 2026-12-10 夜）。確かめていないもの・判断が要るものは1種類ずつ。
-- 補助科目・摘要など、カードにまだしていない確認は、今の確認画面を開く1問にする（黙って飛ばさない）。
+- 補助科目・摘要もカードで1つずつ聞く（12/19 パイロット: 古い確認画面に送られて行き止まりになった）。
+  補助は「JDL の補助に合わせる／補助なしで入れる（JDL の親科目に補助がないときだけ）／JDL に補助を足す（手順書）」。
+  親科目を答える前の補助は聞かない（親科目のカードが先に出る）。
+- それでもカードにできない確認だけ、今の確認画面を開く1問にする（黙って飛ばさない。開発用の言葉は出さない）。
 """
 
 from __future__ import annotations
@@ -21,6 +24,9 @@ TAX = "TAX"
 TAX_VERIFIED = "TAX_VERIFIED"
 TAX_CONTEXT = "TAX_CONTEXT"
 OTHER_SCREEN = "OTHER_SCREEN"
+SUBACCOUNT = "SUBACCOUNT"
+DESCRIPTION = "DESCRIPTION"
+PARENT_ONLY = "__PARENT_ONLY_CONFIRMED__"     # application.company_mapping_update.PARENT_ONLY_SELECTION と同じ値
 
 NAME_MATCH_KINDS = frozenset({"NAME", "FORMAL_NAME"})
 
@@ -45,6 +51,11 @@ class Question:
     verified: bool = False                # TAX: JDL で往復して確かめた対応か
     journals: int = 0
     initial_tab: str | None = None        # OTHER_SCREEN: 今の確認画面のどのタブを開くか
+    parent_account: str = ""              # SUBACCOUNT: MF の親科目
+    parent_target: str = ""               # SUBACCOUNT: 確認済みの JDL の親科目
+    parent_has_subs: bool = True          # SUBACCOUNT: JDL の親科目にもう補助があるか（ないと、足すと今までの仕訳が補助へ移る）
+    default_sub: bool = False             # SUBACCOUNT: MF で補助なしの仕訳（JDL の親科目に補助があるので、どれかを選ぶ）
+    suggestion: str = ""                  # DESCRIPTION: 直した摘要の案（人が確かめて直す。自動では保存しない）
 
 
 @dataclass(frozen=True)
@@ -71,8 +82,14 @@ def build_questions(review, tax_review=None, *, tax_context_pending: bool = Fals
             "JDL の「会社情報」の画面を見ながら、課税方式・税込/税抜・端数処理を1つずつ選びます（初回だけ）。"))
     same_rows: list[tuple[str, str, str, int]] = []
     others = 0
+    subs: list[Question] = []
     for item in getattr(review, "items", ()):
         if item.already_confirmed:
+            continue
+        if item.mapping_type in ("SUBACCOUNT", "DEFAULT_SUBACCOUNT"):
+            question = _subaccount_question(item)
+            if question is not None:
+                subs.append(question)
             continue
         if item.mapping_type != "ACCOUNT":
             others += 1
@@ -107,11 +124,15 @@ def build_questions(review, tax_review=None, *, tax_context_pending: bool = Fals
             "コードを見て、違うものだけチェックを外してください。外した科目は、あとで1つずつお聞きします。",
             keys=tuple(row[0] for row in same_rows), rows=tuple(same_rows),
             journals=sum(row[3] for row in same_rows)))
-    if others or getattr(review, "descriptions", ()):
+    questions.extend(subs)
+    for item in getattr(review, "descriptions", ()):
+        questions.append(_description_question(item))
+    if others:
         questions.append(Question(
-            OTHER_SCREEN, "補助科目・摘要の確認があります",
-            "この確認はまだカードにしていません。今の確認画面を開くので、そこで選んで保存してください。",
-            initial_tab="subaccounts" if others else "descriptions"))
+            OTHER_SCREEN, f"この画面では答えられない確認が {others}件あります",
+            "確認の画面を開きます。そこで選んで「保存」を押してください。閉じるときに保存していないと、"
+            "保存するかをお聞きします。",
+            initial_tab=None))
     blocked: list[str] = []
     verified_rows: list[tuple[str, str, str, int]] = []
     single: list[Question] = []
@@ -136,6 +157,63 @@ def build_questions(review, tax_review=None, *, tax_context_pending: bool = Fals
             journals=sum(row[3] for row in verified_rows)))
     questions.extend(single)
     return QuestionPlan(tuple(questions), tuple(blocked))
+
+
+def _subaccount_question(item) -> Question | None:
+    """補助科目の1問. 親科目をまだ答えていないときは聞かない（親科目のカードが先）."""
+    parent_target = getattr(item, "confirmed_parent_target", None)
+    if not parent_target:
+        return None
+    default = item.mapping_type == "DEFAULT_SUBACCOUNT"
+    targets = tuple(item.subaccount_targets_for(parent_target))
+    choices: list[Choice] = []
+    if not default and item.exact_candidate and item.exact_candidate in targets:
+        choices.append(Choice(item.exact_candidate, item.exact_candidate, "名前が同じ（確かめてください）"))
+    for candidate in item.ranked_subaccount_targets_for(parent_target):
+        if all(c.target != candidate.target_name for c in choices):
+            note = candidate.reason if candidate.priority < 4 else ""
+            choices.append(Choice(candidate.target_name, candidate.target_name, note))
+    if not default and item.allows_parent_only_for(parent_target):
+        choices.append(Choice(PARENT_ONLY, "補助なしで、親科目だけで入れる",
+                              "JDL の「" + parent_target + "」には補助がありません。補助ごとの区別は JDL に残りません"))
+    parent = item.parent_account or ""
+    if default:
+        title = (f"MF で補助のない「{parent}」の仕訳は、JDL の「{parent_target}」のどの補助で入れますか？")
+        detail = ("JDL の「" + parent_target + "」には補助があるため、補助なしでは入れられません。"
+                  "どれか1つを選ぶと、この顧問先に覚えます。")
+    else:
+        title = f"MF の「{parent}」の補助「{item.source_value}」は、JDL のどの補助で入れますか？"
+        detail = (f"JDL の親科目は「{parent_target}」です。"
+                  + ("JDL に同じ補助がないときは、下の「JDL に補助を足す」で手順書を作れます。" if targets else
+                     "JDL のこの科目には、まだ補助がありません。"))
+    return Question(
+        SUBACCOUNT, title, detail, keys=(item.key,), choices=tuple(choices),
+        source_value=item.source_value, journals=item.affected_journal_count,
+        parent_account=parent, parent_target=parent_target, parent_has_subs=bool(targets), default_sub=default)
+
+
+def _description_question(item) -> Question:
+    """摘要の1問: JDL でそのまま残せない摘要（長い・改行・JDL で化ける文字）を、人が直す."""
+    from accounting_converter.application.moneyforward_description_replacement import (
+        description_issues, description_replacement_candidate,
+    )
+
+    issues = "・".join(description_issues(item.current_description)) or "JDL でそのまま残せません"
+    candidate = description_replacement_candidate(item.current_description)
+    return Question(
+        DESCRIPTION, "この摘要は JDL にそのまま入りません。JDL に入れる摘要を確かめてください",
+        f"理由: {issues}。直した摘要は、この顧問先に覚えます（同じ摘要は来月から聞きません）。",
+        keys=(item.key,), source_value=item.current_description, journals=item.affected_journal_count,
+        suggestion=candidate.value if candidate is not None else "")
+
+
+def plain_stop_reason(reason: str) -> str:
+    """止まりの理由を画面に出すときの言葉: 「お問い合わせ窓口に…」は外す（先生がやることは別に書く）."""
+    text = (reason or "").strip()
+    for tail in ("お問い合わせ窓口にご連絡ください。", "お問い合わせ窓口にご連絡ください"):
+        if text.endswith(tail):
+            text = text[: -len(tail)].rstrip()
+    return text or "理由を読み取れませんでした"
 
 
 def progress_text(index: int, total: int, journals: int | None) -> str:
@@ -170,6 +248,8 @@ KIND_TEXT = {
     TAX_VERIFIED: "税区分（JDL で確かめた入れ方）",
     TAX_CONTEXT: "JDL の税の設定（初回だけ）",
     OTHER_SCREEN: "そのほかの確認",
+    SUBACCOUNT: "補助科目",
+    DESCRIPTION: "摘要",
     SOURCE_SOFTWARE: "元のファイル（初回だけ）",
     DESCRIPTION_OPTION: "摘要（初回だけ）",
     DROP_MANAGEMENT_NO: "管理番号（初回だけ）",

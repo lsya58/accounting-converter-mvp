@@ -718,6 +718,16 @@ class AccountingConverterMainWindow(QMainWindow):
         if key == "new_client":             # 「新しい顧問先を登録する」: 会社を追加 → JDL税設定 → 今月のファイル を続けて
             self.start_new_client()
             return
+        if key == hv.CLIENT_MONTH:          # 顧問先が1件だけ: その行の「今月分を取り込む」と同じ
+            companies = self.controller.state.companies
+            if len(companies) == 1:
+                self.start_client_month(companies[0].company_setting_id)
+            return
+        if key == hv.CLIENT_LIST:           # 顧問先が2件以上: 一覧の最初の「今月分を取り込む」へ
+            buttons = list(self.home_page.client_buttons.values())
+            if buttons:
+                buttons[0].setFocus()
+            return
         if key == "questions":              # 「質問に答える」: 1問ずつの質問カード（MF→JDL）
             self.open_question_flow()
             return
@@ -3230,15 +3240,21 @@ class CompanyMappingUpdateDialog(QDialog):
         ):
             pending = sum(check.isChecked() for _, _, check in self.controls)
             pending += sum(check.isChecked() for _, check in self.description_controls.values())
-            answer = QMessageBox.question(   # ボタンは日本語訳（app.install_japanese_buttons）で「変更を破棄」「キャンセル」
+            # 12/19 パイロット: ×で閉じて作業が消えた。閉じる前に「保存」を選べるようにする（既定は保存）。
+            # ボタンは日本語訳（app.install_japanese_buttons）で「保存」「変更を破棄」「キャンセル」
+            answer = QMessageBox.question(
                 self,
                 "未保存の確認があります",
                 (f"確認した{pending}件をまだ保存していません。"
                  if pending else "未保存の選択変更があります。")
-                + "保存せずに閉じますか？",
-                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-                QMessageBox.StandardButton.Cancel,
+                + "保存してから閉じますか？",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+                | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
             )
+            if answer == QMessageBox.StandardButton.Save:
+                self._save()             # 保存できたら閉じる（できなければ開いたまま）
+                return
             if answer != QMessageBox.StandardButton.Discard:
                 return
         app_settings().setValue(
@@ -5021,7 +5037,9 @@ class CompanyAddDialog(QDialog):
                     "JDLの科目一覧PDFを確認してください。"
                 )
                 return
-            self.context_label.setText("科目一覧を読み込みました")
+            # 下見（12/18）: どの PDF を読んだかが出なかった。ファイル名を出す
+            self.context_label.setText(f"科目一覧を読み込みました（{Path(filename).name}）")
+            self.context_file_name = Path(filename).name
             self.error_label.setText(
                 "科目対応を保存できます。JDL設定の確認が完了するまで変換はできません。"
             )
@@ -5127,9 +5145,11 @@ class CompanyAddDialog(QDialog):
                     f"入力元        {self.source_combo.currentText()}",
                     f"変換先        {self.target_combo.currentText()}",
                     f"対応内容      {setup_summary}",
-                    "JDL設定       JDL IBEX 出納帳 35.5 / 設定済み"
+                    # 下見（12/18）: 税の設定を選ぶ前から「設定済み」と出ていた。ここで済んでいるのは科目一覧だけ
+                    f"科目一覧      {getattr(self, 'context_file_name', '') or '読み込み済み'}"
                     if self.context_path
-                    else "JDL設定       未選択",
+                    else "科目一覧      未選択",
+                    "JDLの税の設定  まだ選んでいません（このあとで選びます）",
                     "状態           保存時に安全確認します",
                 )
             )
@@ -5386,7 +5406,9 @@ class MoneyForwardProfileSetupDialog(QDialog):
                     "JDLの科目一覧PDFを確認してください。"
                 )
                 return
-            self.context_label.setText("科目一覧を読み込みました")
+            # 下見（12/18）: どの PDF を読んだかが出なかった。ファイル名を出す
+            self.context_label.setText(f"科目一覧を読み込みました（{Path(filename).name}）")
+            self.context_file_name = Path(filename).name
             self._clear_analysis()
 
     def _clear_analysis(self) -> None:
@@ -5614,22 +5636,29 @@ class JdlTaxContextConfirmationDialog(QDialog):
                 combo.addItem(label, value.value)
         self.sales_rounding_label = QLabel("売上の端数処理")
         self.purchase_rounding_label = QLabel("仕入の端数処理")
+        # 下見（12/18）: 最後の項目を選ぶと中身がずれて、隣を押しやすかった。
+        # 「仕入税額控除」と「主たる事業区分」は同じ行に重ね（どちらか一方だけ見える）、隠した欄も場所を残す。
         rows = (
-            (QLabel("消費税処理"), self.taxable_status),
-            (QLabel("経理処理"), self.accounting_method),
-            (QLabel("課税方式"), self.taxation_method),
-            (self.credit_label, self.credit_method),
-            (self.business_label, self.business_category),
-            (self.sales_rounding_label, self.sales_rounding),
-            (self.purchase_rounding_label, self.purchase_rounding),
+            (0, QLabel("消費税処理"), self.taxable_status),
+            (1, QLabel("経理処理"), self.accounting_method),
+            (2, QLabel("課税方式"), self.taxation_method),
+            (3, self.credit_label, self.credit_method),
+            (3, self.business_label, self.business_category),
+            (4, self.sales_rounding_label, self.sales_rounding),
+            (5, self.purchase_rounding_label, self.purchase_rounding),
         )
-        for row, (label, control) in enumerate(rows):
+        for row, label, control in rows:
             form.addWidget(label, row, 0)
             form.addWidget(control, row, 1)
+            for widget in (label, control):
+                policy = widget.sizePolicy()
+                policy.setRetainSizeWhenHidden(True)
+                widget.setSizePolicy(policy)
         layout.addLayout(form)
         self.missing_label = QLabel()
         self.missing_label.setObjectName("muted")
         self.missing_label.setWordWrap(True)
+        self.missing_label.setMinimumHeight(self.missing_label.fontMetrics().lineSpacing() * 3)   # 文が変わっても高さは同じ
         layout.addWidget(self.missing_label)
         self.confirmed = QCheckBox("JDL側が上記の設定であることを確認しました")
         layout.addWidget(self.confirmed)
@@ -5671,11 +5700,22 @@ class JdlTaxContextConfirmationDialog(QDialog):
         )
         return [name for name, combo in rows if not combo.isHidden() and combo.currentData() is None]
 
+    def chosen_summary(self) -> str:
+        """選んだ JDL の税の設定（見えている項目だけ、画面の言葉のまま）."""
+        parts = [combo.currentText() for combo in (
+            self.taxable_status, self.accounting_method, self.taxation_method, self.credit_method,
+            self.business_category) if not combo.isHidden() and combo.currentData() is not None]
+        if not self.sales_rounding.isHidden():
+            parts.append(f"売上 {self.sales_rounding.currentText()}")
+            parts.append(f"仕入 {self.purchase_rounding.currentText()}")
+        return "・".join(parts)
+
     def _refresh_save(self) -> None:
         missing = self.missing_choices()
+        # 選び終えたら、選んだ設定を1文で見せる（12/19: アプリの設定が JDL の会社設定と違っていたらしい）
         self.missing_label.setText(
-            "まだ選んでいない項目: " + "、".join(missing) + "（JDLの会社設定を見て選んでください）" if missing else "")
-        self.missing_label.setVisible(bool(missing))
+            "まだ選んでいない項目: " + "、".join(missing) + "（JDLの会社設定を見て選んでください）" if missing else
+            "選んだ設定: " + self.chosen_summary() + "。JDL の会社設定と同じか、もう一度見比べてください。")
         self.confirmed.setEnabled(not missing)
         if missing and self.confirmed.isChecked():
             self.confirmed.setChecked(False)

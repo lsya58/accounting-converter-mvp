@@ -277,9 +277,22 @@ class JdlTaxContextConfirmationDialogTests(unittest.TestCase):
         pick(dialog.taxation_method, JdlTaxationMethod.STANDARD.value)
         self.assertEqual(dialog.missing_choices(), ["仕入税額控除"])
         self.assertFalse(dialog.confirmed.isEnabled())
+        dialog.show()
+        QApplication.processEvents()
+        before = (dialog.confirmed.mapTo(dialog, dialog.confirmed.rect().topLeft()), dialog.credit_method.geometry())
         pick(dialog.credit_method, JdlInputTaxCreditMethod.INDIVIDUAL.value)
+        QApplication.processEvents()
         self.assertTrue(dialog.confirmed.isEnabled())
-        self.assertFalse(dialog.missing_label.isVisible())
+        # 選んだ設定を1文で見せる。最後の項目を選んでも、欄とチェックの場所は動かない（下見 12/18: 隣を押しやすかった）
+        self.assertIn("選んだ設定: 課税・税込・原則課税・個別対応方式", dialog.missing_label.text())
+        after = (dialog.confirmed.mapTo(dialog, dialog.confirmed.rect().topLeft()), dialog.credit_method.geometry())
+        self.assertEqual(before, after)
+        pick(dialog.taxation_method, JdlTaxationMethod.SIMPLIFIED.value)      # 簡易: 同じ行が「主たる事業区分」になる
+        QApplication.processEvents()
+        self.assertEqual(dialog.business_category.geometry().top(), before[1].top())
+        pick(dialog.taxation_method, JdlTaxationMethod.STANDARD.value)
+        pick(dialog.credit_method, JdlInputTaxCreditMethod.INDIVIDUAL.value)
+        dialog.close()
         pick(dialog.taxable_status, "EXEMPT")                   # 免税なら他の項目は聞かない
         self.assertEqual(dialog.missing_choices(), [])
 

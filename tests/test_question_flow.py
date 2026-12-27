@@ -31,13 +31,13 @@ class QuestionFlowTest(unittest.TestCase):
             account("A3", "消耗品費", exact="普通預金", kind="SAVED"),            # 前回の対応先: まとめない
             account("A4", "事務用品費", exact="普通預金", kind="NAME", dup=True),   # JDL に同名が複数: まとめない
             account("A5", "現金", exact="普通預金", kind="NAME", confirmed=True),   # 確認済み: 聞かない
-            account("S1", "普通預金/みずほ", mapping_type="SUBACCOUNT"),
+            account("S1", "普通預金/みずほ", mapping_type="SUBACCOUNT"),            # 親科目がまだ: 聞かない（親が先）
         ), descriptions=())
         plan = qf.build_questions(review, NS(items=(tax("課税仕入 10%"), tax("輸出売上", confirmable=False))),
                                   tax_context_pending=True)
         kinds = [q.kind for q in plan.questions]
         self.assertEqual(kinds, [qf.TAX_CONTEXT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.NEW_ACCOUNT, qf.SAME_NAME,
-                                 qf.OTHER_SCREEN, qf.TAX_VERIFIED])
+                                 qf.TAX_VERIFIED])
         same = next(q for q in plan.questions if q.kind == qf.SAME_NAME)
         self.assertEqual(same.keys, ("A1",))
         self.assertEqual(same.rows, (("A1", "普通預金", "普通預金", 9),))
@@ -55,6 +55,41 @@ class QuestionFlowTest(unittest.TestCase):
         self.assertEqual(plan.questions[0].keys, ("課税仕入 10%", "対象外"))
         self.assertEqual([q.source_value for q in plan.questions[1:]], ["課税売上 10%", "非課税売上"])
         self.assertFalse(any(q.verified for q in plan.questions[1:]))
+
+    def test_subaccounts_are_cards_not_the_old_screen(self):
+        def sub(key, source, *, parent_target, targets=(), default=False, parent_only=False, exact=None):
+            ranked = tuple(NS(target_name=t, reason="名前が近い", priority=2) for t in targets)
+            return NS(key=key, mapping_type="DEFAULT_SUBACCOUNT" if default else "SUBACCOUNT", source_value=source,
+                      parent_account="普通預金", confirmed_parent_target=parent_target, exact_candidate=exact,
+                      already_confirmed=False, affected_journal_count=2,
+                      subaccount_targets_for=lambda _p: targets, ranked_subaccount_targets_for=lambda _p: ranked,
+                      allows_parent_only_for=lambda _p: parent_only)
+        review = NS(items=(
+            sub("S1", "みずほ", parent_target="普通預金", targets=("みずほ銀行", "架空信金")),
+            sub("S2", "カードA", parent_target="未払金", parent_only=True),
+            sub("S3", "", parent_target="普通預金", targets=("みずほ銀行",), default=True),
+            sub("S4", "まだ", parent_target=None, targets=("みずほ銀行",)),             # 親科目がまだ: 聞かない
+            account("X1", "部門A", mapping_type="DEPARTMENT"),                          # カードにない種類だけ古い画面
+        ), descriptions=())
+        plan = qf.build_questions(review)
+        self.assertEqual([q.kind for q in plan.questions], [qf.SUBACCOUNT, qf.SUBACCOUNT, qf.SUBACCOUNT, qf.OTHER_SCREEN])
+        s1, s2, s3, other = plan.questions
+        self.assertEqual([c.target for c in s1.choices], ["みずほ銀行", "架空信金"])
+        self.assertTrue(s1.parent_has_subs)
+        self.assertEqual([c.target for c in s2.choices], [qf.PARENT_ONLY])
+        self.assertFalse(s2.parent_has_subs)
+        self.assertTrue(s3.default_sub)
+        self.assertNotIn(qf.PARENT_ONLY, [c.target for c in s3.choices])
+        for text in (other.title, other.detail):                                  # 開発用の言葉は出さない
+            for word in ("BLOCK", "Evidence", "SUBACCOUNT"):
+                self.assertNotIn(word, text)
+
+    def test_descriptions_are_cards_with_a_suggestion(self):
+        review = NS(items=(), descriptions=(NS(key="D1", current_description="架空" * 20, affected_journal_count=1),))
+        plan = qf.build_questions(review)
+        self.assertEqual([q.kind for q in plan.questions], [qf.DESCRIPTION])
+        self.assertTrue(plan.questions[0].suggestion)
+        self.assertLessEqual(len(plan.questions[0].suggestion), 32)
 
     def test_candidates_outside_the_jdl_list_are_not_offered(self):
         review = NS(items=(account("A", "雑費", candidates=(NS(name="ない科目", label="似ている", warning=""),)),),

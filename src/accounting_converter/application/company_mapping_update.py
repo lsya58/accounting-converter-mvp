@@ -1209,6 +1209,10 @@ class CompanyMappingUpdateService:
             self.profile_store.delete(updated.profile_id)
             raise
 
+    def master_observation(self, context_path: Path) -> JdlMasterObservation:
+        """読むだけ: 対応先の候補に使っている JDL の科目一覧（手順書の親科目コード・補助コードの案に使う）."""
+        return self._master_observation(context_path)
+
     def _master_observation(self, context_path: Path) -> JdlMasterObservation:
         if self.drafts.is_draft(context_path):
             # 名前が重なる JDL 科目は「コード 名前」のキーで選べる（with_selectable_duplicates）
