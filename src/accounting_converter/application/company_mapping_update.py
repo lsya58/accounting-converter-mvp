@@ -1292,10 +1292,14 @@ class CompanyMappingUpdateService:
 
     @staticmethod
     def _parent_only_targets(account_targets, sub_targets):
+        """補助なしで入れてよい JDL の親科目（補助が1つもない科目）. 名前で引くので、同じ名前の科目が2つ以上
+        あるときは外す（片方にだけ補助があると、補助のない方の答えが混ざる。全体レビュー 2026-12-27）."""
+        accounts = tuple(account_targets)
+        names = Counter(account.name for account in accounts)
         return tuple(
             account.name
-            for account in account_targets
-            if not sub_targets.get(account.code)
+            for account in accounts
+            if names[account.name] == 1 and not sub_targets.get(account.code)
         )
 
     @staticmethod

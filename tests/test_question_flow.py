@@ -84,6 +84,16 @@ class QuestionFlowTest(unittest.TestCase):
             for word in ("BLOCK", "Evidence", "SUBACCOUNT"):
                 self.assertNotIn(word, text)
 
+    def test_parent_only_is_not_offered_for_a_name_shared_by_two_jdl_accounts(self):
+        """全体レビュー 2026-12-27: 名前で引くので、同じ名前の科目が2つあると、補助のない方の答えが混ざる."""
+        from accounting_converter.application.company_mapping_update import CompanyMappingUpdateService
+
+        accounts = (NS(code="7651", name="消耗品費"), NS(code="8621", name="消耗品費"), NS(code="3181", name="未払金"))
+        subs = {"8621": ("架空補助",)}
+        self.assertEqual(CompanyMappingUpdateService._parent_only_targets(accounts, subs), ("未払金",))
+        self.assertEqual(CompanyMappingUpdateService._parent_only_targets(accounts[1:], subs), ("未払金",))
+        self.assertEqual(CompanyMappingUpdateService._parent_only_targets(accounts[::2], {}), ("消耗品費", "未払金"))
+
     def test_descriptions_are_cards_with_a_suggestion(self):
         review = NS(items=(), descriptions=(NS(key="D1", current_description="架空" * 20, affected_journal_count=1),))
         plan = qf.build_questions(review)
