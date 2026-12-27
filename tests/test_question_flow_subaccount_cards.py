@@ -225,10 +225,30 @@ class TaxSettingMismatchTest(base.RealFlowMonthStatusTest):
         self.assertTrue(self.make_enabled)
 
 
+@unittest.skipUnless(PYSIDE6, "PySide6 is not installed")
+class ChangedMfFileTest(base.RealFlowMonthStatusTest):
+    """PC での通し確認（2026-12-27）: 改行の形が混ざった MF のファイルで、カードを出さずに「準備ができました」へ進んでいた."""
+
+    def test_a_file_changed_after_export_stops_on_home_with_the_reason(self):
+        raw = (base.FIXTURES / "mf_journal_fictitious.csv").read_bytes().replace(b"\n", b"\r\n")
+        extra = io.StringIO()
+        csv.writer(extra, lineterminator="\n", quoting=csv.QUOTE_ALL).writerow(ROWS[0])
+        self.csv.write_bytes(raw + extra.getvalue().encode("cp932"))
+        self.scripts["QuestionFlowDialog"] = lambda _d: self.fail("質問カードは開かない")
+        window, _company_id = self._run()
+        from accounting_converter.ui_qt import main_window as mw
+
+        self.assertEqual(window.nav.current, mw.hv.NAV_HOME)
+        notice = window.home_page.notice.accessibleDescription()
+        self.assertIn("MF から書き出したままの形ではありません", notice)
+        self.assertIn("書き出し直し", notice)
+
+
 for _name in [n for n in dir(base.RealFlowMonthStatusTest) if n.startswith("test_")]:
     setattr(SubaccountCardFlowTest, _name, None)        # 元の3つのテストはここでは動かさない
     setattr(HomeAfterRegistrationTest, _name, None)
     setattr(TaxSettingMismatchTest, _name, None)
+    setattr(ChangedMfFileTest, _name, None)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
 tests/evidence/**/*.csv binary
 tests/evidence/** -text
 tests/evidence/**/*.txt binary
+tests/fixtures/ui_flow/** -text

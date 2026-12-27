@@ -951,6 +951,15 @@ class AccountingConverterMainWindow(QMainWindow):
                         "顧問先の会計ソフトから「仕訳帳」の CSV を出し直して、もう一度「今月分を取り込む」を押してください。"
                         "元のファイルは変えていません。")
             return
+        if registered == "Money Forward" and not hv.is_moneyforward(state):
+            # PC での通し確認（2026-12-27）: MF の形から変わったファイル（改行の混ざり、Excel で保存し直した等）を選ぶと、
+            # 質問カードを出さずに「準備ができました」→「変換できません」へ進んでいた。ここで止めて、理由を出す
+            self.show_page(hv.NAV_HOME)
+            show_notice(self.home_page.notice, "error", f"{path.name} は、MF から書き出したままの形ではありません",
+                        "改行や区切りの形が、MF の「仕訳帳」の CSV と違います（Excel などで開いて保存すると変わります）。",
+                        "MF の「仕訳帳」から CSV を書き出し直し、開かずにそのまま「今月分を取り込む」で選んでください。"
+                        "元のファイルは変えていません。")
+            return
         self.home_page.notice.clear_message()
         folder = Path(str(settings.value(mi.settings_key(company_id, "output"), "") or path.parent))
         if not folder.is_dir():
