@@ -86,7 +86,7 @@ class DisplayOnlyTest(unittest.TestCase):
     def test_only_the_controller_and_screens_use_it(self) -> None:
         root = Path("src/accounting_converter")
         users = sorted(
-            str(path.relative_to(root)) for path in root.rglob("*.py")
+            path.relative_to(root).as_posix() for path in root.rglob("*.py")
             if "month_status" in path.read_text(encoding="utf-8") and path.name != "month_status.py")
         self.assertTrue(users)
         for name in users:
