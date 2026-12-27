@@ -71,6 +71,8 @@ U1〜U7 と U10・U12 は、事務所で使ってもらう前に直すのがお�
 
 ### 1号で入れるときのチェック（当日・約10分）
 
+> 2026-12-15: 配布物はインストーラーになりました。今の手順は [パイロット1号の準備](pilot_office_readiness.md) の「12/19 に持っていくもの」です。下は ZIP だったころの記録です。
+
 1. Reo さんの PC で `build_windows.ps1` → `verify_trial_package.ps1` を通した ZIP を USB に入れる。指紋（SHA-256）を控える
 2. 事務所の PC で `C:\ShiwakeConverter\` など半角英字のフォルダに展開（日本語のパスで動くかは Windows 実機で未確認）し、Defender で検査する
 3. `AccountingConverter.exe` のショートカットをデスクトップに作る（名前は「仕訳コンバーター」）

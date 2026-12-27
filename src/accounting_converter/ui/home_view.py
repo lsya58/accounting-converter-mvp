@@ -60,6 +60,10 @@ class WorkStep:
 STEP_LABELS = ("ファイルを入れる", "科目を合わせる", "JDLに取り込むファイルを作る")
 
 
+CLIENT_MONTH = "client_month"      # 顧問先が1件だけで、まだ選んでいない: その顧問先の「今月分を取り込む」と同じ
+CLIENT_LIST = "client_list"        # 顧問先が2件以上で、まだ選んでいない: 一覧の最初の「今月分を取り込む」へ
+
+
 @dataclass(frozen=True)
 class NextAction:
     text: str
@@ -377,9 +381,15 @@ def build_home_details(state: AppState, *, tax_context_text: str | None = None,
     if company is None and not state.companies:
         actions.append(NextAction("最初に、顧問先を登録します（名前・入力元・JDLの科目一覧PDF・JDLの税の設定を続けて選びます）。",
                                   "new_client", "新しい顧問先を登録する", 1))
+    elif company is None and len(state.companies) == 1:
+        # 下見（12/18）: 登録したあとも、いちばん大きいボタンが「新しい顧問先を登録する」のままだった
+        only = state.companies[0]
+        actions.append(NextAction(f"「{only.display_name}」の今月分のファイルを選んで取り込みます。",
+                                  CLIENT_MONTH, f"{only.display_name} の今月分を取り込む", 1))
     elif company is None:
-        actions.append(NextAction("顧問先を選んでください（画面上部の「会社」）。初めての顧問先は「新しい顧問先を登録する」から。",
-                                  "new_client", "新しい顧問先を登録する", 1))
+        actions.append(NextAction("下の顧問先の一覧で、取り込む顧問先の「今月分を取り込む」を押してください。"
+                                  "初めての顧問先は「＋ 新しい顧問先を登録する」から。",
+                                  CLIENT_LIST, "顧問先の一覧へ", 1))
     if state.selected_file is None:
         actions.append(NextAction("変換する仕訳データ（CSV / TXT）を選んでください。", "import", "① ファイルを入れる", 1))
         metrics = (

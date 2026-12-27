@@ -1209,6 +1209,10 @@ class CompanyMappingUpdateService:
             self.profile_store.delete(updated.profile_id)
             raise
 
+    def master_observation(self, context_path: Path) -> JdlMasterObservation:
+        """読むだけ: 対応先の候補に使っている JDL の科目一覧（手順書の親科目コード・補助コードの案に使う）."""
+        return self._master_observation(context_path)
+
     def _master_observation(self, context_path: Path) -> JdlMasterObservation:
         if self.drafts.is_draft(context_path):
             # 名前が重なる JDL 科目は「コード 名前」のキーで選べる（with_selectable_duplicates）
@@ -1288,10 +1292,14 @@ class CompanyMappingUpdateService:
 
     @staticmethod
     def _parent_only_targets(account_targets, sub_targets):
+        """補助なしで入れてよい JDL の親科目（補助が1つもない科目）. 名前で引くので、同じ名前の科目が2つ以上
+        あるときは外す（片方にだけ補助があると、補助のない方の答えが混ざる。全体レビュー 2026-12-27）."""
+        accounts = tuple(account_targets)
+        names = Counter(account.name for account in accounts)
         return tuple(
             account.name
-            for account in account_targets
-            if not sub_targets.get(account.code)
+            for account in accounts
+            if names[account.name] == 1 and not sub_targets.get(account.code)
         )
 
     @staticmethod
